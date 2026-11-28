@@ -99,13 +99,11 @@ pub fn update_preview(
                         .as_ref()
                         .map(|p| p.command())
                         .unwrap_or_else(|| {
-                            ScopedCli::new(runtime.expect("executable update runtime"), layout)
-                                .install(
-                                    &item.source,
-                                    std::slice::from_ref(&item.name),
-                                    &item.agent_ids,
-                                    crate::timeouts::WRITE_TIMEOUT,
-                                )
+                            item.command(
+                                layout,
+                                runtime.expect("executable update runtime"),
+                                crate::timeouts::WRITE_TIMEOUT,
+                            )
                         }),
                 )),
                 reason: None,

@@ -147,9 +147,18 @@ impl TaskManager {
             return Ok(());
         }
         let single = plan.total() == 1;
-        let (status, runtime) =
-            runtime::detect(&self.inner.paths, self.inner.executor.as_ref()).await;
-        let cli_error = status.error;
+        let needs_skillhub = plan.items.iter().any(|item| {
+            item.marketplace_record.as_ref().is_some_and(|record| {
+                record.coordinate.source == crate::marketplace::MarketplaceSource::Skillhub
+            })
+        });
+        let (runtime, cli_error) = if needs_skillhub {
+            let (status, runtime) =
+                runtime::detect(&self.inner.paths, self.inner.executor.as_ref()).await;
+            (runtime, status.error)
+        } else {
+            (None, None)
+        };
         for mut item in std::mem::take(&mut plan.items) {
             let Some(record) = item.marketplace_record.clone() else {
                 plan.items.push(item);
@@ -268,7 +277,12 @@ impl TaskManager {
         let runtime = if plan.needs_cli() {
             match self.inner.runtime.cli_runtime().await {
                 Ok(runtime) => Some(runtime),
-                Err(error) if plan.items.iter().any(|i| i.marketplace_plan.is_some()) => {
+                Err(error)
+                    if plan
+                        .items
+                        .iter()
+                        .any(|i| i.marketplace_plan.is_some() || i.clawhub_plan.is_some()) =>
+                {
                     let items = std::mem::take(&mut plan.items);
                     for item in items {
                         if item.marketplace_record.is_some() {

@@ -1,6 +1,7 @@
 //! Update planning and per-skill execution helpers.
 //!
-//! Updates are rebuilt as `skills add <lock source> -g -s <skill>` with an
+//! Updates are rebuilt as `skills add <lock source> -g -s <upstream skill>` with an
+//! optional `--rename <local name>` and an
 //! explicit `-a` for every currently attached, non-universal agent plus
 //! `-a universal`. Detached agents are deliberately absent so they stay
 //! detached, and the forbidden `update` / `check` / `--all` / `--copy` /
@@ -36,6 +37,7 @@ use super::session::{
 #[derive(Debug, Clone)]
 pub struct UpdateItem {
     pub name: String,
+    pub source_skill_name: String,
     pub marketplace_record: Option<crate::marketplace::records::Installation>,
     pub marketplace_plan: Option<super::marketplace::Plan>,
     pub clawhub_plan: Option<crate::tasks::marketplace::clawhub::Plan>,
@@ -56,6 +58,24 @@ pub struct UpdateItem {
 }
 
 impl UpdateItem {
+    pub(crate) fn command(
+        &self,
+        layout: &crate::scope_layout::ScopeLayout,
+        runtime: &CliRuntime,
+        timeout: Duration,
+    ) -> CommandSpec {
+        let mut command = ScopedCli::new(runtime, layout).install(
+            &self.source,
+            std::slice::from_ref(&self.source_skill_name),
+            &self.agent_ids,
+            timeout,
+        );
+        if self.source_skill_name != self.name {
+            command.args.extend(["--rename".into(), self.name.clone()]);
+        }
+        command
+    }
+
     pub fn install_plan(&self) -> InstallPlan {
         InstallPlan {
             source: self.source.clone(),
@@ -157,6 +177,14 @@ pub fn plan_updates(
             }
         };
 
+        let source_skill_name = entry.skill_name.as_ref().unwrap_or(&entry.name).clone();
+        if let Err(error) = super::install::validate_skill_name(&source_skill_name) {
+            plan.skipped.push(UpdateSkip {
+                name: name.clone(),
+                error,
+            });
+            continue;
+        }
         let agent_dirs: HashMap<&str, &AgentDir> = layout
             .agents
             .iter()
@@ -207,6 +235,7 @@ pub fn plan_updates(
         );
         plan.items.push(UpdateItem {
             name: name.clone(),
+            source_skill_name,
             marketplace_record,
             marketplace_plan: None,
             clawhub_plan: None,
@@ -330,6 +359,20 @@ pub fn verify_update(
             ))),
         }
     };
+    let result = result.and_then(|()| {
+        let lock = layout.lock()?;
+        let entry = lock
+            .get(&item.name)
+            .ok_or_else(|| AppError::verify_lock_missing(&item.name))?;
+        let actual_name = entry.skill_name.as_deref().unwrap_or(&entry.name);
+        if actual_name != item.source_skill_name {
+            return Err(AppError::verify_failed(format!(
+                "更新后技能「{}」的上游名称不一致：预期 {}，实际 {}。",
+                item.name, item.source_skill_name, actual_name
+            )));
+        }
+        Ok(())
+    });
     UpdateVerification {
         result,
         warnings: verification.warnings,
@@ -505,12 +548,7 @@ impl MutationAction for UpdateAction {
             format!("正在更新 {}（skills add）…", item.name),
             Some(item.name.as_str()),
         );
-        ScopedCli::new(runtime, &self.layout).install(
-            &item.source,
-            std::slice::from_ref(&item.name),
-            &item.agent_ids,
-            self.timeout,
-        )
+        item.command(&self.layout, runtime, self.timeout)
     }
 
     fn complete(
@@ -1230,6 +1268,126 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn renamed_update_rejects_unsafe_upstream_names_before_building_a_command() {
+        let fixture = Fixture::new(&[("alpha", "acme/skills", None)]);
+        let mut lock: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.paths.lock_path()).unwrap()).unwrap();
+        let layout = global_layout(&fixture.paths, &fixture.agents);
+        for name in ["", "*", "--all", "../alpha"] {
+            lock["skills"]["alpha"]["skillName"] = serde_json::json!(name);
+            fs::write(fixture.paths.lock_path(), lock.to_string()).unwrap();
+            let plan = super::plan_updates(&fixture.paths, &layout, &["alpha".into()]).unwrap();
+            assert!(plan.items.is_empty(), "{name}");
+            assert_eq!(plan.skipped[0].error.code, ErrorCode::SkillInvalidName);
+        }
+    }
+
+    #[tokio::test]
+    async fn renamed_update_preserves_the_upstream_name_in_preview_and_execution() {
+        let fixture = Fixture::new(&[("alpha", "acme/skills", None)]);
+        let mut lock: serde_json::Value =
+            serde_json::from_slice(&fs::read(fixture.paths.lock_path()).unwrap()).unwrap();
+        lock["skills"]["alpha"]["skillName"] = serde_json::json!("original-alpha");
+        lock["skills"]["alpha"]["skillPath"] = serde_json::json!("skills/original-alpha/SKILL.md");
+        fs::write(fixture.paths.lock_path(), lock.to_string()).unwrap();
+        let layout = global_layout(&fixture.paths, &fixture.agents);
+        let plan = super::plan_updates(&fixture.paths, &layout, &["alpha".into()]).unwrap();
+        let runtime = FakeRuntime.cli_runtime().await.unwrap();
+        let preview = crate::cli::preview::update_preview(&layout, Some(&runtime), &plan);
+        let command = preview.entries[0].command.as_ref().unwrap();
+        assert!(command.contains("-s original-alpha"), "{command}");
+        assert!(command.contains("--rename alpha"), "{command}");
+
+        let post = simulate_update(
+            fixture.canonical.clone(),
+            fixture.qoder.clone(),
+            fixture.claude.clone(),
+            fixture.paths.lock_path(),
+            "alpha",
+        );
+        let executor = Arc::new(UpdateExecutor::new(vec![
+            UpdateResponse::installed("alpha").with_post(post),
+        ]));
+        let manager = update_manager(&fixture.paths, executor.clone());
+        let (_, event) = run_update_task(&manager, &["alpha"]).await;
+        assert_eq!(
+            event.result.unwrap().skills[0].status,
+            TaskSkillStatus::Updated
+        );
+        assert_eq!(
+            crate::cli::commands::display_command(&executor.calls()[0]),
+            *command
+        );
+    }
+
+    #[tokio::test]
+    async fn renamed_update_rejects_a_different_skill_from_the_same_repository_in_both_scopes() {
+        let global = Fixture::new(&[("alpha", "acme/skills", None)]);
+        let paths = &global.paths;
+        let root = global._tmp.path().join("project");
+        fs::create_dir_all(&root).unwrap();
+        let project = crate::projects::ProjectRegistry::new(paths.clone())
+            .add(root.to_str().unwrap())
+            .unwrap()
+            .project;
+        let project_layout = crate::scope_layout::ScopeLayout::project(paths, project);
+        fs::create_dir_all(project_layout.canonical_dir.join("alpha")).unwrap();
+        fs::write(
+            project_layout.canonical_dir.join("alpha/SKILL.md"),
+            "# alpha",
+        )
+        .unwrap();
+        let mut project_lock: serde_json::Value =
+            serde_json::from_slice(&fs::read(paths.lock_path()).unwrap()).unwrap();
+        project_lock["version"] = serde_json::json!(2);
+        project_lock["skills"]["alpha"]["computedHash"] = serde_json::json!("a".repeat(64));
+        fs::write(&project_layout.lock_path, project_lock.to_string()).unwrap();
+        for layout in [global_layout(paths, &global.agents), project_layout] {
+            let mut lock: serde_json::Value =
+                serde_json::from_slice(&fs::read(&layout.lock_path).unwrap()).unwrap();
+            lock["skills"]["alpha"]["skillName"] = serde_json::json!("original-alpha");
+            lock["skills"]["alpha"]["skillPath"] =
+                serde_json::json!("skills/original-alpha/SKILL.md");
+            fs::write(&layout.lock_path, lock.to_string()).unwrap();
+            let plan = super::plan_updates(paths, &layout, &["alpha".into()]).unwrap();
+            let runtime = FakeRuntime.cli_runtime().await.unwrap();
+            let preview = crate::cli::preview::update_preview(&layout, Some(&runtime), &plan);
+            assert!(
+                preview.entries[0]
+                    .command
+                    .as_ref()
+                    .unwrap()
+                    .contains("-s original-alpha")
+            );
+            assert!(
+                preview.entries[0]
+                    .command
+                    .as_ref()
+                    .unwrap()
+                    .contains("--rename alpha")
+            );
+            let output = UpdateResponse::installed("alpha").output;
+            assert!(
+                verify_update(&layout, &plan.items[0], &output)
+                    .result
+                    .is_ok()
+            );
+
+            // The CLI selected the other upstream alpha and overwrote the alias record.
+            lock["skills"]["alpha"]
+                .as_object_mut()
+                .unwrap()
+                .remove("skillName");
+            lock["skills"]["alpha"]["skillPath"] = serde_json::json!("skills/alpha/SKILL.md");
+            fs::write(&layout.lock_path, lock.to_string()).unwrap();
+            let error = verify_update(&layout, &plan.items[0], &output)
+                .result
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::VerifyFailed);
+        }
     }
 
     #[tokio::test]

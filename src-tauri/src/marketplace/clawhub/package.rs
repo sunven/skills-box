@@ -766,6 +766,166 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn clawhub_update_preview_does_not_probe_skillhub() {
+        check_update_without_cli(false).await;
+    }
+
+    #[tokio::test]
+    async fn clawhub_update_survives_missing_git_runtime_in_a_mixed_batch() {
+        check_update_without_cli(true).await;
+    }
+
+    async fn check_update_without_cli(include_git: bool) {
+        use crate::{
+            cli::{CliRuntime, CliRuntimeProvider, preview::CliCommandRequest},
+            marketplace::records::{Installation, Records},
+            paths::AppPaths,
+            process::fake::{ScriptedExecutor, ScriptedResponse},
+            scope::ScopeId,
+            tasks::{InventoryConflictProvider, TaskManager, TaskManagerConfig, TaskSkillStatus},
+        };
+        use std::sync::Arc;
+        struct MissingRuntime;
+        #[async_trait::async_trait]
+        impl CliRuntimeProvider for MissingRuntime {
+            async fn cli_runtime(&self) -> Result<CliRuntime, AppError> {
+                Err(AppError::env_node_missing("test: Node unavailable"))
+            }
+        }
+        let _guard = use_server(vec![
+            (
+                "/api/v1/skills/weather",
+                Reply::json(json!({
+                    "skill": {"slug": "weather"}, "owner": {"handle": "owner"},
+                    "latestVersion": {"version": "1.0.0"}
+                })),
+            ),
+            ("/api/v1/search", Reply::json(json!({"results": []}))),
+            (
+                "/api/v1/skills/weather/versions",
+                Reply::json(json!({"items": [{"version": "1.0.0"}]})),
+            ),
+            (
+                &version_path("weather"),
+                Reply::json(listing("weather", vec![file("SKILL.md", MARKDOWN)])),
+            ),
+            (
+                "/api/v1/skills/weather/file",
+                Reply::bytes(MARKDOWN.to_vec()),
+            ),
+            (
+                "/api/v1/download",
+                Reply::bytes(zip(&[("SKILL.md", MARKDOWN), ("_meta.json", META)])),
+            ),
+        ]);
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(tmp.path().join("home"), tmp.path().join("data"));
+        paths.ensure_dirs().unwrap();
+        let canonical = paths.canonical_skills_dir().join("weather");
+        fs::create_dir_all(&canonical).unwrap();
+        fs::write(
+            canonical.join("SKILL.md"),
+            "---\nname: weather\n---\nOld weather\n",
+        )
+        .unwrap();
+        let mut records = Records::default();
+        records.skills.insert(
+            "weather".into(),
+            Installation::fixture("weather", coordinate("weather"), "0.9.0"),
+        );
+        records.save(&paths.lock_path()).unwrap();
+        // Make the optional SkillHub executable discoverable; an accidental probe is recorded.
+        fs::create_dir_all(paths.home().join(".local/bin")).unwrap();
+        fs::write(paths.home().join(".local/bin/skillhub"), "dummy").unwrap();
+        let executor = Arc::new(ScriptedExecutor::new().expect_any(ScriptedResponse::Timeout));
+        let manager = TaskManager::new(
+            Arc::new(MissingRuntime),
+            executor.clone(),
+            Arc::new(InventoryConflictProvider::new(paths.clone())),
+            paths.clone(),
+            TaskManagerConfig::default(),
+        );
+        let mut names = vec!["weather".into()];
+        if include_git {
+            let git = paths.canonical_skills_dir().join("git-skill");
+            fs::create_dir_all(&git).unwrap();
+            fs::write(
+                git.join("SKILL.md"),
+                "---\nname: git-skill\n---\nGit content\n",
+            )
+            .unwrap();
+            fs::write(paths.lock_path(), json!({"version": 3, "skills": {"git-skill": {
+                "source": "acme/skills", "sourceType": "github", "sourceUrl": "https://github.com/acme/skills.git",
+                "skillPath": "skills/git-skill/SKILL.md", "skillFolderHash": "a".repeat(40),
+                "installedAt": "now", "updatedAt": "now"
+            }}}).to_string()).unwrap();
+            names.push("git-skill".into());
+        }
+        let preview = manager
+            .preview_cli_commands(
+                ScopeId::Global,
+                CliCommandRequest::Update {
+                    skills: names.clone(),
+                },
+            )
+            .await
+            .unwrap();
+        let weather = preview
+            .entries
+            .iter()
+            .find(|e| e.name == "weather")
+            .unwrap();
+        assert!(weather.command.is_none());
+        assert!(weather.reason.as_ref().unwrap().contains("ClawHub"));
+        assert!(
+            executor.calls().is_empty(),
+            "ClawHub must not probe SkillHub: {:?}",
+            executor.calls()
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        manager
+            .start_update_with_preview(
+                ScopeId::Global,
+                names,
+                Some(preview.id),
+                Arc::new(move |event| {
+                    let _ = tx.send(event);
+                }),
+            )
+            .await
+            .unwrap();
+        let result = loop {
+            let event = rx.recv().await.unwrap();
+            if event.phase.is_final() {
+                break event.result.unwrap();
+            }
+        };
+        assert_eq!(
+            result
+                .skills
+                .iter()
+                .find(|s| s.name == "weather")
+                .unwrap()
+                .status,
+            TaskSkillStatus::Updated
+        );
+        assert_eq!(fs::read(canonical.join("SKILL.md")).unwrap(), MARKDOWN);
+        if include_git {
+            let skipped = result
+                .skills
+                .iter()
+                .find(|s| s.name == "git-skill")
+                .unwrap();
+            assert_eq!(skipped.status, TaskSkillStatus::Skipped);
+            assert_eq!(
+                skipped.error.as_ref().unwrap().code,
+                crate::error::ErrorCode::EnvNodeMissing
+            );
+        }
+        assert!(executor.calls().is_empty());
+    }
+
+    #[tokio::test]
     async fn stages_an_archive_package_and_verifies_every_file() {
         let archive = zip(&[
             ("SKILL.md", MARKDOWN),

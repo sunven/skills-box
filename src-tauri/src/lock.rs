@@ -26,6 +26,9 @@ pub struct LockEntry {
     #[serde(rename = "ref")]
     pub reference: Option<String>,
     pub skill_path: Option<String>,
+    /// Original upstream name when the CLI installed this Skill with --rename.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_name: Option<String>,
     pub skill_folder_hash: String,
     /// Global locks always carry timestamps; project locks (v1) have none.
     pub installed_at: Option<String>,
@@ -148,6 +151,7 @@ fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppErro
         source_url: required("sourceUrl")?,
         reference: optional("ref")?,
         skill_path: optional("skillPath")?,
+        skill_name: optional("skillName")?,
         skill_folder_hash: required("skillFolderHash")?,
         installed_at: Some(required("installedAt")?),
         updated_at: Some(required("updatedAt")?),

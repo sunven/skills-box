@@ -724,6 +724,27 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn copy_to_project_preserves_renamed_skill_identity() {
+    let f = Fixture::new();
+    let root = f.project_root();
+    let mut lock: serde_json::Value =
+        serde_json::from_slice(&fs::read(f.paths.lock_path()).unwrap()).unwrap();
+    lock["skills"]["alpha"]["skillName"] = serde_json::json!("original-alpha");
+    lock["skills"]["alpha"]["skillPath"] = serde_json::json!("skills/original-alpha/SKILL.md");
+    fs::write(f.paths.lock_path(), lock.to_string()).unwrap();
+    let preview = f.preview(f.copy_request(&root, &["alpha"], &[])).await;
+    let result = f.execute_preview(&preview).await;
+    assert_eq!(statuses(&result), vec![BatchStatus::Success]);
+    let copied: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("skills-lock.json")).unwrap()).unwrap();
+    assert_eq!(copied["skills"]["alpha"]["skillName"], "original-alpha");
+    assert_eq!(
+        copied["skills"]["alpha"]["skillPath"],
+        "skills/original-alpha/SKILL.md"
+    );
+}
+
+#[tokio::test]
 async fn copy_to_project_preview_is_read_only_and_copy_is_independent_and_managed() {
     let f = Fixture::new();
     let root = f.project_root();

@@ -29,6 +29,7 @@ impl WorkflowInstallation {
             source_url: super::url(&self.slug),
             reference: None,
             skill_path: Some("SKILL.md".into()),
+            skill_name: None,
             skill_folder_hash: self.content_hash.clone(),
             installed_at: Some(self.installed_at.clone()),
             updated_at: Some(self.installed_at.clone()),

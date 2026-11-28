@@ -578,6 +578,9 @@ pub fn execute(
         "source": skill.entry.source, "sourceType": skill.entry.source_type, "sourceUrl": skill.entry.source_url,
         "ref": skill.entry.reference, "skillPath": skill.entry.skill_path, "computedHash": hash,
     });
+    if let Some(skill_name) = &skill.entry.skill_name {
+        lock["skills"][name]["skillName"] = serde_json::json!(skill_name);
+    }
     let bytes = serde_json::to_vec_pretty(&lock)
         .map_err(|e| AppError::project_lock_corrupt(e.to_string()))?;
     let baselines = BaselineStore::for_scope(paths, &layout.scope);

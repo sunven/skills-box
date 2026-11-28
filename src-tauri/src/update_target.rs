@@ -133,6 +133,7 @@ mod tests {
             source_url: source_url.to_string(),
             reference: reference.map(str::to_string),
             skill_path: Some("skills/alpha/SKILL.md".to_string()),
+            skill_name: None,
             skill_folder_hash: "0123456789abcdef0123456789abcdef01234567".to_string(),
             installed_at: Some("2026-01-01T00:00:00.000Z".to_string()),
             updated_at: Some("2026-01-01T00:00:00.000Z".to_string()),

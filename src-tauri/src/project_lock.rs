@@ -134,6 +134,7 @@ fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppErro
         source_url: optional("sourceUrl")?.unwrap_or_default(),
         reference: optional("ref")?,
         skill_path: optional("skillPath")?,
+        skill_name: optional("skillName")?,
         skill_folder_hash: required("computedHash")?,
         installed_at: None,
         updated_at: None,
@@ -280,7 +281,7 @@ mod tests {
 
     #[test]
     fn non_string_optional_fields_are_corrupt() {
-        for field in ["sourceUrl", "ref", "skillPath"] {
+        for field in ["sourceUrl", "ref", "skillPath", "skillName"] {
             let mut broken = entry();
             broken[field] = serde_json::json!(1);
             let error = ProjectLockFile::parse(&lock_with(broken)).unwrap_err();
