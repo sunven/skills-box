@@ -802,7 +802,7 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   margin-top: 2px;
   border-radius: 6px;
   padding: 6px 8px;
@@ -984,7 +984,7 @@
 }
 
 .skill-grid {
-  --skill-columns: minmax(0, 1fr) 140px 112px 104px;
+  --skill-columns: minmax(0, 1fr) 176px 112px 104px;
   display: grid;
   grid-template-columns: var(--skill-columns) 92px;
   column-gap: 12px;
@@ -1382,7 +1382,7 @@
   overflow-wrap: anywhere;
   font-size: 18px;
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   line-height: 1.25;
 }
 
