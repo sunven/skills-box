@@ -46,20 +46,20 @@ export function InterruptedBanner({
       <div className="flex items-start gap-3">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold">检测到上次变更被中断</p>
+          <p className="text-[13px] font-medium">检测到上次变更被中断</p>
           {report.markerCorrupt ? (
-            <p className="mt-0.5 text-[12.5px] leading-relaxed">
+            <p className="mt-0.5 text-[13px] leading-relaxed">
               中断记录无法解析（{report.markerError ?? "未知错误"}）。请手动检查
               lock、canonical 与 agent 挂载。
             </p>
           ) : (
-            <p className="mt-0.5 text-[12.5px] leading-relaxed">
+            <p className="mt-0.5 text-[13px] leading-relaxed">
               {kind} · {report.skills.join("、") || "—"} · 已保留快照{" "}
               {report.snapshotsPresent.length} 个
               {missing > 0 ? `，缺失 ${missing} 个` : ""}
             </p>
           )}
-          <p className="mt-0.5 text-[12.5px] leading-relaxed">
+          <p className="mt-0.5 text-[13px] leading-relaxed">
             {LOCK_LABELS[report.lock.status]}
             {report.lock.version ? `（v${report.lock.version}）` : ""}
             {missing > 0

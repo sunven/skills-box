@@ -89,7 +89,7 @@ export function MarketplaceDetailPage({
                   }
                 }}
               >
-                {installed ? "查看已安装技能" : "安装"}
+                {installed ? "查看已安装 skill" : "安装"}
               </Button>
             </div>
           </div>
@@ -122,11 +122,11 @@ export function MarketplaceDetailPage({
               </div>
             ) : null}
           </header>
-          {detail.isPending ? <p className="marketplace-detail-status" role="status">正在读取技能说明与版本…</p> : null}
+          {detail.isPending ? <p className="marketplace-detail-status" role="status">正在读取 skill 说明与版本…</p> : null}
           {detail.isError ? (
             <div className="marketplace-detail-status" role="alert">
               {data ? <p>详情刷新失败，当前保留上次成功加载的内容。</p> : null}
-              <MutationError error={asAppError(detail.error) ?? fallbackError("无法读取技能详情。")} />
+              <MutationError error={asAppError(detail.error) ?? fallbackError("无法读取 skill 详情。")} />
               <Button variant="outline" size="sm" disabled={detail.isFetching} onClick={() => void detail.refetch()}>重试详情</Button>
             </div>
           ) : null}
@@ -135,7 +135,7 @@ export function MarketplaceDetailPage({
               <MutationError error={data.installError} />
               {collision ? (
                 <p className="notice" role="alert">
-                  当前作用域已有同名技能 {collision.name}（{collision.source ?? "本地技能"}）。请先卸载原技能。
+                  当前作用域已有同名 skill {collision.name}（{collision.source ?? "本地 skill"}）。请先卸载原 skill。
                 </p>
               ) : null}
               <MarketplaceContentBrowser source={{ kind: "skillhub", detail: data }} active={active} />

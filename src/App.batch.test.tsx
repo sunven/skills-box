@@ -83,7 +83,7 @@ function setup(options: FakeBackendOptions = {}) {
 }
 async function select(name: string) {
   fireEvent.click(
-    await screen.findByRole("checkbox", { name: `选择技能 ${name}` }),
+    await screen.findByRole("checkbox", { name: `选择 skill ${name}` }),
   );
 }
 async function confirm(label: string) {
@@ -298,18 +298,18 @@ describe("inventory batch operations", () => {
       ).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole("checkbox", { name: "全选当前筛选结果" }));
-    expect(screen.getByText("已选 3 个技能")).toBeInTheDocument();
+    expect(screen.getByText("已选 3 个 skill")).toBeInTheDocument();
     expect(screen.queryByTestId("detail-pane")).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("combobox", { name: "排序" }), {
       target: { value: "name" },
     });
-    expect(screen.getByText("已选 3 个技能")).toBeInTheDocument();
+    expect(screen.getByText("已选 3 个 skill")).toBeInTheDocument();
     fireEvent.change(
       screen.getByRole("textbox", { name: "搜索 skill、来源或描述" }),
       { target: { value: "alpha" } },
     );
     await waitFor(() =>
-      expect(screen.getByText("已选 1 个技能")).toBeInTheDocument(),
+      expect(screen.getByText("已选 1 个 skill")).toBeInTheDocument(),
     );
     fireEvent.change(
       screen.getByRole("textbox", { name: "搜索 skill、来源或描述" }),
@@ -317,7 +317,7 @@ describe("inventory batch operations", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("checkbox", { name: "选择技能 beta" }),
+        screen.getByRole("checkbox", { name: "选择 skill beta" }),
       ).not.toBeChecked(),
     );
     expect(
@@ -336,7 +336,7 @@ describe("inventory batch operations", () => {
       ).not.toBeInTheDocument(),
     );
     expect(
-      await screen.findByRole("checkbox", { name: "选择技能 alpha" }),
+      await screen.findByRole("checkbox", { name: "选择 skill alpha" }),
     ).not.toBeChecked();
   });
 
@@ -404,7 +404,7 @@ describe("inventory batch operations", () => {
     await waitFor(() => expect(backend.count("start_batch")).toBe(1));
     expect(screen.getByRole("button", { name: "切换项目" })).toBeDisabled();
     expect(
-      screen.getByRole("checkbox", { name: "选择技能 beta" }),
+      screen.getByRole("checkbox", { name: "选择 skill beta" }),
     ).toBeDisabled();
     finish(backend, "update", [
       row("alpha", "success"),
@@ -415,13 +415,13 @@ describe("inventory batch operations", () => {
       expect(screen.getByTestId("batch-result")).toBeInTheDocument(),
     );
     expect(
-      screen.getByRole("checkbox", { name: "选择技能 alpha" }),
+      screen.getByRole("checkbox", { name: "选择 skill alpha" }),
     ).not.toBeChecked();
     expect(
-      screen.getByRole("checkbox", { name: "选择技能 beta" }),
+      screen.getByRole("checkbox", { name: "选择 skill beta" }),
     ).toBeChecked();
     expect(
-      screen.getByRole("checkbox", { name: "选择技能 gamma" }),
+      screen.getByRole("checkbox", { name: "选择 skill gamma" }),
     ).toBeChecked();
     expect(
       screen.queryByRole("button", { name: "重试失败及未执行项" }),
@@ -515,7 +515,7 @@ describe("inventory batch operations", () => {
     ).toHaveLength(2);
     await waitFor(() =>
       expect(
-        screen.queryByRole("checkbox", { name: "选择技能 gitnexus-cli" }),
+        screen.queryByRole("checkbox", { name: "选择 skill gitnexus-cli" }),
       ).not.toBeInTheDocument(),
     );
   });

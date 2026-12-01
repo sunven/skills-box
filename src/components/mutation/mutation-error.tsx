@@ -30,7 +30,7 @@ export function MutationError({
       <div>
         <p className="font-medium">{error.message}</p>
         {showCode && error.code ? (
-          <p className="mt-0.5 font-mono text-[11.5px]">{error.code}</p>
+          <p className="mt-0.5 font-mono text-[12px]">{error.code}</p>
         ) : null}
         {error.detail ? (
           <p

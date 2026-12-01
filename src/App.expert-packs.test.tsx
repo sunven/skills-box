@@ -151,7 +151,7 @@ describe("expert packs", () => {
     fireEvent.click(
       await within(page).findByRole("button", { name: "研究助理 · 未完成" }),
     );
-    await within(page).findByText("存在缺失技能或原目标挂载 · 全局");
+    await within(page).findByText("存在缺失 skill 或原目标挂载 · 全局");
     expect(page).toHaveTextContent("已确认的工作流");
     expect(page).toHaveTextContent("本地技能名称对照");
     fireEvent.click(within(page).getByRole("button", { name: "补齐安装" }));

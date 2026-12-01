@@ -135,7 +135,7 @@ export function MarketplaceInstallDialog({
             <>
               <div className="panel-well space-y-2">
                 <p>发布者：{data.publisher || coordinate.namespace}</p>
-                <p>原始技能名：{data.originalName ?? "未声明有效名称"} · 平台版本：{data.version}</p>
+                <p>原始 skill 名：{data.originalName ?? "未声明有效名称"} · 平台版本：{data.version}</p>
                 <p>安装到 {scopeLabel}</p>
               </div>
               <MutationError error={data.installError} />
@@ -150,8 +150,8 @@ export function MarketplaceInstallDialog({
                 </Button>
               ) : collision ? (
                 <p className="notice" role="alert">
-                  当前作用域已有同名技能 {collision.name}（
-                  {collision.source ?? "本地技能"}）。请先卸载原技能。
+                  当前作用域已有同名 skill {collision.name}（
+                  {collision.source ?? "本地 skill"}）。请先卸载原 skill。
                 </p>
               ) : !running && !result && !data.installError ? (
                 <>
@@ -266,7 +266,7 @@ export function MarketplaceInstallDialog({
               cancelling={cancelling}
               canCancel
               onCancel={() =>
-                void mutation.cancel("正在写入技能，请等待完成。")
+                void mutation.cancel("正在写入 skill，请等待完成。")
               }
             />
           ) : null}
@@ -286,7 +286,7 @@ export function MarketplaceInstallDialog({
               </Button>
               {result.outcome === "success" && data?.originalName ? (
                 <Button onClick={() => onView(data.originalName!)}>
-                  查看已安装技能
+                  查看已安装 skill
                 </Button>
               ) : null}
             </>

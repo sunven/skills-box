@@ -511,7 +511,7 @@ export const DetailPane = memo(function DetailPane({
                     onClick={() => onUpdate(skill.name)}
                     title="更新"
                   >
-                    <ArrowUpCircle className="size-3.5" aria-hidden="true" />
+                    <ArrowUpCircle className="size-4" aria-hidden="true" />
                   </Button>
                 ) : null}
                 {management === "managed" && skill.sourceType !== "skillhub-pack" && onCheckUpdates ? (
@@ -527,8 +527,8 @@ export const DetailPane = memo(function DetailPane({
                     <RefreshCw
                       className={
                         checkingUpdates
-                          ? "size-3.5 animate-spin"
-                          : "size-3.5"
+                          ? "size-4 animate-spin"
+                          : "size-4"
                       }
                       aria-hidden="true"
                     />
@@ -543,7 +543,7 @@ export const DetailPane = memo(function DetailPane({
                     onClick={() => onUninstall(skill.name)}
                     title="删除 canonical、所有 agent 挂载、lock 条目与基线；先备份，不自动回滚"
                   >
-                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    <Trash2 className="size-4" aria-hidden="true" />
                   </Button>
                 ) : null}
               </div>
@@ -561,7 +561,7 @@ export const DetailPane = memo(function DetailPane({
                 role="status"
                 className="flex items-center gap-1.5 text-[12px] text-muted-foreground"
               >
-                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 正在读取详情…
               </div>
             ) : null}

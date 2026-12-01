@@ -122,7 +122,7 @@ export function FilterSidebar({
               title="重新检测环境"
             >
               <RotateCcw
-                className={cn("size-3.5", rechecking && "animate-spin")}
+                className={cn("size-4", rechecking && "animate-spin")}
                 aria-hidden="true"
               />
             </Button>

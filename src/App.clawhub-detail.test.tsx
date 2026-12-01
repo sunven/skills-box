@@ -37,7 +37,7 @@ function setup(options: FakeBackendOptions = {}) {
 async function openClawhub() {
   fireEvent.click(await screen.findByRole("button", { name: "技能市场" }));
   fireEvent.click(await screen.findByRole("button", { name: "ClawHub" }));
-  await screen.findByText("来源 · ClawHub");
+  await screen.findByText(/从 ClawHub/);
 }
 
 async function openWeatherDetail() {
@@ -58,7 +58,7 @@ describe("ClawHub detail", () => {
     expect(detail.getByText("收录于 ClawHub")).toBeInTheDocument();
     expect(await detail.findByText("发布者：Peter Steinberger")).toBeInTheDocument();
     expect(await detail.findByText("许可证：MIT-0")).toBeInTheDocument();
-    expect(detail.getByText("下载量：1,200")).toBeInTheDocument();
+    expect(detail.getByText("下载量 1,200")).toBeInTheDocument();
     expect(detail.getByLabelText("ClawHub 分类标签")).toHaveTextContent("weather");
     expect(detail.getByLabelText("ClawHub 分类标签")).toHaveTextContent("api");
     expect(detail.getByRole("combobox", { name: "ClawHub 版本" })).toHaveValue(
@@ -126,7 +126,7 @@ describe("ClawHub detail", () => {
     expect(backend.callsOf("start_clawhub_install")).toHaveLength(1);
 
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "查看已安装技能" }),
+      within(dialog).getByRole("button", { name: "查看已安装 skill" }),
     );
     expect(
       await screen.findByRole("heading", { name: "weather" }),
@@ -552,7 +552,7 @@ describe("ClawHub detail", () => {
     fireEvent.click(await screen.findByRole("button", { name: "debug" }));
     expect(
       await screen.findByText(
-        "该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生技能。",
+        "该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生 skill。",
       ),
     ).toBeInTheDocument();
     const detail = within(detailMain("debug"));
@@ -584,7 +584,7 @@ describe("ClawHub detail", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("main", { name: "debug" })).not.toBeInTheDocument();
     expect(
-      screen.getByText("该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生技能。"),
+      screen.getByText("该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生 skill。"),
     ).not.toBeVisible();
   });
 
@@ -641,7 +641,8 @@ describe("ClawHub detail", () => {
     ).toBeInTheDocument();
     expect(detail.queryByText(/许可证/)).not.toBeInTheDocument();
     const metrics = detail.getByRole("group", { name: "ClawHub 指标" });
-    expect(within(metrics).getAllByText(/未提供/)).toHaveLength(3);
+    expect(within(metrics).getByText("暂无平台统计")).toBeInTheDocument();
+    expect(within(metrics).queryByText(/未提供/)).not.toBeInTheDocument();
     expect(detail.queryByRole("combobox", { name: "ClawHub 版本" })).not.toBeInTheDocument();
     expect(detail.queryByText(/ClawHub 版本 v/)).not.toBeInTheDocument();
     expect(detail.getByRole("button", { name: "安装" })).toBeEnabled();

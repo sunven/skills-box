@@ -84,7 +84,7 @@ export function MutationResult({
       role={result.outcome === "success" ? undefined : "alert"}
     >
       <div className="flex items-baseline gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+        <h3 className="flex items-center gap-1.5 text-[15px] font-medium">
           {result.outcome === "success" ? (
             <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
           ) : null}

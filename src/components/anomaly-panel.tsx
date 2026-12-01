@@ -19,7 +19,7 @@ export function AnomalyBanner({ anomalies, onOpen }: AnomalyBannerProps) {
       aria-label={`异常提示：异常 ${anomalies.total}`}
     >
       <AlertTriangle
-        className="size-3.5 shrink-0 self-start"
+        className="size-4 shrink-0 self-start"
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1">
@@ -114,10 +114,10 @@ function CategoryCard({
   return (
     <section className="panel-well">
       <div className="flex items-baseline gap-2">
-        <strong className="num text-xl font-semibold leading-none">
+        <strong className="num text-[24px] font-medium leading-none">
           {group.count}
         </strong>
-        <span className="text-[12.5px] font-medium">{label}</span>
+        <span className="text-[13px] font-medium">{label}</span>
       </div>
       <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
         {description}
@@ -176,7 +176,7 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
               异常提示
             </h2>
             <p className="modal-sub">
-              失效安装记录可清理或恢复；源路径缺失技能可一键清理；其他异常展示各自原因。
+              失效安装记录可清理或恢复；源路径缺失 skill 可一键清理；其他异常展示各自原因。
             </p>
           </div>
           <Button
@@ -202,7 +202,7 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
                 group={anomalies[category.key]}
               />
               {category.key === "stale" && anomalies.stale.count > 0 && onProcessStale ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessStale}>处理</Button> : null}
-              {category.key === "pathMissing" && anomalies.pathMissing.count > 0 && onProcessPathMissing ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessPathMissing} aria-label="清理源路径缺失技能">处理</Button> : null}
+              {category.key === "pathMissing" && anomalies.pathMissing.count > 0 && onProcessPathMissing ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessPathMissing} aria-label="清理源路径缺失 skill">处理</Button> : null}
               </div>
             ))}
           </div>

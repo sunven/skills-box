@@ -358,7 +358,7 @@ export function ExtraAgentSettings({
                       {!agent.detected ? (
                         <span className="attach-mode">未检测到</span>
                       ) : (
-                        <span className="text-[11.5px] text-muted-foreground">
+                        <span className="text-[12px] text-muted-foreground">
                           {count} 个挂载
                         </span>
                       )}

@@ -114,7 +114,7 @@ function EmptyState({
     <div className="flex flex-1 items-center justify-center p-8">
       <div className="max-w-[19rem] text-center">
         <h2 className="text-sm font-medium text-foreground">{title}</h2>
-        <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
+        <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
           {description}
         </p>
         {action ? <div className="mt-3">{action}</div> : null}
@@ -255,7 +255,7 @@ export function SkillListPane({
       <div className="toolbar">
         <div className="toolbar-search">
           <Search
-            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden="true"
           />
           <Input
@@ -264,7 +264,7 @@ export function SkillListPane({
             aria-label="搜索 skill、来源或描述"
             disabled={batchRunning}
             placeholder="搜索 skill、来源或描述"
-            className="h-9 pl-8 text-[13px]"
+            className="h-9 pl-9 text-[13px]"
           />
         </div>
         <select
@@ -272,7 +272,7 @@ export function SkillListPane({
           disabled={batchRunning}
           value={sort}
           onChange={(event) => onSortChange(event.target.value as SortKey)}
-          className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[12.5px] text-foreground"
+          className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
         >
           {SORT_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -287,7 +287,7 @@ export function SkillListPane({
           onChange={(event) =>
             onStatusChange(event.target.value as StatusFilter)
           }
-          className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[12.5px] text-foreground"
+          className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
         >
           {STATUS_FILTERS.map((filter) => (
             <option key={filter.value} value={filter.value}>
@@ -301,7 +301,7 @@ export function SkillListPane({
           disabled={batchRunning}
           value={agent}
           onChange={(event) => onAgentChange(event.target.value)}
-          className="toolbar-select toolbar-agent-select h-9 rounded-md border border-border-strong bg-card px-2 text-[12.5px] text-foreground"
+          className="toolbar-select toolbar-agent-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
         >
           <option value="all">全部 Agent ({totalSkills})</option>
           {agents.map((option) => (
@@ -334,7 +334,7 @@ export function SkillListPane({
 
       {checkedSkills.length > 0 ? (
         <div className="batch-toolbar" role="toolbar" aria-label="批量操作">
-          <strong aria-live="polite">已选 {checkedSkills.length} 个技能</strong>
+          <strong aria-live="polite">已选 {checkedSkills.length} 个 skill</strong>
           <div className="batch-toolbar-actions">
             {(["update", "uninstall", "attach", "detach"] as const).map(
               (action) => (
@@ -463,7 +463,7 @@ export function SkillListPane({
         ) : isLoading && totalSkills === 0 ? (
           <div
             role="status"
-            className="flex flex-1 items-center justify-center gap-2 p-8 text-[12.5px] text-muted-foreground"
+            className="flex flex-1 items-center justify-center gap-2 p-8 text-[13px] text-muted-foreground"
           >
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             正在读取库存…
@@ -478,7 +478,7 @@ export function SkillListPane({
               <h2 className="mt-2 text-sm font-medium text-foreground">
                 {projectHeader ? "项目读取失败" : "库存读取失败"}
               </h2>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted-foreground">
+              <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                 {scopeError
                   ? `${scopeError.message}${scopeError.detail ? ` · ${scopeError.detail}` : ""}`
                   : "不会以空列表代替真实库存。请检查权限后重试。"}

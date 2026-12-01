@@ -59,7 +59,7 @@ export function ClawHubContent({ source, active, browser }: {
     </div>
     {versionChangelog ? (
       <section className="marketplace-detail-overview" aria-label="版本更新说明">
-        <h2 className="text-sm font-semibold">更新说明</h2>
+        <h2 className="text-[15px] font-medium">更新说明</h2>
         <pre className="content-text" role="region" aria-label="版本更新说明原文" tabIndex={0}>{versionChangelog}</pre>
       </section>
     ) : null}

@@ -29,9 +29,9 @@ function RecheckButton({
   return (
     <Button variant="outline" size="sm" onClick={onRecheck} disabled={rechecking}>
       {rechecking ? (
-        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
       ) : (
-        <RotateCcw className="size-3.5" aria-hidden="true" />
+        <RotateCcw className="size-4" aria-hidden="true" />
       )}
       重新检测
     </Button>
@@ -49,9 +49,9 @@ export function EnvironmentBanner({
     return (
       <div
         role="status"
-        className="flex items-center gap-2 border-b border-border bg-background px-6 py-2 text-[12.5px] text-muted-foreground"
+        className="flex items-center gap-2 border-b border-border bg-background px-6 py-2 text-[13px] text-muted-foreground"
       >
-        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
         正在检测运行环境…
       </div>
     );
@@ -72,10 +72,10 @@ export function EnvironmentBanner({
             <p className="text-[13px] font-medium text-destructive">
               环境检测失败
             </p>
-            <p className="mt-0.5 break-words text-[12.5px] text-destructive/90">
+            <p className="mt-0.5 break-words text-[13px] text-destructive/90">
               {errorText(error)}
             </p>
-            <p className="mt-1 text-[12.5px] text-destructive/80">
+            <p className="mt-1 text-[13px] text-destructive/80">
               只读界面仍可使用。请确认后端命令可用，然后重新检测。
             </p>
           </div>
@@ -109,7 +109,7 @@ export function EnvironmentBanner({
             {issues.map((issue, index) => (
               <li
                 key={`${issue.code ?? issue.message}-${index}`}
-                className="text-[12.5px] text-destructive/90"
+                className="text-[13px] text-destructive/90"
               >
                 <span className="font-medium">{issue.message}</span>
                 {issue.detail ? (

@@ -153,7 +153,7 @@ export function AppHeader({
           title="只读检查更新；不会运行 skills check / skills update"
         >
           <RefreshCw
-            className={checkingUpdates ? "size-3.5 animate-spin" : "size-3.5"}
+            className={checkingUpdates ? "size-4 animate-spin" : "size-4"}
             aria-hidden="true"
           />
           <span className="btn-label">检查更新</span>
@@ -170,7 +170,7 @@ export function AppHeader({
               : "请先检查更新"
           }
         >
-          <ArrowUpCircle className="size-3.5" aria-hidden="true" />
+          <ArrowUpCircle className="size-4" aria-hidden="true" />
           <span className="btn-label">
             更新全部
             {updateCandidateCount > 0 ? ` (${updateCandidateCount})` : ""}
@@ -186,7 +186,7 @@ export function AppHeader({
               : "环境未就绪，安装等变更操作已禁用"
           }
         >
-          <Download className="size-3.5" aria-hidden="true" />
+          <Download className="size-4" aria-hidden="true" />
           安装 skill
         </Button>
         </> : null}

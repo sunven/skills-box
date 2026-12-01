@@ -13,7 +13,7 @@ import { SelectionCheckbox } from "./selection-checkbox";
 export const appDataQueryKey = ["app-data"] as const;
 const emptySelection = (): AppDataSelection => ({ backupIds: [], allBackups: false, logs: false, cache: false });
 const categoryLabels: Record<AppDataCategory, string> = { backups: "操作备份", logs: "诊断日志", cache: "缓存", preserved: "需保留的数据", other: "其他文件" };
-const actionLabels: Record<string,string> = { install: "安装", update: "更新", uninstall: "卸载", detach: "移除挂载", clean_records: "清理记录", restore: "恢复技能" };
+const actionLabels: Record<string,string> = { install: "安装", update: "更新", uninstall: "卸载", detach: "移除挂载", clean_records: "清理记录", restore: "恢复 skill" };
 type DataActionError = { value: AppError; cleanupSelection?: AppDataSelection };
 
 export function AppDataSettings({ active, critical }: { active: boolean; critical: boolean }) {
@@ -72,7 +72,7 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
     } catch (e) {
       const failure = asAppError(e) ?? fallbackError("无法清理应用数据。");
       setError({
-        value: failure.code === "task.busy" ? { ...failure, message: "有技能任务正在执行，请完成后重试清理。" } : failure,
+        value: failure.code === "task.busy" ? { ...failure, message: "有 skill 任务正在执行，请完成后重试清理。" } : failure,
         cleanupSelection: lastSelection ?? undefined,
       });
       setPreview(null);
@@ -108,7 +108,7 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
         <div><span>应用数据总占用</span><strong className="num">{formatBytes(data.totalBytes)}</strong></div>
         <div><span>可清理占用</span><strong className="num">{formatBytes(data.cleanableBytes)}</strong></div>
       </div>
-      <div className="text-[12px] text-muted-foreground"><p className="data-path">{data.directory}</p><p className="mt-1">按文件大小统计；不包含已安装技能、Agent 挂载和外部工具缓存。</p><p className="mt-1">上次统计：{formatEpochDateTime(data.scannedAtEpochMs)}</p></div>
+      <div className="text-[12px] text-muted-foreground"><p className="data-path">{data.directory}</p><p className="mt-1">按文件大小统计；不包含已安装 skill、Agent 挂载和外部工具缓存。</p><p className="mt-1">上次统计：{formatEpochDateTime(data.scannedAtEpochMs)}</p></div>
       {data.warnings.length ? <div className="notice" role="status"><p>部分数据未能完整统计，显示值可能偏小。</p>{data.warnings.map((warning, index) => <p className="data-path mt-1" key={index}>{warning}</p>)}</div> : null}
       <section className="data-section" aria-labelledby="data-backups-title">
         <div className="data-section-heading"><h3 id="data-backups-title">操作备份 <span className="num text-muted-foreground">{formatBytes(usage("backups")?.bytes ?? 0)}</span></h3><Button variant="ghost" size="sm" onClick={() => void open(() => revealAppData("backups"))}><FolderOpen aria-hidden="true" />打开备份目录</Button></div>
@@ -137,7 +137,7 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
       <section className="data-section" aria-labelledby="data-logs-title">
         <div className="data-section-heading"><h3 id="data-logs-title">诊断日志 <span className="num text-muted-foreground">{formatBytes(usage("logs")?.bytes ?? 0)}</span></h3><Button variant="ghost" size="sm" onClick={() => void open(() => revealAppData("logs"))}><FolderOpen aria-hidden="true" />打开日志目录</Button></div>
         <label className="data-toggle"><input type="checkbox" role="switch" checked={data.preferences.operationLogging} disabled={busy} onChange={(e) => void save("operationLogging",e.target.checked)} /><span>记录诊断日志</span></label>
-        <p className="text-[12px] text-muted-foreground">记录部分技能操作的结果与错误。关闭后续操作的日志记录，已有日志保留。最多保留 5 份，每份 10 MiB，超出后替换最旧日志。</p>
+        <p className="text-[12px] text-muted-foreground">记录部分 skill 操作的结果与错误。关闭后续操作的日志记录，已有日志保留。最多保留 5 份，每份 10 MiB，超出后替换最旧日志。</p>
         <Button className="justify-self-start" variant="outline" size="sm" disabled={busy || !(usage("logs")?.cleanableBytes)} onClick={() => void prepare({ ...emptySelection(), logs: true })}>清空日志</Button>
       </section>
       <section className="data-section" aria-labelledby="data-cache-title">
@@ -158,7 +158,7 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
     </>}
     {active && preview ? <div className="modal-overlay"><div ref={panelRef} className="modal-panel max-w-lg" role="dialog" aria-modal="true" aria-labelledby="data-cleanup-confirm-title">
       <div className="modal-head"><div><h2 id="data-cleanup-confirm-title" className="modal-title">确认清理应用数据</h2><p className="modal-sub">{preview.items.length} 项 · 预计释放 {formatBytes(preview.totalBytes)}</p></div></div>
-      <div className="modal-body"><p>{preview.items.some((item) => item.category === "backups") ? "删除的备份将无法用于恢复技能。" : ""}{preview.items.some((item) => item.category === "logs") ? "删除的日志将无法用于排查历史问题。" : ""}{preview.items.some((item) => item.category === "cache") ? "缓存会在需要时重新下载。" : ""}</p><ul className="data-cleanup-list mt-4">{preview.items.map((item) => <li key={item.id}><span className="data-path">{item.label}</span><span className="num">{formatBytes(item.bytes)}</span></li>)}</ul></div>
+      <div className="modal-body"><p>{preview.items.some((item) => item.category === "backups") ? "删除的备份将无法用于恢复 skill。" : ""}{preview.items.some((item) => item.category === "logs") ? "删除的日志将无法用于排查历史问题。" : ""}{preview.items.some((item) => item.category === "cache") ? "缓存会在需要时重新下载。" : ""}</p><ul className="data-cleanup-list mt-4">{preview.items.map((item) => <li key={item.id}><span className="data-path">{item.label}</span><span className="num">{formatBytes(item.bytes)}</span></li>)}</ul></div>
       <div className="modal-foot"><Button ref={cancelRef} variant="outline" disabled={pending === "clean"} onClick={() => setPreview(null)}>取消</Button><Button variant="destructive" disabled={busy} onClick={() => void clean()}>{pending === "clean" ? "正在清理…" : "确认清理"}</Button></div>
     </div></div> : null}
   </>;

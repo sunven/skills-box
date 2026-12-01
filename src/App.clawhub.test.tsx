@@ -23,12 +23,12 @@ function setup(options: FakeBackendOptions = {}) {
 }
 async function openMarket() {
   fireEvent.click(await screen.findByRole("button", { name: "技能市场" }));
-  await screen.findByText("来源 · SkillHub");
+  await screen.findByText(/从 SkillHub/);
 }
 async function openClawhub() {
   await openMarket();
   fireEvent.click(screen.getByRole("button", { name: "ClawHub" }));
-  await screen.findByText("来源 · ClawHub");
+  await screen.findByText(/从 ClawHub/);
 }
 const cardTitles = () =>
   screen.getAllByRole("article").map((card) => within(card).getByRole("heading").textContent);
@@ -64,9 +64,8 @@ describe("ClawHub marketplace", () => {
   it("keeps per-source session state and shows the expert-pack switch only for SkillHub", async () => {
     const { backend } = setup();
     await openMarket();
-    expect(screen.getByRole("group", { name: "技能市场来源" }).nextElementSibling).toBe(
-      screen.getByRole("group", { name: "市场类型" }),
-    );
+    expect(screen.getByRole("group", { name: "技能市场来源" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "市场类型" })).toBeVisible();
     fireEvent.change(screen.getByLabelText("搜索 SkillHub"), { target: { value: "hub draft" } });
     const hubList = screen.getByRole("main", { name: "技能市场" });
     fireEvent.scroll(hubList, { target: { scrollTop: 100 } });
@@ -88,7 +87,7 @@ describe("ClawHub marketplace", () => {
     fireEvent.click(screen.getByRole("button", { name: "SkillHub" }));
     expect(screen.getByRole("group", { name: "市场类型" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "专家包" }));
-    expect(within(screen.getByRole("group", { name: "市场类型" })).getByText("来源 · SkillHub")).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "市场类型" })).getByRole("button", { name: "专家包" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(screen.getByRole("group", { name: "市场类型" })).getByRole("button", { name: "技能" }));
     expect(screen.getByRole("button", { name: "SkillHub" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("搜索 SkillHub")).toHaveValue("hub draft");
@@ -157,15 +156,16 @@ describe("ClawHub marketplace", () => {
     expect(within(full).getByText("@steipete/weather")).toBeInTheDocument();
     expect(within(full).getByText("天气预报与本地化出行建议。")).toBeInTheDocument();
     expect(within(full).getByText("官方")).toBeInTheDocument();
-    expect(within(full).getByText("下载量：1,200")).toBeInTheDocument();
-    expect(within(full).getByText("安装量：34")).toBeInTheDocument();
-    expect(within(full).getByText("星标：5")).toBeInTheDocument();
+    expect(within(full).getByText("下载量 1,200")).toBeInTheDocument();
+    expect(within(full).getByText("安装量 34")).toBeInTheDocument();
+    expect(within(full).getByText("星标 5")).toBeInTheDocument();
 
     const sparse = cardFor("agents-build");
     expect(within(sparse).getByText("@aws/agents-build")).toBeInTheDocument();
-    expect(within(sparse).getAllByText(/未提供/)).toHaveLength(3);
+    expect(within(sparse).getByText("暂无平台统计")).toBeInTheDocument();
+    expect(within(sparse).queryByText(/未提供/)).not.toBeInTheDocument();
     expect(within(sparse).queryByText("官方")).not.toBeInTheDocument();
-    expect(within(sparse).queryByText("下载量：0")).not.toBeInTheDocument();
+    expect(within(sparse).queryByText("下载量 0")).not.toBeInTheDocument();
   });
 
   it("retains the last successful list under its old sort and retries without switching sources", async () => {
@@ -257,7 +257,7 @@ describe("ClawHub marketplace", () => {
     expect(screen.getByText(/约 30 秒后重试/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重试" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "ClawHub 官网" })).toBeInTheDocument();
-    expect(screen.queryByText("ClawHub 暂无技能条目。")).not.toBeInTheDocument();
+    expect(screen.queryByText("ClawHub 暂无 skill 条目。")).not.toBeInTheDocument();
     const calls = backend.count("list_clawhub_skills");
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(backend.count("list_clawhub_skills")).toBe(calls);
@@ -317,7 +317,7 @@ describe("ClawHub marketplace", () => {
     await openClawhub();
     await searchClawhub("nothing-matches");
 
-    await screen.findByText("未找到匹配的 ClawHub 技能。请尝试其他关键词。");
+    await screen.findByText("未找到匹配的 ClawHub skill。请尝试其他关键词。");
     expect(screen.getByText(/返回 0 项（上游上限 50）/)).toBeInTheDocument();
     expect(screen.getByText(/已排除 skills.sh 别名条目/)).toBeInTheDocument();
     expect(screen.queryAllByRole("article")).toHaveLength(0);

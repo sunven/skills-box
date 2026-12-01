@@ -28,7 +28,7 @@ function setup(options: FakeBackendOptions = {}) {
   return backend;
 }
 async function openProjectCopy() {
-  fireEvent.click(await screen.findByRole("checkbox", { name: "选择技能 alpha" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "选择 skill alpha" }));
   expect(screen.queryByRole("button", { name: "批量复制到项目" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "批量挂载到 Agent" }));
   fireEvent.click(screen.getByRole("radio", { name: "项目" }));
@@ -71,7 +71,7 @@ describe("Copy to project from global batch attach", () => {
     expect(projects.lastActiveScope).toBe("global");
     expect(screen.queryByTestId("project-header")).not.toBeInTheDocument();
     expect(within(screen.getByTestId("batch-result")).getByText("已复制到项目")).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "选择技能 alpha" })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "选择 skill alpha" })).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "查看项目" }));
     const header = await screen.findByTestId("project-header");
     expect(within(header).getByText("new-project")).toBeInTheDocument();

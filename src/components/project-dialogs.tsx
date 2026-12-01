@@ -255,12 +255,12 @@ export function ProjectDialogs({
             </div>
           ) : (
             <>
-              <p className="text-[12.5px] text-muted-foreground">
+              <p className="text-[13px] text-muted-foreground">
                 {mode === "add" ? "项目目录" : "新的项目目录"}
               </p>
               <div className="mt-1.5 flex items-center gap-2">
                 <code
-                  className="mono min-w-0 flex-1 truncate rounded-md border border-border bg-card px-2.5 py-1.5 text-[12.5px]"
+                  className="mono min-w-0 flex-1 truncate rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px]"
                   title={path}
                 >
                   {path || "尚未选择"}
@@ -271,7 +271,7 @@ export function ProjectDialogs({
                   disabled={picking || busy}
                   onClick={() => void handlePick()}
                 >
-                  <FolderOpen className="size-3.5" aria-hidden="true" />
+                  <FolderOpen className="size-4" aria-hidden="true" />
                   选择文件夹
                 </Button>
               </div>

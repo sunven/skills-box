@@ -126,7 +126,6 @@ export function SettingsPage({ onAgentsChanged, appUpdate, initialSection = "git
       <div ref={panelRef} className="settings-panel">
         <div className="settings-content">
           <h1 id="settings-title">设置</h1>
-          <p className="text-muted-foreground">管理应用更新、GitHub 认证、额外 Agent 和应用数据。</p>
           <section id="app-update-settings" className="settings-card" aria-labelledby="app-update-title" hidden={activeSection !== "updates"}>
             <h2 id="app-update-title">应用更新</h2>
             <AppUpdateSettings update={appUpdate} />

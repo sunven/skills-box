@@ -137,7 +137,7 @@ export function ClawHubInstallDialog({
           <div className="panel-well space-y-2">
             <p>来源：ClawHub · {clawhubAddress(coordinate)}</p>
             <p>
-              原始技能名：{name} · 解析引用：{referenceLabel}
+              原始 skill 名：{name} · 解析引用：{referenceLabel}
             </p>
             <p>安装到 {scopeLabel}</p>
             <p>
@@ -241,7 +241,7 @@ export function ClawHubInstallDialog({
               cancelling={cancelling}
               canCancel
               onCancel={() =>
-                void mutation.cancel("正在写入技能，请等待完成。")
+                void mutation.cancel("正在写入 skill，请等待完成。")
               }
             />
           ) : null}
@@ -256,7 +256,7 @@ export function ClawHubInstallDialog({
                 返回详情
               </Button>
               {result.outcome === "success" ? (
-                <Button onClick={() => onView(name)}>查看已安装技能</Button>
+                <Button onClick={() => onView(name)}>查看已安装 skill</Button>
               ) : null}
             </>
           ) : null}

@@ -118,7 +118,7 @@ export const SkillRow = memo(function SkillRow({
       <SelectionCheckbox
         checked={checked}
         disabled={selectionDisabled}
-        label={`选择技能 ${skill.name}`}
+        label={`选择 skill ${skill.name}`}
         onChange={() => onToggle(skill.id)}
       />
       <button
@@ -199,7 +199,7 @@ export const SkillRow = memo(function SkillRow({
             openingFolder
               ? "正在打开目录…"
               : !skill.canonicalPath && skill.attachments.length === 0
-                ? "技能目录不可用"
+                ? "skill 目录不可用"
                 : "打开目录"
           }
           disabled={

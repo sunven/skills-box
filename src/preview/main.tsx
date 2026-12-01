@@ -165,7 +165,7 @@ window.setTimeout(async () => {
   if (params.has("check")) clickButton("检查更新");
   await pause(400);
   if (params.has("batchUninstall")) {
-    document.querySelector<HTMLInputElement>('input[aria-label="选择技能 agent-browser"]')?.click();
+    document.querySelector<HTMLInputElement>('input[aria-label="选择 skill agent-browser"]')?.click();
     await pause(120);
     clickButton("批量卸载");
     await pause(120);

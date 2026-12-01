@@ -49,8 +49,8 @@ export function SkillRowMenu({
   const managementReason = managed
     ? null
     : skill.management === "copy_only"
-      ? "仅副本技能没有共享目录"
-      : "未受管技能不支持此操作";
+      ? "仅副本 skill 没有共享目录"
+      : "未受管 skill 不支持此操作";
   const items = [
     {
       action: "content" as const,
@@ -76,7 +76,7 @@ export function SkillRowMenu({
         scopeReason ??
         managementReason ??
         (!skill.canonicalPath
-          ? "技能目录不可用"
+          ? "skill 目录不可用"
           : !canAttach && !canDetach
             ? "没有可挂载或可断开的 Agent"
             : null),

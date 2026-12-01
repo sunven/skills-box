@@ -121,7 +121,7 @@ export function ClawHubDetailPage({
                     }
                   }}
                 >
-                  {installed ? "查看已安装技能" : "安装"}
+                  {installed ? "查看已安装 skill" : "安装"}
                 </Button>
               ) : null}
             </div>
@@ -204,20 +204,28 @@ export function ClawHubDetailPage({
 }
 
 export function ClawHubMetrics({ metrics }: { metrics: ClawHubMetricsValue }) {
+  const items = clawhubMetricLabels.flatMap(({ key, label }) => {
+    const count = metrics[key];
+    return count === null ? [] : [{ key, label, count }];
+  });
+  if (items.length === 0) {
+    return (
+      <div className="marketplace-stats" role="group" aria-label="ClawHub 指标">
+        <span>暂无平台统计</span>
+      </div>
+    );
+  }
   return (
     <div className="marketplace-stats" role="group" aria-label="ClawHub 指标">
-      {clawhubMetricLabels.map(({ key, label }) => {
-        const count = metrics[key];
-        return (
-          <span
-            key={key}
-            role="group"
-            aria-label={`${label}：${count === null ? "未提供" : count.toLocaleString()}`}
-          >
-            {label}：{count === null ? "未提供" : count.toLocaleString()}
-          </span>
-        );
-      })}
+      {items.map(({ key, label, count }) => (
+        <span
+          key={key}
+          role="group"
+          aria-label={`${label}：${count.toLocaleString()}`}
+        >
+          {label} {count.toLocaleString()}
+        </span>
+      ))}
     </div>
   );
 }
@@ -295,7 +303,7 @@ function AliasBody({
 }) {
   return (
     <div className="notice" role="status">
-      <p>该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生技能。</p>
+      <p>该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生 skill。</p>
       <p>
         内容浏览与安装请在 skills.sh 来源中进行；此页不提供 ClawHub 版本内容或安装入口。
         {detail.repository ? ` 对应仓库：${detail.repository}。` : ""}

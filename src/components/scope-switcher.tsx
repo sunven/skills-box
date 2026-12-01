@@ -42,7 +42,7 @@ function ProjectRow({
         onClick={() => onSelect(entry.scope)}
         className="filter-row scope-project-row"
       >
-        <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+        <Folder className="size-4 shrink-0" aria-hidden="true" />
         <span className="scope-project-text">
           <span className="filter-name">{project.displayName}</span>
           <span className="scope-project-path mono">{project.root}</span>
@@ -86,7 +86,7 @@ function ProjectRow({
             title="重新定位项目"
             onClick={() => onRelocate(project)}
           >
-            <FolderPen className="size-3.5" aria-hidden="true" />
+            <FolderPen className="size-4" aria-hidden="true" />
           </button>
         ) : null}
         <button
@@ -96,7 +96,7 @@ function ProjectRow({
           title="从列表移除（不删除文件）"
           onClick={() => onForget(project)}
         >
-          <X className="size-3.5" aria-hidden="true" />
+          <X className="size-4" aria-hidden="true" />
         </button>
       </span>
     </div>
@@ -136,7 +136,7 @@ export function ScopeSwitcher({
         className="scope-tab"
         title={purpose === "plugins" ? "全局 · 原生用户配置" : "全局 · ~/.agents/skills"}
       >
-        <Globe2 className="size-3.5 shrink-0" aria-hidden="true" />
+        <Globe2 className="size-4 shrink-0" aria-hidden="true" />
         全局
       </button>
       <button
@@ -152,9 +152,9 @@ export function ScopeSwitcher({
             : "选择项目"
         }
       >
-        <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+        <Folder className="size-4 shrink-0" aria-hidden="true" />
         项目
-        <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+        <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
       </button>
 
       <div
@@ -194,7 +194,7 @@ export function ScopeSwitcher({
           }}
           className="scope-add-button"
         >
-          <Plus className="size-3.5" aria-hidden="true" />
+          <Plus className="size-4" aria-hidden="true" />
           添加项目
         </button>
       </div>

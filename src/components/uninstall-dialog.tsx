@@ -126,8 +126,8 @@ export function UninstallDialog({
             </h2>
             <p className="modal-sub" data-testid="uninstall-command">
               {nativeRemoval
-                ? "先备份，再删除所列技能目录与 Agent 挂载；符号链接只删除链接本身。"
-                : "先备份，再卸载技能；CLI 退出后会逐项校验。"}
+                ? "先备份，再删除所列 skill 目录与 Agent 挂载；符号链接只删除链接本身。"
+                : "先备份，再卸载 skill；CLI 退出后会逐项校验。"}
             </p>
           </div>
           <Button
@@ -154,10 +154,10 @@ export function UninstallDialog({
                 className="rounded-md border border-destructive/25 bg-destructive-soft p-3.5"
               >
                 <p className="flex items-center gap-1.5 text-[13px] font-medium text-destructive">
-                  <AlertTriangle className="size-3.5" aria-hidden="true" />
+                  <AlertTriangle className="size-4" aria-hidden="true" />
                   将永久删除以下内容
                 </p>
-                <dl className="mt-2.5 space-y-2 text-[12.5px]">
+                <dl className="mt-2.5 space-y-2 text-[13px]">
                   <div>
                     <dt className="text-[12px] text-muted-foreground">
                       canonical
@@ -239,7 +239,7 @@ export function UninstallDialog({
                 </div>
               </div>
 
-              <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[12.5px] leading-relaxed">
+              <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[13px] leading-relaxed">
                 <input
                   type="checkbox"
                   className="mt-0.5"

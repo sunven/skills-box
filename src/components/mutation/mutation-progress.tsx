@@ -36,9 +36,9 @@ export function MutationProgress({
   const percent = Math.min(100, Math.round((completed / safeTotal) * 100));
   return (
     <div className="mt-3 panel-well" data-testid="task-progress">
-      <div className="flex items-center gap-2 text-[12.5px]">
+      <div className="flex items-center gap-2 text-[13px]">
         <Loader2
-          className="size-3.5 animate-spin text-muted-foreground"
+          className="size-4 animate-spin text-muted-foreground"
           aria-hidden="true"
         />
         <span className="font-medium">

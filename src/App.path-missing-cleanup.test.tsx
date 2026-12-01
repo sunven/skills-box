@@ -86,7 +86,7 @@ async function openAnomalies(total: number) {
   return screen.getByRole("dialog", { name: "异常提示" });
 }
 
-describe("源路径缺失技能的一键清理", () => {
+describe("源路径缺失 skill 的一键清理", () => {
   it("opens the shared batch uninstall dialog with every missing-source skill preselected", async () => {
     const backend = setup();
     const dialog = await openAnomalies(2);
@@ -94,7 +94,7 @@ describe("源路径缺失技能的一键清理", () => {
     expect(within(dialog).getByText("beta · 源路径缺失")).toBeInTheDocument();
 
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "清理源路径缺失技能" }),
+      within(dialog).getByRole("button", { name: "清理源路径缺失 skill" }),
     );
     expect(
       screen.queryByRole("dialog", { name: "异常提示" }),
@@ -123,11 +123,11 @@ describe("源路径缺失技能的一键清理", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByRole("checkbox", { name: "选择技能 alpha" }),
+        screen.queryByRole("checkbox", { name: "选择 skill alpha" }),
       ).not.toBeInTheDocument(),
     );
     expect(
-      screen.getByRole("checkbox", { name: "选择技能 gamma" }),
+      screen.getByRole("checkbox", { name: "选择 skill gamma" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /异常提示：异常/ }),
@@ -151,7 +151,7 @@ describe("源路径缺失技能的一键清理", () => {
     const dialog = await openAnomalies(1);
     expect(within(dialog).getByText("源路径缺失")).toBeInTheDocument();
     expect(
-      within(dialog).queryByRole("button", { name: "清理源路径缺失技能" }),
+      within(dialog).queryByRole("button", { name: "清理源路径缺失 skill" }),
     ).not.toBeInTheDocument();
   });
 });

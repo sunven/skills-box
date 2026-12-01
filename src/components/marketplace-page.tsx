@@ -1,5 +1,5 @@
 import { ExpertPackPage } from "./expert-pack-page";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Search } from "lucide-react";
 import { asAppError, listMarketplaceCategories, listMarketplaceSkills } from "../lib/api";
@@ -27,8 +27,9 @@ interface Props {
   snapshot?: InventorySnapshot;
   disabled: boolean;
   onView: (name: string) => void;
+  sourceSwitch?: ReactNode;
 }
-function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, disabled, onView, onInstallOpenChange }: Props) {
+function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, disabled, onView, onInstallOpenChange, sourceSwitch }: Props) {
   const [input, setInput] = useMarketplaceSession("skillhub-input", "");
   const [search, setSearch] = useMarketplaceSession<{
     keyword: string;
@@ -97,14 +98,13 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
           <div>
             <h1 id="marketplace-title">技能市场</h1>
             <p className="text-muted-foreground">
-              从 SkillHub
-              浏览和安装公开技能。安装后的技能可在当前作用域统一管理。
+              从 SkillHub 浏览和安装公开 skill。安装后的 skill 可在当前作用域统一管理。
             </p>
           </div>
-          <span className="badge">来源 · SkillHub</span>
+          {sourceSwitch}
         </div>
         <div className="marketplace-toolbar">
-          <div className="marketplace-sort" role="group" aria-label="技能排序">
+          <div className="marketplace-sort" role="group" aria-label="skill 排序">
             {marketplaceSortOptions.map((option) => (
               <Button
                 key={option.value}
@@ -167,7 +167,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
             <Search className="size-4" aria-hidden="true" />
             <Input
               aria-label="搜索 SkillHub"
-              placeholder="搜索技能名称或用途"
+              placeholder="搜索名称或用途"
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
@@ -266,7 +266,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
             </div>
             {listing.skills.length === 0 ? (
               <p className="discovery-empty">
-                没有找到相关技能，请调整搜索词或筛选条件。
+                没有找到相关 skill，请调整搜索词或筛选条件。
               </p>
             ) : null}
             <div className="flex justify-between items-center mt-4">
@@ -336,25 +336,25 @@ export function MarketplacePage(props: Props) {
   // only rendered while SkillHub is the active source. Other sources always
   // show their skills panel, and the tab state is kept for the next return.
   const effectiveTab = source === "skillhub" ? tab : "skills";
+  const sourceSwitch = <div className="marketplace-sources" role="group" aria-label="技能市场来源" inert={busy}>
+    {(["skillhub", "skills-sh", "clawhub"] as const).map((id) => <button key={id} type="button"
+      aria-pressed={source === id} onClick={() => selectSource(id)}>{id === "skillhub" ? "SkillHub" : id === "skills-sh" ? "skills.sh" : "ClawHub"}</button>)}
+  </div>;
   return <div className="marketplace-workspace" inert={props.gitInstallOpen}>
-    {effectiveTab === "skills" ? <div className="marketplace-source-switch" role="group" aria-label="技能市场来源" inert={busy}>
-      {(["skillhub", "skills-sh", "clawhub"] as const).map((id) => <Button key={id} variant="ghost" size="sm"
-        aria-pressed={source === id} onClick={() => selectSource(id)}>{id === "skillhub" ? "SkillHub" : id === "skills-sh" ? "skills.sh" : "ClawHub"}</Button>)}
-    </div> : null}
     {source === "skillhub" ? <div className="marketplace-kind-tabs" role="group" aria-label="市场类型" inert={busy}>
       <Button variant="ghost" aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>技能</Button>
       <Button variant="ghost" aria-pressed={tab === "packs"} onClick={() => setTab("packs")}>专家包</Button>
-      {tab === "packs" ? <span className="marketplace-source-label">来源 · SkillHub</span> : null}
     </div> : null}
     <div hidden={effectiveTab !== "skills"} className="marketplace-source-panel">
       {visited.has("skillhub") ? <div hidden={source !== "skillhub"} className="marketplace-source-panel">
-        <MarketplaceSkillsPage {...props} active={effectiveTab === "skills" && source === "skillhub"} onInstallOpenChange={onInstallOpenChange} />
+        <MarketplaceSkillsPage {...props} sourceSwitch={sourceSwitch} active={effectiveTab === "skills" && source === "skillhub"} onInstallOpenChange={onInstallOpenChange} />
       </div> : null}
       {visited.has("skills-sh") ? <div hidden={source !== "skills-sh"} className="marketplace-source-panel">
-        <SkillsShPage {...props} active={effectiveTab === "skills" && source === "skills-sh"} onInstall={props.onGitInstall} />
+        <SkillsShPage {...props} sourceSwitch={sourceSwitch} active={effectiveTab === "skills" && source === "skills-sh"} onInstall={props.onGitInstall} />
       </div> : null}
       {visited.has("clawhub") ? <div hidden={source !== "clawhub"} className="marketplace-source-panel">
         <ClawHubPage
+          sourceSwitch={sourceSwitch}
           active={effectiveTab === "skills" && source === "clawhub"}
           onSwitchSkillsSh={() => selectSource("skills-sh")}
           scope={props.scope}

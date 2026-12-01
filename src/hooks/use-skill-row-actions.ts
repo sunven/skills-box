@@ -62,7 +62,7 @@ export function useSkillRowActions({
         if (mounted.current) {
           setNotice({
             name: skill.name,
-            error: asAppError(cause) ?? fallbackError("无法打开技能目录。"),
+            error: asAppError(cause) ?? fallbackError("无法打开 skill 目录。"),
           });
         }
       } finally {

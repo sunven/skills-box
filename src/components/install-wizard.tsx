@@ -315,7 +315,7 @@ export function InstallWizard({
     resetPreviewSelection();
     setSourceInput(seed?.source ?? "");
     if (seed) {
-      void previewMutation.start(taskEventDriver({ total: 1, message: "origin" in seed ? "正在验证市场技能的 Git 来源…" : "正在验证发现项…",
+      void previewMutation.start(taskEventDriver({ total: 1, message: "origin" in seed ? "正在验证市场 skill 的 Git 来源…" : "正在验证发现项…",
         launch: (onEvent) => startPreview(seed.source, onEvent, scope) }));
     }
   }, [open, scope, seed?.source, seed?.name, resetPreviewSelection, previewMutation.reset, previewMutation.start]);
@@ -595,7 +595,7 @@ export function InstallWizard({
               >
                 <span
                   aria-hidden="true"
-                  className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${current ? "border-foreground bg-foreground text-background" : "border-border-strong"}`}
+                  className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-[12px] ${current ? "border-foreground bg-foreground text-background" : "border-border-strong"}`}
                 >
                   {completed ? <Check className="size-3" /> : number}
                 </span>
@@ -685,7 +685,7 @@ export function InstallWizard({
           ) : null}
           {step === 2 && preview ? (
             <>
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[12.5px]">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
                 <span className="font-medium">{preview.source}</span>
                 <span className="text-muted-foreground">
                   · {normalSkills.length} 个 skill
@@ -752,7 +752,7 @@ export function InstallWizard({
                     className="notice mt-3" data-tone="warning"
                   >
                     <AlertTriangle
-                      className="mt-0.5 size-3.5 shrink-0"
+                      className="mt-0.5 size-4 shrink-0"
                       aria-hidden="true"
                     />
                     <div>
@@ -886,7 +886,7 @@ export function InstallWizard({
 
           {step === 3 ? (
             <>
-              <p className="text-[12.5px] leading-relaxed text-muted-foreground">
+              <p className="text-[13px] leading-relaxed text-muted-foreground">
                 {projectMode
                   ? "项目作用域：只列出全局已检测到的 catalog agent 与已配置项目目录的 extra agent。默认不勾选；目录不存在时会在安装时创建。"
                   : "只显示本机检测到的 agent。默认勾选已含受管 skill 的 agent；仅有未受管目录的 agent 默认不勾选。"}
@@ -926,7 +926,7 @@ export function InstallWizard({
                               <Badge variant="muted">已含受管 skill</Badge>
                             ) : null}
                           </span>
-                          <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">
+                          <span className="mt-0.5 block font-mono text-[12px] text-muted-foreground">
                             {agent.globalSkillsDir ?? "—"}
                           </span>
                           {onlyUnmanaged ? (
@@ -943,7 +943,7 @@ export function InstallWizard({
 
               <div
                 data-testid="shared-agents"
-                className="panel-well mt-3 text-[12.5px]"
+                className="panel-well mt-3 text-[13px]"
               >
                 <p className="font-medium">
                   {projectMode ? "项目 canonical" : "共享 canonical"}
@@ -996,8 +996,8 @@ export function InstallWizard({
                 <dd>{agentSummary}</dd>
               </dl>
 
-              <div className="panel-well mt-3 text-[12.5px]">
-                <p className="text-[12.5px] font-medium">目标路径</p>
+              <div className="panel-well mt-3 text-[13px]">
+                <p className="text-[13px] font-medium">目标路径</p>
                 <ul className="mt-1.5 space-y-1">
                   {targetPaths.map((target) => (
                     <li

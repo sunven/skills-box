@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { asAppError, listClawhubSkills, searchClawhubSkills } from "../lib/api";
@@ -27,6 +27,7 @@ interface Props {
   disabled: boolean;
   onView: (name: string) => void;
   onInstallOpenChange: (open: boolean) => void;
+  sourceSwitch?: ReactNode;
 }
 interface Session {
   sort: ClawHubSort;
@@ -53,6 +54,7 @@ export function ClawHubPage({
   disabled,
   onView,
   onInstallOpenChange,
+  sourceSwitch,
 }: Props) {
   const [session, setSession] = useMarketplaceSession("clawhub", initialSession);
   const listRef = useRef<HTMLElement>(null);
@@ -177,10 +179,10 @@ export function ClawHubPage({
           <div>
             <h1 id="clawhub-title">技能市场</h1>
             <p className="text-muted-foreground">
-              从 ClawHub 浏览公开技能目录。下载量、安装量与星标按 ClawHub 平台口径展示。
+              从 ClawHub 浏览公开 skill 目录。下载量、安装量与星标按 ClawHub 平台口径展示。
             </p>
           </div>
-          <span className="badge">来源 · ClawHub</span>
+          {sourceSwitch}
         </div>
         <div className="marketplace-toolbar">
           <div className="marketplace-sort" role="group" aria-label="ClawHub 排序">
@@ -220,7 +222,8 @@ export function ClawHubPage({
             <Search className="size-4" aria-hidden="true" />
             <Input
               aria-label="搜索 ClawHub"
-              placeholder="搜索技能名称或用途（留空返回列表）"
+              placeholder="搜索名称或用途"
+              title="留空返回列表"
               value={session.input}
               maxLength={200}
               onChange={(event) => {
@@ -296,7 +299,7 @@ export function ClawHubPage({
               ))}
             </div>
             {shown.skills.length === 0 ? (
-              <p className="discovery-empty">ClawHub 暂无技能条目。</p>
+              <p className="discovery-empty">ClawHub 暂无 skill 条目。</p>
             ) : null}
             {catalog.data && catalog.hasNextPage ? (
               <div className="flex justify-end mt-4">
@@ -330,7 +333,7 @@ export function ClawHubPage({
             ) : null}
             {searchResult.filteredOthers > 0 ? (
               <p className="text-xs text-muted-foreground">
-                本次已排除 {searchResult.filteredOthers} 个非技能条目。
+                本次已排除 {searchResult.filteredOthers} 个非 skill 条目。
               </p>
             ) : null}
             <div className="marketplace-grid">
@@ -343,7 +346,7 @@ export function ClawHubPage({
               ))}
             </div>
             {searchResult.skills.length === 0 ? (
-              <p className="discovery-empty">未找到匹配的 ClawHub 技能。请尝试其他关键词。</p>
+              <p className="discovery-empty">未找到匹配的 ClawHub skill。请尝试其他关键词。</p>
             ) : null}
           </>
         ) : null}
@@ -424,7 +427,7 @@ function ClawHubCard({
 }) {
   return (
     <article className="marketplace-card">
-      <h3 className="text-sm font-semibold break-all">
+      <h3 className="break-all">
         <button
           className="marketplace-card-title"
           onClick={(event) => onOpen(event.currentTarget)}

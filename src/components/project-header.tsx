@@ -62,7 +62,7 @@ export function ProjectHeader({
           title="检查当前项目的更新并刷新清单（按 scope 隔离）"
         >
           <RefreshCw
-            className={refreshing ? "size-3.5 animate-spin" : "size-3.5"}
+            className={refreshing ? "size-4 animate-spin" : "size-4"}
             aria-hidden="true"
           />
           刷新项目

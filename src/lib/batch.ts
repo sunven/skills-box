@@ -3,7 +3,7 @@ import type { AppError, InventoryAgent, LocalModification, ProjectEntry, ScopeId
 export type BatchAction = "update" | "uninstall" | "uninstall_agents" | "attach" | "detach" | "copy_to_project" | "clean_records" | "restore";
 export const BATCH_ACTION_LABELS: Record<BatchAction, string> = {
   clean_records: "清理记录",
-  restore: "恢复技能",
+  restore: "恢复 skill",
   update: "更新",
   uninstall: "卸载",
   uninstall_agents: "移除",

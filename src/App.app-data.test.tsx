@@ -101,7 +101,7 @@ describe("application data management", () => {
     const page = await openSettings();
     fireEvent.click(page.getByRole("button",{name:"清空日志"}));
     fireEvent.click(await screen.findByRole("button",{name:"确认清理"}));
-    expect(await page.findByRole("alert")).toHaveTextContent("有技能任务正在执行");
+    expect(await page.findByRole("alert")).toHaveTextContent("有 skill 任务正在执行");
     busy = false;
     fireEvent.click(page.getByRole("button",{name:"重新预览清理"}));
     fireEvent.click(await screen.findByRole("button",{name:"确认清理"}));

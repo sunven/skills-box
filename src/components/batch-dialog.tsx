@@ -131,7 +131,7 @@ export function BatchDialog({
             </h2>
             <p className="modal-sub">
               {isCopy ? "全局 → 项目" : scopeLabel ?? (scope === "global" ? "全局" : "项目")} · 已选{" "}
-              {selection.skills.length} {isClean ? "条记录" : "个技能"}
+              {selection.skills.length} {isClean ? "条记录" : "个 skill"}
               {hasAgents ? ` · ${agentIds.length} 个 Agent` : ""}
             </p>
             {isCopy && projectRoot ? <p className="mono break-all mt-1 text-xs text-muted-foreground">{preview?.project?.displayName} · {preview?.project?.root ?? projectRoot}</p> : null}
@@ -153,8 +153,8 @@ export function BatchDialog({
           <ActualCliCommands taskId={taskId} />
           {!running && !viewingResult ? (
             <>
-              {isClean ? <p className="notice mb-4">仅清理所列安装记录和对应基线，保留技能文件、挂载与发现历史。执行前备份，不自动回滚。</p> : null}
-              {isRestore ? <p className="notice mb-4">按原来源的指定分支或标签恢复同名技能；未记录 ref 时使用默认分支。默认只恢复共享目录，可选择 Agent 追加挂载。执行前备份，不自动回滚。</p> : null}
+              {isClean ? <p className="notice mb-4">仅清理所列安装记录和对应基线，保留 skill 文件、挂载与发现历史。执行前备份，不自动回滚。</p> : null}
+              {isRestore ? <p className="notice mb-4">按原来源的指定分支或标签恢复同名 skill；未记录 ref 时使用默认分支。默认只恢复共享目录，可选择 Agent 追加挂载。执行前备份，不自动回滚。</p> : null}
               {canChooseRemoval ? (
                 <fieldset className="mb-4" disabled={disabled || retrying}>
                   <legend className="field-label">卸载方式</legend>
@@ -246,7 +246,7 @@ export function BatchDialog({
                             ? agent.shared || (!isAgentRemoval && agent.universal)
                               ? isAgentRemoval ? "共享目录，无法单独移除" : "共享，无法独立操作"
                               : "未检测到"
-                            : isRestore ? "追加挂载" : `${count} 个技能可操作`}
+                            : isRestore ? "追加挂载" : `${count} 个 skill 可操作`}
                         </span>
                       </label>
                     );
@@ -346,12 +346,12 @@ export function BatchDialog({
               )}
               {isAgentRemoval ? (
                 <p className="notice mt-3">
-                  移除所选 Agent 的挂载，保留共享技能本体及已有安装记录。符号链接只删除链接本身；删除前创建备份。
+                  移除所选 Agent 的挂载，保留共享 skill 本体及已有安装记录。符号链接只删除链接本身；删除前创建备份。
                 </p>
               ) : null}
               {removesLastCopy ? (
                 <p role="alert" className="notice mt-3" data-tone="negative">
-                  本次将删除已标记技能的最后一份内容；备份会保留，已有安装记录不会自动清理。
+                  本次将删除已标记 skill 的最后一份内容；备份会保留，已有安装记录不会自动清理。
                 </p>
               ) : null}
               {action === "uninstall" ? (
@@ -361,14 +361,14 @@ export function BatchDialog({
                     aria-hidden="true"
                   />
                   <p>
-                    将删除所列技能的目录、全部 Agent
-                    挂载，以及已有安装记录与本地基线。未受管技能也可卸载；符号链接只删除链接本身。执行前创建备份，不自动回滚。
+                    将删除所列 skill 的目录、全部 Agent
+                    挂载，以及已有安装记录与本地基线。未受管 skill 也可卸载；符号链接只删除链接本身。执行前创建备份，不自动回滚。
                   </p>
                 </div>
               ) : null}
               {action === "update" ? (
                 <p className="notice mt-3">
-                  仅更新本地干净且有可用更新的技能；写入前再次核对，先备份再更新。已有副本挂载将转为共享目录的符号链接。
+                  仅更新本地干净且有可用更新的 skill；写入前再次核对，先备份再更新。已有副本挂载将转为共享目录的符号链接。
                 </p>
               ) : null}
               {needsDelete ? (
@@ -395,7 +395,7 @@ export function BatchDialog({
                     disabled={loading}
                     onChange={(e) => operation.confirmCopies(e.target.checked)}
                   />
-                  <span>{removesLastCopy ? "我确认先备份再删除所列副本，包括已标记技能的最后一份内容。"
+                  <span>{removesLastCopy ? "我确认先备份再删除所列副本，包括已标记 skill 的最后一份内容。"
                     : "我确认先备份再删除所列副本挂载目录。"}</span>
                 </label>
               ) : null}
@@ -502,7 +502,7 @@ export function BatchDialog({
                   variant={needsDelete ? "destructive" : "default"}
                   disabled={submitDisabled}
                   onClick={() => void operation.confirm()}
-                >{isClean ? `清理 ${candidates.length} 条记录` : isRestore ? `恢复 ${candidates.length} 个技能` : `确认${actionLabel} (${candidates.length})`}</Button>
+                >{isClean ? `清理 ${candidates.length} 条记录` : isRestore ? `恢复 ${candidates.length} 个 skill` : `确认${actionLabel} (${candidates.length})`}</Button>
                 <CommandHelp label="查看将执行的命令">
                   {loading ? <p className="text-xs text-muted-foreground">正在核对操作目标…</p> :
                     previewError ? <p className="text-xs text-muted-foreground">{previewError.message}</p> :

@@ -26,7 +26,7 @@ export function StaleRecordsDialog({ scope, scopeLabel, disabled, onClose, onSel
         <p className="modal-sub">{scopeLabel ?? (scope === "global" ? "全局" : "项目")} · {records.length} 条记录 · 已选 {chosen.length} 条</p>
       </div><Button ref={closeRef} variant="ghost" size="icon" className="size-7" aria-label="关闭失效记录" onClick={onClose}><X className="size-4" aria-hidden="true" /></Button></div>
       <div className="modal-body">
-        <p className="notice mb-3">清理记录会移除残留安装记录；恢复技能会按原来源重新安装。选择记录后预览操作。</p>
+        <p className="notice mb-3">清理记录会移除残留安装记录；恢复 skill 会按原来源重新安装。选择记录后预览操作。</p>
         {query.isPending ? <p role="status" className="flex gap-2 text-sm"><Loader2 className="size-4 animate-spin" aria-hidden="true" />正在读取完整清单…</p>
           : query.isError ? <div role="alert"><p>{asAppError(query.error)?.message ?? "无法读取失效记录。"}</p><Button variant="outline" size="sm" onClick={() => void query.refetch()}>重新读取</Button></div>
           : records.length ? <>
@@ -43,7 +43,7 @@ export function StaleRecordsDialog({ scope, scopeLabel, disabled, onClose, onSel
       </div>
       <div className="modal-foot batch-foot"><span className="modal-foot-note">已选 {chosen.length} 条 · 先预览，再确认</span><div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" disabled={disabled || !chosen.some((r) => !r.cleanReason)} onClick={() => select("clean_records")}>清理记录</Button>
-        <Button size="sm" disabled={disabled || !chosen.some((r) => !r.restoreReason)} onClick={() => select("restore")}>恢复技能</Button>
+        <Button size="sm" disabled={disabled || !chosen.some((r) => !r.restoreReason)} onClick={() => select("restore")}>恢复 skill</Button>
       </div></div>
     </div>
   </div>;

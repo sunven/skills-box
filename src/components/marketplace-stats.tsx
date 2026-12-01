@@ -1,9 +1,5 @@
 import { Download, Star } from "lucide-react";
 
-const compactCount = new Intl.NumberFormat("zh-CN", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
 const exactCount = new Intl.NumberFormat("zh-CN");
 
 export function MarketplaceStats({ stars, downloads }: {
@@ -20,7 +16,7 @@ export function MarketplaceStats({ stars, downloads }: {
         return (
           <span key={label} role="group" aria-label={description} title={description}>
             <Icon aria-hidden="true" />
-            {count === null ? "—" : compactCount.format(count)}
+            {count === null ? "—" : exactCount.format(count)}
           </span>
         );
       })}

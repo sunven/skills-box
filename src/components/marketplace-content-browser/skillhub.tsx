@@ -9,7 +9,7 @@ import { VersionedFilePreview } from "./preview";
 export function SkillHubContent({ detail, browser }: { detail: MarketplaceDetail; browser: Browser }) {
   return <ContentTabs browser={browser}
     overview={
-      <section className="marketplace-detail-overview" aria-label="技能概述">
+      <section className="marketplace-detail-overview" aria-label="skill 概述">
         <div className="marketplace-detail-reading-tools">
           <span>SKILL.md</span>
           <Button variant="ghost" size="sm" aria-pressed={browser.raw} onClick={browser.toggleRaw}>

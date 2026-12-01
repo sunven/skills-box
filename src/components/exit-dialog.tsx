@@ -114,7 +114,7 @@ export function ExitDialog({
           {info ? (
             <div
               data-testid="exit-active-task"
-              className="panel-well mt-3 text-[12.5px]"
+              className="panel-well mt-3 text-[13px]"
             >
               <p>
                 <span className="text-muted-foreground">任务：</span>
@@ -131,7 +131,7 @@ export function ExitDialog({
           ) : null}
 
           {error ? (
-            <p role="alert" className="mt-3 text-[12.5px] text-destructive">
+            <p role="alert" className="mt-3 text-[13px] text-destructive">
               {error}
             </p>
           ) : null}

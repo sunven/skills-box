@@ -148,7 +148,7 @@ export function DetachDialog({
             </div>
           ) : (
             <div className="notice mt-3">
-              <HardDrive className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <HardDrive className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               符号链接只做 unlink；不会触碰 canonical、lock 或其他 agent
               的挂载。
             </div>

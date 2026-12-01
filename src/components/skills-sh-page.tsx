@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { TitlebarBack } from "./app-titlebar";
@@ -20,6 +20,7 @@ interface Props {
   onRecheck: () => void;
   onInstall: (seed: MarketplaceInstallSeed) => void;
   onView: (name: string) => void;
+  sourceSwitch?: ReactNode;
 }
 interface SearchState { keyword: string; view: SkillsShView; page: number }
 const initialSearch: SearchState = { keyword: "", view: "all-time", page: 0 };
@@ -65,8 +66,8 @@ export function SkillsShPage(props: Props) {
       onScroll={(event) => { const scroll = event.currentTarget.scrollTop; setSession((value) => ({ ...value, scroll })); }}>
       <div className="discovery-content">
         <div className="discovery-heading">
-          <div><h1 id="skills-sh-title">技能市场</h1><p className="text-muted-foreground">从 skills.sh 查找技能，通过 GitHub 仓库安装到当前作用域。</p></div>
-          <span className="badge">来源 · skills.sh</span>
+          <div><h1 id="skills-sh-title">技能市场</h1><p className="text-muted-foreground">从 skills.sh 查找 skill，通过 GitHub 仓库安装到当前作用域。</p></div>
+          {props.sourceSwitch}
         </div>
         <div className="marketplace-toolbar">
           <div className="marketplace-sort" role="group" aria-label="skills.sh 榜单">
@@ -85,10 +86,10 @@ export function SkillsShPage(props: Props) {
           if (!input.trim() || Array.from(input.trim()).length >= 2) changeSearch({ ...search, keyword: input.trim(), page: 0 });
         }}>
           <label className="discovery-search"><Search className="size-4" aria-hidden="true" />
-            <Input aria-label="搜索 skills.sh" placeholder="搜索技能名称或用途（至少两个字符）" value={input} maxLength={400}
+            <Input aria-label="搜索 skills.sh" placeholder="搜索名称或用途" value={input} maxLength={400}
               onChange={(event) => { const input = event.target.value; setSession((value) => ({ ...value, input })); }} />
           </label>
-          <Button type="submit" variant="outline" disabled={Boolean(input.trim()) && Array.from(input.trim()).length < 2}>搜索</Button>
+          <Button type="submit" variant="outline" title="至少两个字符" disabled={Boolean(input.trim()) && Array.from(input.trim()).length < 2}>搜索</Button>
           <Button type="button" variant="ghost" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>刷新目录</Button>
         </form>
         {catalog.isError ? <div className="notice" role="alert">
@@ -109,7 +110,7 @@ export function SkillsShPage(props: Props) {
               return <article key={skillsShKey(skill.coordinate)} className="marketplace-card">
                 <button className="marketplace-card-title" onClick={(event) => openDetail(skill, event.currentTarget)}>{skill.name}</button>
                 <p className="font-mono text-xs text-muted-foreground break-all">{skillsShKey(skill.coordinate)}</p>
-                <p className="text-xs text-muted-foreground">{metric}：{skill.installs?.toLocaleString() ?? "—"}</p>
+                <p className="text-xs text-muted-foreground">{metric} {skill.installs?.toLocaleString() ?? "—"}</p>
                 {!skill.gitSource ? <p className="text-xs text-muted-foreground">此来源暂不支持应用内安装</p> : null}
                 <div className="flex justify-end mt-auto">
                   {installed ? <Button variant="outline" size="sm" onClick={() => props.onView(installed.name)}>已安装 · 查看</Button>
@@ -118,7 +119,7 @@ export function SkillsShPage(props: Props) {
               </article>;
             })}
           </div>
-          {!listing.skills.length ? <p className="discovery-empty">没有找到相关技能，请调整搜索词。</p> : null}
+          {!listing.skills.length ? <p className="discovery-empty">没有找到相关 skill，请调整搜索词。</p> : null}
           {!shownSearch.keyword ? <div className="flex justify-between items-center mt-4">
             <Button variant="outline" disabled={catalog.isFetching || listing.page <= 0}
               onClick={() => changeSearch({ ...shownSearch, page: listing.page - 1 })}>上一页</Button>
@@ -146,7 +147,7 @@ function SkillsShDetail({ skill, metric, onBack, ...props }: Props & { skill: Sk
         <Button size="sm" disabled={!installed && (props.disabled || !props.gitEnabled || !skill.gitSource || !!collision)}
           onClick={() => installed ? props.onView(installed.name) : skill.gitSource && props.onInstall({
             source: skill.gitSource, name: skill.name, origin: "skills-sh", officialUrl: skill.officialUrl,
-          })}>{installed ? "查看已安装技能" : "安装"}</Button>
+          })}>{installed ? "查看已安装 skill" : "安装"}</Button>
       </div>
     </div></div>
     <div className="marketplace-detail-content">
@@ -155,11 +156,11 @@ function SkillsShDetail({ skill, metric, onBack, ...props }: Props & { skill: Sk
         <p className="marketplace-detail-coordinate">{skillsShKey(skill.coordinate)}</p>
         <p className="marketplace-detail-metadata">收录于 skills.sh{skill.gitSource ? ` · GitHub 仓库：${skill.gitSource}` : ` · 来源：${skill.coordinate.source}`}</p>
         <div className="marketplace-detail-links">
-          <span>{metric}：{skill.installs?.toLocaleString() ?? "—"}</span><OfficialLink url={skill.officialUrl} />
+          <span>{metric} {skill.installs?.toLocaleString() ?? "—"}</span><OfficialLink url={skill.officialUrl} />
           {skill.gitSource ? <OfficialLink url={`https://github.com/${skill.gitSource}`} label="GitHub 仓库" /> : null}
         </div>
         {!skill.gitSource ? <p className="notice">此来源暂不支持应用内安装，可前往官方页面查看。</p> : null}
-        {collision ? <p className="notice" role="alert">当前作用域已有同名技能 {collision.name}（{collision.source ?? "本地技能"}），请先处理原安装。</p> : null}
+        {collision ? <p className="notice" role="alert">当前作用域已有同名 skill {collision.name}（{collision.source ?? "本地 skill"}），请先处理原安装。</p> : null}
         {!props.gitEnabled && skill.gitSource && !installed ? <div className="notice" role="status">
           <p>当前 Git 安装不可用，请检查本地环境与作用域状态。目录和内容仍可浏览。</p>
           <Button variant="outline" size="sm" onClick={props.onRecheck}>重新检测环境</Button>

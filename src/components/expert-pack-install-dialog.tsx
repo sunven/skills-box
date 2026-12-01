@@ -175,7 +175,7 @@ export function ExpertPackInstallDialog({
                     <table className="pack-table">
                       <thead>
                         <tr>
-                          <th>技能 / 完整来源</th>
+                          <th>skill / 完整来源</th>
                           <th>采用版本</th>
                           <th>操作</th>
                         </tr>
@@ -231,7 +231,7 @@ export function ExpertPackInstallDialog({
                     </summary>
                     <p className="text-sm text-muted-foreground">
                       保留官方流程，补齐缺失的 name /
-                      description，并追加成员引用与本地技能名的对照。
+                      description，并追加成员引用与本地 skill 名的对照。
                     </p>
                     <pre className="pack-document">
                       {preview.snapshot.installedWorkflow}
@@ -298,7 +298,7 @@ export function ExpertPackInstallDialog({
               cancelling={cancelling}
               canCancel
               onCancel={() =>
-                void mutation.cancel("当前技能写入完成后停止后续项。")
+                void mutation.cancel("当前 skill 写入完成后停止后续项。")
               }
             />
           )}
@@ -318,7 +318,7 @@ export function ExpertPackInstallDialog({
                 testIdPrefix="expert-pack"
               />
               <p className="text-sm">
-                已完成的技能保留。缺失项可从本地快照重新预览补齐。
+                已完成的 skill 保留。缺失项可从本地快照重新预览补齐。
               </p>
               <Button variant="outline" onClick={close}>
                 返回专家包

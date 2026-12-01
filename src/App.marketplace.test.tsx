@@ -56,9 +56,9 @@ describe("SkillHub marketplace", () => {
     });
     const page = await openDetail();
     expect(screen.queryByRole("dialog", { name: `安装 · ${marketplaceSkill.name}` })).not.toBeInTheDocument();
-    expect(within(page).getByRole("region", { name: "技能概述" })).toHaveTextContent("使用技能前，请选择笔记目录。");
+    expect(within(page).getByRole("region", { name: "skill 概述" })).toHaveTextContent("使用技能前，请选择笔记目录。");
     expect(within(page).getByLabelText("收藏：109")).toHaveTextContent("109");
-    expect(within(page).getByLabelText("下载量：11,384,000")).toHaveTextContent("1138.4万");
+    expect(within(page).getByLabelText("下载量：11,384,000")).toHaveTextContent("11,384,000");
     expect(within(page).getByText(/运行此技能需要 API Key/)).toBeInTheDocument();
     expect(within(page).getByRole("tab", { name: "概述" })).toHaveAttribute("aria-selected", "true");
     expect(within(page).getByRole("tab", { name: "文件" })).toHaveAttribute("aria-selected", "false");
@@ -129,14 +129,14 @@ describe("SkillHub marketplace", () => {
       },
     });
     const page = await openDetail();
-    expect(within(page).getByRole("button", { name: "查看已安装技能" })).toBeEnabled();
+    expect(within(page).getByRole("button", { name: "查看已安装 skill" })).toBeEnabled();
     expect(within(page).getByText("平台版本：1.2.0")).toBeInTheDocument();
     fireEvent.click(within(page).getByRole("button", { name: "查看原文" }));
     page.scrollTop = 360;
     fireEvent.click(screen.getByRole("button", { name: "切换到项目 Example", hidden: true }));
     await waitFor(() => expect(release).toBeDefined());
     expect(within(page).getByRole("button", { name: "安装" })).toBeDisabled();
-    expect(within(page).queryByRole("button", { name: "查看已安装技能" })).not.toBeInTheDocument();
+    expect(within(page).queryByRole("button", { name: "查看已安装 skill" })).not.toBeInTheDocument();
     release!(makeSnapshot());
     await waitFor(() => expect(within(page).getByRole("button", { name: "安装" })).toBeEnabled());
     expect(page.scrollTop).toBe(360);
@@ -154,7 +154,7 @@ describe("SkillHub marketplace", () => {
     expect(page.scrollTop).toBe(360);
     expect(within(page).getByRole("button", { name: "安装" })).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "切换到全局" }));
-    await within(page).findByRole("button", { name: "查看已安装技能" });
+    await within(page).findByRole("button", { name: "查看已安装 skill" });
   });
 
   it("retains the result until dismissal, then refreshes the detail action without navigating away", async () => {
@@ -168,10 +168,10 @@ describe("SkillHub marketplace", () => {
     await waitFor(() => expect(screen.getByTestId("marketplace-result")).toHaveAttribute("data-overall", "success"));
     expect(dialog).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "返回详情" }));
-    await within(page).findByRole("button", { name: "查看已安装技能" });
+    await within(page).findByRole("button", { name: "查看已安装 skill" });
     expect(dialog).not.toBeInTheDocument();
     expect(page.scrollTop).toBe(280);
-    fireEvent.click(within(page).getByRole("button", { name: "查看已安装技能" }));
+    fireEvent.click(within(page).getByRole("button", { name: "查看已安装 skill" }));
     expect(await screen.findByRole("heading", { name: "workspace-notes" })).toBeInTheDocument();
   });
 
@@ -215,10 +215,10 @@ describe("SkillHub marketplace", () => {
     await within(page).findByText("详情暂时不可用");
     expect(within(page).getByText("@example/workspace-notes")).toBeInTheDocument();
     expect(within(page).getByRole("button", { name: "安装" })).toBeDisabled();
-    expect(within(page).queryByRole("region", { name: "技能概述" })).not.toBeInTheDocument();
+    expect(within(page).queryByRole("region", { name: "skill 概述" })).not.toBeInTheDocument();
     fail = false;
     fireEvent.click(within(page).getByRole("button", { name: "重试详情" }));
-    await within(page).findByRole("region", { name: "技能概述" });
+    await within(page).findByRole("region", { name: "skill 概述" });
     expect(within(page).getByRole("button", { name: "安装" })).toBeEnabled();
     expect(within(page).getByLabelText("收藏：平台未提供")).toHaveTextContent("—");
     expect(within(page).getByLabelText("下载量：0")).toHaveTextContent("0");
@@ -402,7 +402,7 @@ describe("SkillHub marketplace", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "技能市场" }));
     await screen.findByRole("button", { name: "catalog-score-1" });
-    const sorts = screen.getByRole("group", { name: "技能排序" });
+    const sorts = screen.getByRole("group", { name: "skill 排序" });
     expect(within(sorts).getByRole("button", { name: "全部" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(screen.getByRole("textbox", { name: "搜索 SkillHub" }), {
       target: { value: "simplify" },
@@ -440,7 +440,7 @@ describe("SkillHub marketplace", () => {
       },
     });
     await openMarket();
-    const sorts = screen.getByRole("group", { name: "技能排序" });
+    const sorts = screen.getByRole("group", { name: "skill 排序" });
     fireEvent.click(within(sorts).getByRole("button", { name: "近期飙升" }));
     await waitFor(() => expect(release).toBeDefined());
     fireEvent.click(within(sorts).getByRole("button", { name: "下载量" }));
@@ -632,7 +632,7 @@ describe("SkillHub marketplace", () => {
       },
     });
     fireEvent.click(
-      await screen.findByRole("checkbox", { name: "选择技能 market-skill" }),
+      await screen.findByRole("checkbox", { name: "选择 skill market-skill" }),
     );
     const uninstall = screen.getByRole("button", { name: "批量卸载" });
     expect(uninstall).toBeEnabled();
@@ -667,7 +667,7 @@ describe("SkillHub marketplace", () => {
     });
     fireEvent.click(
       await screen.findByRole("checkbox", {
-        name: "选择技能 clawhub-skill",
+        name: "选择 skill clawhub-skill",
       }),
     );
     const uninstall = screen.getByRole("button", { name: "批量卸载" });
@@ -757,7 +757,7 @@ describe("SkillHub marketplace", () => {
     });
     const dialog = await openDetail();
     expect(
-      await within(dialog).findByText(/当前作用域已有同名技能/),
+      await within(dialog).findByText(/当前作用域已有同名 skill/),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByRole("button", { name: "预览安装" }),

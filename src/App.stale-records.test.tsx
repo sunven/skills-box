@@ -57,11 +57,11 @@ describe("失效安装记录", () => {
     const { backend } = setup({}, records.slice(0, 1));
     const dialog = await openRecords();
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "选择记录 missing-1" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "恢复技能" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "恢复 skill" }));
     await screen.findByText("original/skills · release/stable");
     expect(screen.getByRole("checkbox", { name: "选择 Agent Claude Code" })).not.toBeChecked();
-    await submit("恢复 1 个技能");
-    await screen.findByText("技能恢复完成");
+    await submit("恢复 1 个 skill");
+    await screen.findByText("skill 恢复完成");
     const skill = (await getInventory("global")).skills.find((s) => s.name === "missing-1")!;
     expect(skill.source).toBe("original/skills"); expect(skill.attachments.filter((a) => a.mode !== "native")).toEqual([]);
     expect(await listStaleRecords("global")).toEqual([]);
@@ -84,8 +84,8 @@ describe("失效安装记录", () => {
     const { backend, snapshot } = setup({}, records.slice(0, 1));
     const dialog = await openRecords();
     fireEvent.click(await within(dialog).findByRole("checkbox", { name: "选择记录 missing-1" }));
-    fireEvent.click(within(dialog).getByRole("button", { name: "恢复技能" }));
-    const button = await screen.findByRole("button", { name: "恢复 1 个技能" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "恢复 skill" }));
+    const button = await screen.findByRole("button", { name: "恢复 1 个 skill" });
     await waitFor(() => expect(button).toBeEnabled());
     backend.update({ snapshot: { ...snapshot, skills: [...snapshot.skills, makeSkill({ name: "missing-1", source: "external/skills" })] } });
     fireEvent.click(button);

@@ -242,7 +242,7 @@ export function UpdateDialog({
                       className="notice mt-3" data-tone="warning"
                     >
                       <AlertTriangle
-                        className="mt-0.5 size-3.5 shrink-0"
+                        className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                       />
                       <div>
@@ -262,7 +262,7 @@ export function UpdateDialog({
                       className="notice mt-3" data-tone="warning"
                     >
                       <ShieldAlert
-                        className="mt-0.5 size-3.5 shrink-0"
+                        className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                       />
                       <div>
@@ -278,7 +278,7 @@ export function UpdateDialog({
                   ) : null}
 
                   {singleNeedsConfirmation ? (
-                    <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[12.5px] leading-relaxed">
+                    <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-md border border-border px-3 py-2.5 text-[13px] leading-relaxed">
                       <input
                         type="checkbox"
                         className="mt-0.5"
@@ -294,7 +294,7 @@ export function UpdateDialog({
 
                   <div className="notice mt-3">
                     <HardDrive
-                      className="mt-0.5 size-3.5 shrink-0"
+                      className="mt-0.5 size-4 shrink-0"
                       aria-hidden="true"
                     />
                     更新当前已挂载的 agent；已断开的 agent 不会被重挂，无挂载时仅更新共享目录。
@@ -311,10 +311,10 @@ export function UpdateDialog({
                 className="panel-well"
               >
                 <div className="flex items-baseline gap-2">
-                  <strong className="num text-xl font-semibold leading-none">
+                  <strong className="num text-[24px] font-medium leading-none">
                     {summary.candidates.length}
                   </strong>
-                  <span className="text-[12.5px] font-medium">更新候选</span>
+                  <span className="text-[13px] font-medium">更新候选</span>
                 </div>
                 <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
                   仅包含受管、本地干净且来源可更新的 skill；将串行执行。
@@ -352,10 +352,10 @@ export function UpdateDialog({
                 className="panel-well"
               >
                 <div className="flex items-baseline gap-2">
-                  <strong className="num text-xl font-semibold leading-none">
+                  <strong className="num text-[24px] font-medium leading-none">
                     {summary.skipped.length}
                   </strong>
-                  <span className="text-[12.5px] font-medium">跳过项</span>
+                  <span className="text-[13px] font-medium">跳过项</span>
                 </div>
                 <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
                   本地改动、未知、源路径缺失、检查失败与仅副本不会进入更新执行。
@@ -400,7 +400,7 @@ export function UpdateDialog({
                   className="notice sm:col-span-2" data-tone="warning"
                 >
                   <ShieldAlert
-                    className="mt-0.5 size-3.5 shrink-0"
+                    className="mt-0.5 size-4 shrink-0"
                     aria-hidden="true"
                   />
                   <div>

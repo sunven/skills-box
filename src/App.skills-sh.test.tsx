@@ -67,15 +67,15 @@ describe("skills.sh marketplace", () => {
     fireEvent.click(opener);
     const titlebar = within(screen.getByRole("toolbar", { name: "窗口标题栏" }));
     expect(titlebar.getByRole("button", { name: "返回列表" })).toBeEnabled();
+    fireEvent.click(titlebar.getByRole("button", { name: "返回列表" }));
+    expect(list.scrollTop).toBe(420);
+    expect(opener).toHaveFocus();
+
+    // Source switching happens from the list; each source keeps its own state.
     fireEvent.click(screen.getByRole("button", { name: "SkillHub" }));
     expect(titlebar.queryByRole("button", { name: "返回列表" })).not.toBeInTheDocument();
     expect(titlebar.getByRole("button", { name: "返回 skills" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: marketplaceSkill.name }));
-    fireEvent.click(screen.getByRole("button", { name: "skills.sh" }));
-    fireEvent.click(titlebar.getByRole("button", { name: "返回列表" }));
-    expect(list.scrollTop).toBe(420);
-    expect(opener).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "SkillHub" }));
     expect(screen.getByRole("main", { name: marketplaceSkill.name })).toBeVisible();
     fireEvent.click(titlebar.getByRole("button", { name: "返回列表" }));
     expect(screen.getByLabelText("搜索 SkillHub")).toHaveValue("hub draft");
@@ -87,7 +87,7 @@ describe("skills.sh marketplace", () => {
     expect(screen.queryByRole("button", { name: "专家包" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "SkillHub" }));
     fireEvent.click(screen.getByRole("button", { name: "专家包" }));
-    expect(within(screen.getByRole("group", { name: "市场类型" })).getByText("来源 · SkillHub")).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "市场类型" })).getByRole("button", { name: "专家包" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(screen.getByRole("group", { name: "市场类型" })).getByRole("button", { name: "技能" }));
     expect(screen.getByRole("button", { name: "SkillHub" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "skills.sh" }));
@@ -272,7 +272,7 @@ describe("skills.sh marketplace", () => {
       source: "example/skills", skills: ["project-notes"], agents: ["claude-code"],
     } });
     fireEvent.click(within(wizard).getByRole("button", { name: "完成" }));
-    await within(detail).findByRole("button", { name: "查看已安装技能" });
+    await within(detail).findByRole("button", { name: "查看已安装 skill" });
     expect(backend.count("prepare_marketplace_install")).toBe(0);
     expect(backend.count("get_marketplace_cli")).toBe(0);
     expect(backend.count("invalidate_discovery_source")).toBe(0);
@@ -308,7 +308,7 @@ describe("skills.sh marketplace", () => {
       snapshots: { [discoveryProjectScope]: makeSnapshot() },
     } });
     const detail = await openDetail();
-    expect(within(detail).getByRole("button", { name: "查看已安装技能" })).toBeEnabled();
+    expect(within(detail).getByRole("button", { name: "查看已安装 skill" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "切换到项目 示例项目", hidden: true }));
     await waitFor(() => expect(within(detail).getByRole("button", { name: "安装" })).toBeEnabled());
     expect(within(detail).getByText("安装到：项目 · 示例项目")).toBeInTheDocument();
@@ -335,7 +335,7 @@ describe("skills.sh marketplace", () => {
       sourceType: kind === "skillhub" ? "skillhub" : "github", management: kind === "unmanaged" ? "unmanaged" : "managed",
     })] }) } });
     const detail = await openDetail();
-    expect(within(detail).getByRole("alert")).toHaveTextContent("当前作用域已有同名技能");
+    expect(within(detail).getByRole("alert")).toHaveTextContent("当前作用域已有同名 skill");
     expect(within(detail).getByRole("button", { name: "安装" })).toBeDisabled();
     expect(backend.count("start_preview")).toBe(0);
   });

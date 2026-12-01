@@ -87,7 +87,7 @@ const HEADING_LABELS: Record<
   Record<MutationOutcome, string>
 > = {
   clean_records: { success: "记录清理完成", partial: "记录部分清理", failed: "记录清理失败", cancelled: "记录清理已停止" },
-  restore: { success: "技能恢复完成", partial: "技能部分恢复", failed: "技能恢复失败", cancelled: "技能恢复已停止" },
+  restore: { success: "skill 恢复完成", partial: "skill 部分恢复", failed: "skill 恢复失败", cancelled: "skill 恢复已停止" },
   install: {
     success: "安装完成",
     partial: "安装部分失败",

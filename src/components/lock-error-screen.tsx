@@ -24,7 +24,7 @@ export function LockErrorScreen({
           className="mx-auto size-6 text-destructive"
           aria-hidden="true"
         />
-        <h2 className="mt-3 text-lg font-semibold tracking-tight text-destructive">
+        <h2 className="mt-3 text-[18px] font-medium text-destructive">
           Skill lock 无法读取
         </h2>
         <p className="mt-2 text-sm text-foreground">{error.message}</p>
@@ -35,18 +35,18 @@ export function LockErrorScreen({
           </p>
         ) : null}
         {error.hint ? (
-          <p className="mt-2 text-[12.5px] text-muted-foreground">
+          <p className="mt-2 text-[13px] text-muted-foreground">
             {error.hint}
           </p>
         ) : null}
-        <p className="mx-auto mt-4 max-w-md rounded-md border border-destructive/25 bg-destructive-soft px-3 py-2 text-[12.5px] leading-relaxed text-destructive">
+        <p className="mx-auto mt-4 max-w-md rounded-md border border-destructive/25 bg-destructive-soft px-3 py-2 text-[13px] leading-relaxed text-destructive">
           为避免数据丢失，变更操作已禁用；列表不会以空库存代替，也不会显示任何
           skill。修复 lock 后重新读取。
         </p>
         <div className="mt-4 flex items-center justify-center gap-2">
           <Button variant="outline" size="sm" onClick={onRetry} disabled={retrying}>
             <RefreshCw
-              className={retrying ? "size-3.5 animate-spin" : "size-3.5"}
+              className={retrying ? "size-4 animate-spin" : "size-4"}
               aria-hidden="true"
             />
             重新检测并读取

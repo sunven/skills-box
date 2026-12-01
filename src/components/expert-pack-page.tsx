@@ -211,7 +211,7 @@ export function ExpertPackPage({
                     <p>
                       {local.complete
                         ? "原目标上的工作流与成员齐全"
-                        : "存在缺失技能或原目标挂载"}{" "}
+                        : "存在缺失 skill 或原目标挂载"}{" "}
                       · {scopeLabel}
                     </p>
                     <p>原目标：{agentNames(local.snapshot.agents)}</p>
@@ -223,7 +223,7 @@ export function ExpertPackPage({
                     <table className="pack-table">
                       <thead>
                         <tr>
-                          <th>本地技能</th>
+                          <th>本地 skill</th>
                           <th>当前状态</th>
                           <th>挂载</th>
                         </tr>
@@ -372,7 +372,7 @@ export function ExpertPackPage({
                   {detail && (
                     <>
                       <MutationError error={detail.installError} />
-                      <h2 className="font-semibold">
+                      <h2 className="font-medium">
                         全部成员 · {detail.members.length}
                       </h2>
                       <div className="pack-members">
@@ -398,7 +398,7 @@ export function ExpertPackPage({
                       </div>
                       <section aria-label="官方工作流">
                         <div className="flex items-center justify-between gap-3 mb-3">
-                          <h2 className="font-semibold">官方工作流</h2>
+                          <h2 className="font-medium">官方工作流</h2>
                           <Button
                             variant="ghost"
                             size="sm"
@@ -432,15 +432,14 @@ export function ExpertPackPage({
                 <div>
                   <h1>专家包</h1>
                   <p className="text-muted-foreground">
-                    围绕任务组合的工作流与技能，一次安装到同一组 Agent。
+                    围绕任务组合的工作流与 skill，一次安装到同一组 Agent。
                   </p>
                 </div>
-                <span className="badge">SkillHub</span>
               </header>
               <MutationError error={asAppError(localQuery.error)} />
               {!!localQuery.data?.length && (
                 <section aria-label="本地专家包">
-                  <h2 className="font-semibold mb-3">
+                  <h2 className="font-medium mb-3">
                     本地安装 · {scopeLabel}
                   </h2>
                   <div className="pack-local-list">

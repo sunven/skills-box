@@ -160,7 +160,7 @@ export const SkillContentTab = memo(function SkillContentTab({
           aria-busy={refreshing}
         >
           <RefreshCw
-            className={cn("size-3.5", refreshing && "animate-spin")}
+            className={cn("size-4", refreshing && "animate-spin")}
             aria-hidden="true"
           />
           刷新
@@ -516,7 +516,7 @@ function TreeState({
         className="content-tree-note inline-flex items-center gap-1.5"
         style={{ paddingLeft: 8 + indent * 12 + 24 }}
       >
-        <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
         {text}
       </p>
     );
@@ -611,9 +611,9 @@ function SkillFilePreview({
             onClick={() => void copyPath()}
           >
             {copied ? (
-              <Check className="size-3.5" aria-hidden="true" />
+              <Check className="size-4" aria-hidden="true" />
             ) : (
-              <Copy className="size-3.5" aria-hidden="true" />
+              <Copy className="size-4" aria-hidden="true" />
             )}
           </Button>
         </div>
@@ -654,7 +654,7 @@ function SkillFilePreview({
             role="status"
             className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"
           >
-            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
             正在读取文件…
           </p>
         ) : query.error ? (
@@ -843,7 +843,7 @@ function FileState({
           disabled={openingFile}
           onClick={onOpenFile}
         >
-          <AlertTriangle className="size-3.5" aria-hidden="true" />
+          <AlertTriangle className="size-4" aria-hidden="true" />
           用默认应用打开
         </Button>
       </div>
