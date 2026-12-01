@@ -760,6 +760,17 @@ function App() {
         open={anomaliesOpen}
         disabled={actionsDisabled}
         onProcessStale={() => { setAnomaliesOpen(false); setStaleRecordsOpen(true); }}
+        onProcessPathMissing={() => {
+          setAnomaliesOpen(false);
+          setBatchSucceededIds(new Set());
+          setBatchSelection({
+            action: "uninstall",
+            skills: view.skills
+              .filter((skill) => skill.update === "path_missing")
+              .map((skill) => ({ id: skill.id })),
+            scope,
+          });
+        }}
         onClose={() => setAnomaliesOpen(false)}
       />
       {staleRecordsOpen ? <StaleRecordsDialog scope={scope} scopeLabel={activeProject?.displayName ?? "全局"} disabled={actionsDisabled}

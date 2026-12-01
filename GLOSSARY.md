@@ -112,6 +112,14 @@ _Avoid_: ghost, orphan
 Remove Stale lock entries and their Baseline fingerprints while retaining Skill files, Agent attachments and Discovery history. The Chinese UI labels it 「清理记录」.
 _Avoid_: uninstall, repair
 
+**Missing-source skill**:
+A Managed skill whose Source still exists but no longer contains the recorded skill path, reported as 源路径缺失; its installed files remain usable but it can no longer be updated.
+_Avoid_: dead skill, broken skill
+
+**Clean missing-source skills**:
+Remove every Missing-source skill in the current Scope in one action. It uses Uninstall semantics — skill folders, Agent attachments and Lock entries are removed — rather than Clean stale records, which keeps skill files.
+_Avoid_: clean records, detach source, repair
+
 **Restore skill**:
 Reinstall a missing Skill from the Source recorded in its Lock entry. The Chinese UI labels it 「恢复技能」.
 _Avoid_: repair, backup restore

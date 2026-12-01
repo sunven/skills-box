@@ -43,6 +43,7 @@ interface AnomalyDialogProps {
   open: boolean;
   onClose: () => void;
   onProcessStale?: () => void;
+  onProcessPathMissing?: () => void;
   disabled?: boolean;
 }
 
@@ -91,7 +92,7 @@ const CATEGORIES: Array<{
     key: "pathMissing",
     label: "源路径缺失",
     description:
-      "上游仓库仍存在，但 lock 记录的 skillPath 已找不到；不计为可更新，更新禁用。",
+      "上游仓库仍存在，但 lock 记录的 skillPath 已找不到；不计为可更新，可一键清理。",
   },
   {
     key: "checkFailed",
@@ -136,7 +137,7 @@ function CategoryCard({
   );
 }
 
-export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, disabled }: AnomalyDialogProps) {
+export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProcessPathMissing, disabled }: AnomalyDialogProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -175,7 +176,7 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, disabl
               异常提示
             </h2>
             <p className="modal-sub">
-              失效安装记录可清理或恢复；其他异常展示各自原因。
+              失效安装记录可清理或恢复；源路径缺失技能可一键清理；其他异常展示各自原因。
             </p>
           </div>
           <Button
@@ -201,12 +202,13 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, disabl
                 group={anomalies[category.key]}
               />
               {category.key === "stale" && anomalies.stale.count > 0 && onProcessStale ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessStale}>处理</Button> : null}
+              {category.key === "pathMissing" && anomalies.pathMissing.count > 0 && onProcessPathMissing ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessPathMissing} aria-label="清理源路径缺失技能">处理</Button> : null}
               </div>
             ))}
           </div>
 
           <p className="mt-3 rounded-md bg-raised px-3 py-2 text-[12px] text-muted-foreground">
-            清理或恢复先预览再确认，执行前自动备份；已完成的操作保留。
+            处理操作先预览再确认，执行前自动备份；已完成的操作保留。
           </p>
         </div>
       </div>
