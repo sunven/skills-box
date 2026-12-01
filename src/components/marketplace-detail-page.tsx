@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { TitlebarBack } from "./app-titlebar";
 import { asAppError, fallbackError, getMarketplaceSkill, openExternalUrl } from "../lib/api";
-import { marketplaceAddress, marketplaceKey, type MarketplaceSkill } from "../lib/marketplace";
+import { findInstalledSkill, marketplaceAddress, marketplaceKey, type MarketplaceSkill } from "../lib/marketplace";
 import type { InventorySnapshot, ScopeId } from "../lib/types";
 import { Button } from "./ui/button";
 import { MarketplaceContentBrowser } from "./marketplace-content-browser";
@@ -39,8 +39,10 @@ export function MarketplaceDetailPage({
   });
   const data = detail.data;
   const skill = data ?? summary;
-  const installed = snapshot?.skills.find(
-    (entry) => entry.sourceType === "skillhub" && entry.source === marketplaceAddress(coordinate),
+  const installed = findInstalledSkill(
+    snapshot?.skills,
+    "skillhub",
+    marketplaceAddress(coordinate),
   );
   const collision = data?.originalName
     ? snapshot?.skills.find((entry) => entry.name === data.originalName && entry !== installed)

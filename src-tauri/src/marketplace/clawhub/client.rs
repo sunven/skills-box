@@ -170,12 +170,16 @@ pub(super) async fn get_at_optional(
     if let Some(value) = cache_get(key) {
         return Ok(Some(value));
     }
-    let mut response = send(path, query).await?;
+    let response = send(path, query).await?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
     let ttl = cache_ttl(header(response.headers(), reqwest::header::CACHE_CONTROL));
-    let value: Value = serde_json::from_slice(&bounded_body(&mut response, MAX_RESPONSE).await?)
+    let bytes = crate::marketplace::read_bounded(response, MAX_RESPONSE as u64)
+        .await
+        .map_err(|error| AppError::clawhub_unavailable(error.to_string()))?
+        .ok_or_else(|| AppError::clawhub_unavailable("响应超过 8 MB 限制"))?;
+    let value: Value = serde_json::from_slice(&bytes)
         .map_err(|error| AppError::clawhub_unavailable(format!("响应不是有效 JSON：{error}")))?;
     cache_put(key, value.clone(), ttl);
     Ok(Some(value))
@@ -195,24 +199,16 @@ pub(super) async fn get_bytes_at(
     query: &[(&str, String)],
     limit: u64,
 ) -> Result<Payload, AppError> {
-    let mut response = send(path, query).await?;
+    let response = send(path, query).await?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(Payload::NotFound);
     }
-    if response.content_length().is_some_and(|size| size > limit) {
-        return Ok(Payload::TooLarge);
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    let Some(bytes) = crate::marketplace::read_bounded(response, limit)
         .await
         .map_err(|error| AppError::clawhub_unavailable(error.to_string()))?
-    {
-        if bytes.len() as u64 + chunk.len() as u64 > limit {
-            return Ok(Payload::TooLarge);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    else {
+        return Ok(Payload::TooLarge);
+    };
     Ok(Payload::Body(bytes))
 }
 
@@ -241,27 +237,6 @@ async fn send(path: &str, query: &[(&str, String)]) -> Result<reqwest::Response,
         return Err(AppError::clawhub_unavailable(format!("HTTP {status}")));
     }
     Ok(response)
-}
-
-async fn bounded_body(response: &mut reqwest::Response, limit: usize) -> Result<Vec<u8>, AppError> {
-    if response
-        .content_length()
-        .is_some_and(|size| size > limit as u64)
-    {
-        return Err(AppError::clawhub_unavailable("响应超过 8 MB 限制"));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| AppError::clawhub_unavailable(error.to_string()))?
-    {
-        if bytes.len() + chunk.len() > limit {
-            return Err(AppError::clawhub_unavailable("响应超过 8 MB 限制"));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
 }
 
 fn client() -> Result<&'static reqwest::Client, AppError> {

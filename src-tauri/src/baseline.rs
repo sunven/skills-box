@@ -21,7 +21,6 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -143,17 +142,8 @@ impl BaselineStore {
             serde_json::to_string_pretty(&baseline).map_err(AppError::baseline_serialize_failed)?;
 
         let destination = self.baseline_path(name);
-        let temp = self
-            .dir
-            .join(format!(".tmp-{}-{}", std::process::id(), epoch_nanos()));
-        fs::write(&temp, serialized).map_err(|error| {
-            let _ = fs::remove_file(&temp);
-            AppError::baseline_write_failed(error)
-        })?;
-        if let Err(error) = fs::rename(&temp, &destination) {
-            let _ = fs::remove_file(&temp);
-            return Err(AppError::baseline_save_failed(error));
-        }
+        crate::fsutil::write_atomic(&destination, serialized.as_bytes())
+            .map_err(AppError::baseline_save_failed)?;
         Ok(baseline)
     }
 
@@ -290,7 +280,7 @@ pub fn fingerprint_folder(root: &Path) -> io::Result<FolderFingerprint> {
     context.hasher.update(FINGERPRINT_NAMESPACE);
     fingerprint_dir(root, Path::new(""), &mut context)?;
     Ok(FolderFingerprint {
-        content_hash: hex(&context.hasher.finalize()),
+        content_hash: git_tree::hex(&context.hasher.finalize()),
         file_count: context.file_count,
         total_bytes: context.total_bytes,
     })
@@ -456,37 +446,12 @@ fn ignored_entry(name: &str, is_dir: bool) -> bool {
 }
 
 fn baseline_file_name(name: &str) -> String {
-    let mut safe: String = name
-        .chars()
-        .map(|character| {
-            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
-                character
-            } else {
-                '_'
-            }
-        })
-        .take(80)
-        .collect();
-    if safe.is_empty() {
-        safe.push_str("skill");
-    }
     let digest = Sha256::digest(name.as_bytes());
-    format!("{safe}-{}", hex(&digest[..6]))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output
-}
-
-fn epoch_nanos() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0)
+    format!(
+        "{}-{}",
+        crate::security::safe_component(name),
+        git_tree::hex(&digest[..6])
+    )
 }
 
 #[cfg(test)]

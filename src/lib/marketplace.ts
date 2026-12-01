@@ -1,4 +1,4 @@
-import type { AppError } from "./types";
+import type { AppError, InventorySkill } from "./types";
 import type { CliCommandPreview } from "./cli-commands";
 
 export const marketplaceSortOptions = [
@@ -73,6 +73,17 @@ export const marketplaceKey = (coordinate: MarketplaceCoordinate) =>
   `${coordinate.source}:@${coordinate.namespace}/${coordinate.slug}`;
 export const marketplaceAddress = (coordinate: MarketplaceCoordinate) =>
   `@${coordinate.namespace}/${coordinate.slug}`;
+
+/** The installed row for one marketplace coordinate, if any. */
+export function findInstalledSkill(
+  skills: InventorySkill[] | undefined,
+  sourceType: "skillhub" | "clawhub",
+  address: string,
+): InventorySkill | undefined {
+  return skills?.find(
+    (skill) => skill.sourceType === sourceType && skill.source === address,
+  );
+}
 
 /** Sources whose installations are app-owned marketplace records with a pinned reference. */
 export const isMarketplaceRecordSource = (sourceType?: string | null) =>

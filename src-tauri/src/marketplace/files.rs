@@ -1,5 +1,5 @@
 //! Versioned, read-only files from the public marketplace. No installation or local paths.
-use super::{Coordinate, provider, validate_version};
+use super::{Coordinate, provider, read_bounded, validate_version};
 use crate::{
     content::{SkillFileContent, SkillFileKind, SkillFileStatus, file_kind, image_mime, limit_for},
     error::AppError,
@@ -81,27 +81,6 @@ pub(crate) fn validate_path(path: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-async fn bounded_body(
-    mut response: reqwest::Response,
-    limit: u64,
-) -> Result<Option<Vec<u8>>, AppError> {
-    if response.content_length().is_some_and(|size| size > limit) {
-        return Ok(None);
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(AppError::marketplace_unavailable)?
-    {
-        if bytes.len() as u64 + chunk.len() as u64 > limit {
-            return Ok(None);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(Some(bytes))
-}
-
 pub async fn list(coordinate: &Coordinate, version: &str) -> Result<Listing, AppError> {
     coordinate.validate()?;
     validate_version(version)?;
@@ -115,8 +94,9 @@ pub async fn list(coordinate: &Coordinate, version: &str) -> Result<Listing, App
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(AppError::marketplace_unavailable)?;
-    let bytes = bounded_body(response, MAX_LIST_BYTES)
-        .await?
+    let bytes = read_bounded(response, MAX_LIST_BYTES)
+        .await
+        .map_err(AppError::marketplace_unavailable)?
         .ok_or_else(|| AppError::marketplace_unavailable("文件列表超过 2 MiB 浏览上限"))?;
     let value = serde_json::from_slice(&bytes).map_err(AppError::marketplace_unavailable)?;
     parse_listing(coordinate, version, &value)
@@ -216,7 +196,10 @@ pub async fn read(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(AppError::marketplace_unavailable)?;
-    let Some(bytes) = bounded_body(response, result.limit_bytes).await? else {
+    let Some(bytes) = read_bounded(response, result.limit_bytes)
+        .await
+        .map_err(AppError::marketplace_unavailable)?
+    else {
         result.status = SkillFileStatus::TooLarge;
         return Ok(result);
     };

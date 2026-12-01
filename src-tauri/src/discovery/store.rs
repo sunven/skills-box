@@ -1,8 +1,8 @@
 use super::history::History;
 use crate::error::AppError;
-use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::fs::OpenOptions;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -38,31 +38,16 @@ pub fn load(path: &Path) -> Result<History, AppError> {
     Ok(history)
 }
 pub fn persist(path: &Path, history: &History) -> Result<(), AppError> {
-    let write = || -> std::io::Result<()> {
-        if fs::symlink_metadata(path).is_ok_and(|m| !m.is_file()) {
-            return Err(std::io::Error::other("discovery must be a regular file"));
-        }
-        let raw = serde_json::to_vec(history)?;
-        if raw.len() as u64 > MAX_BYTES {
-            return Err(std::io::Error::other("history too large"));
-        }
-        let parent = path
-            .parent()
-            .ok_or_else(|| std::io::Error::other("no parent"))?;
-        fs::create_dir_all(parent)?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        temp.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o600))?;
-        temp.write_all(&raw)?;
-        temp.as_file().sync_all()?;
-        temp.persist(path).map_err(|e| e.error)?;
-        Ok(())
-    };
-    write().map_err(|_| AppError::discovery_write_failed())
+    let raw = serde_json::to_vec(history).map_err(|_| AppError::discovery_write_failed())?;
+    if raw.len() as u64 > MAX_BYTES {
+        return Err(AppError::discovery_write_failed());
+    }
+    crate::fsutil::write_atomic_private(path, &raw).map_err(|_| AppError::discovery_write_failed())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     #[test]
     fn missing_round_trip_corrupt_unknown_version_and_symlink_preserve_history() {
         let tmp = tempfile::tempdir().unwrap();

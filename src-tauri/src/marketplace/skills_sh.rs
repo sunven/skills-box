@@ -112,7 +112,7 @@ async fn read(path: &str, query: &[(&str, String)]) -> Result<Option<Value>, App
         .user_agent("SkillsBox/0.1 skills.sh-marketplace")
         .build()
         .map_err(AppError::skills_sh_unavailable)?;
-    let mut response = client
+    let response = client
         .get(format!("{API}{path}"))
         .query(query)
         .send()
@@ -127,23 +127,10 @@ async fn read(path: &str, query: &[(&str, String)]) -> Result<Option<Value>, App
             response.status()
         )));
     }
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_RESPONSE as u64)
-    {
-        return Err(AppError::skills_sh_unavailable("响应超过 16 MB 限制"));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    let bytes = super::read_bounded(response, MAX_RESPONSE as u64)
         .await
         .map_err(AppError::skills_sh_unavailable)?
-    {
-        if bytes.len() + chunk.len() > MAX_RESPONSE {
-            return Err(AppError::skills_sh_unavailable("响应超过 16 MB 限制"));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+        .ok_or_else(|| AppError::skills_sh_unavailable("响应超过 16 MB 限制"))?;
     serde_json::from_slice(&bytes)
         .map(Some)
         .map_err(AppError::skills_sh_unavailable)

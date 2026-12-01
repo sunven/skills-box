@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   APP_UPDATE_INTERVAL, appUpdateBusy, appUpdateCritical, appUpdateQueryKey,
-  checkAppUpdate, getAppUpdateState, startAppUpdate, type AppUpdateSnapshot,
+  type AppUpdateSnapshot,
 } from "../lib/app-update";
-import { asAppError, fallbackError } from "../lib/api";
+import {
+  asAppError, checkAppUpdate, fallbackError, getAppUpdateState, startAppUpdate,
+} from "../lib/api";
 
 export function useAppUpdate() {
   const client = useQueryClient();

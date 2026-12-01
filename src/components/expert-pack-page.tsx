@@ -14,7 +14,7 @@ import type {
   MarketplaceCoordinate,
   MarketplaceSkill,
 } from "../lib/marketplace";
-import type { PackListing } from "../lib/expert-packs";
+import { localPacksQueryKey, type PackListing } from "../lib/expert-packs";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { MutationError } from "./mutation/mutation-error";
@@ -56,7 +56,7 @@ export function ExpertPackPage({
   const action = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const localQuery = useQuery({
-    queryKey: ["expertPacks", "local", scope],
+    queryKey: localPacksQueryKey(scope),
     queryFn: () => listLocalPacks(scope),
     retry: false,
   });
@@ -325,7 +325,7 @@ export function ExpertPackPage({
                                 local.snapshot.slug,
                               );
                               await client.invalidateQueries({
-                                queryKey: ["expertPacks", "local", scope],
+                                queryKey: localPacksQueryKey(scope),
                               });
                               setForget(false);
                               setTab("upstream");

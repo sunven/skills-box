@@ -10,6 +10,26 @@ pub mod updates;
 use crate::error::AppError;
 use serde::{Deserialize, Serialize};
 
+/// Read at most `limit` bytes from a response body. `None` means the body is,
+/// or claims to be, larger than the limit; callers map that to their own
+/// source-specific error.
+pub(crate) async fn read_bounded(
+    mut response: reqwest::Response,
+    limit: u64,
+) -> Result<Option<Vec<u8>>, reqwest::Error> {
+    if response.content_length().is_some_and(|size| size > limit) {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() as u64 + chunk.len() as u64 > limit {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(bytes))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MarketplaceSource {

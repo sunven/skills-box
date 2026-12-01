@@ -248,7 +248,7 @@ pub fn plan(
         action: request.action,
         targets: targets.iter().map(|t| t.target.clone()).collect(),
         project: Some(project),
-        agents: Some(inventory::install_target_rows(paths, &layout)),
+        agents: Some(inventory::install_target_rows(paths, &layout, &detected)),
     };
     Ok(BatchPlan {
         preview,

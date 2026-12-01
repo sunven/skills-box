@@ -7,6 +7,7 @@ import {
 } from "../hooks/use-skill-content";
 import { staleRecordsQueryKey } from "./batch";
 import { discoveryQueryKey } from "./discovery";
+import { localPacksQueryKey } from "./expert-packs";
 import type { MutationAction, MutationResultView } from "./mutation";
 import { projectForScope, projectsQueryKey } from "./scope";
 import type { ProjectList, ScopeId, UpdateCheckReport } from "./types";
@@ -38,7 +39,7 @@ export function refreshMutationQueries(
 
   const scope = result?.scope ?? options.scope;
   const { skillId } = options;
-  const packs = ["expertPacks", "local", scope] as const;
+  const packs = localPacksQueryKey(scope);
   const invalidate = (...keys: QueryKey[]) => {
     for (const queryKey of keys) {
       void queryClient.invalidateQueries({ queryKey });

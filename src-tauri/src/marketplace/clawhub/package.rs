@@ -11,6 +11,7 @@ use super::{
 use crate::{
     baseline::fingerprint_folder,
     error::AppError,
+    git_tree::hex,
     marketplace::{Coordinate, MarketplaceSource, files, validate_version},
 };
 use sha2::{Digest, Sha256};
@@ -542,15 +543,6 @@ fn verify_staged_tree(root: &Path) -> Result<(), AppError> {
         }
     }
     Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(value, "{byte:02x}");
-    }
-    value
 }
 
 #[cfg(test)]

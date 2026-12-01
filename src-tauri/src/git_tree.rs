@@ -67,9 +67,9 @@ pub fn object_sha(kind: &[u8], body: &[u8]) -> [u8; 20] {
     hasher.finalize().into()
 }
 
-pub fn hex(sha: &[u8; 20]) -> String {
-    let mut output = String::with_capacity(40);
-    for byte in sha {
+pub fn hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
         output.push_str(&format!("{byte:02x}"));
     }
     output

@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listLocalPacks } from "../lib/api";
-import type { LocalPack } from "../lib/expert-packs";
+import { localPacksQueryKey, type LocalPack } from "../lib/expert-packs";
 import type { ScopeId } from "../lib/types";
 const PackContext = createContext<{
   packs: LocalPack[];
@@ -17,7 +17,7 @@ export function ExpertPackProvider({
   children: ReactNode;
 }) {
   const local = useQuery({
-    queryKey: ["expertPacks", "local", scope],
+    queryKey: localPacksQueryKey(scope),
     queryFn: () => listLocalPacks(scope),
     retry: false,
   });

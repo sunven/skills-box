@@ -606,28 +606,7 @@ fn project(
     Ok(layers)
 }
 pub(super) fn install_restriction(entry: &Value) -> Option<String> {
-    if entry["source"]["source"] == "command"
-        || !entry["source"]["headersHelper"].is_null()
-        || !entry["headersHelper"].is_null()
-    {
-        return Some("此来源要求执行安装或认证命令，请在宿主中批准并安装。".into());
-    }
-    if entry
-        .get("dependencies")
-        .is_some_and(|d| d.as_array().is_none_or(|a| !a.is_empty()))
-    {
-        return Some("包含依赖安装，影响范围尚未验证，请在宿主安装。".into());
-    }
-    let path = entry["source"].as_str();
-    if path.is_none_or(|p| {
-        !p.starts_with("./")
-            || Path::new(p)
-                .components()
-                .any(|c| matches!(c, std::path::Component::ParentDir))
-    }) {
-        return Some("此插件来源的安装契约尚未验证；请在宿主安装。".into());
-    }
-    None
+    restricted_source(entry).or_else(|| unverified_path_reason(entry["source"].as_str()))
 }
 
 pub(super) fn check(

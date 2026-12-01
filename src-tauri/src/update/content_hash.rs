@@ -20,6 +20,8 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
+use crate::git_tree::hex;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashVersion {
     Legacy,
@@ -254,14 +256,6 @@ fn collect_files(
         // skips them too.
     }
     Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut output = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output
 }
 
 /// `true` when every character has a known ICU primary weight in this module.

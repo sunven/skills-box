@@ -116,6 +116,13 @@ pub fn plan_updates(
 ) -> Result<UpdatePlan, AppError> {
     let baseline_store = crate::baseline::BaselineStore::for_scope(paths, &layout.scope);
     let catalog = layout.catalog(paths)?;
+    let marketplace_records = if names.is_empty() {
+        None
+    } else {
+        Some(crate::marketplace::records::Records::read(
+            &layout.lock_path,
+        )?)
+    };
     let mut plan = UpdatePlan::default();
 
     for name in names {
@@ -158,9 +165,9 @@ pub fn plan_updates(
             });
             continue;
         }
-        let marketplace_record = crate::marketplace::records::Records::read(&layout.lock_path)?
-            .skills
-            .get(name)
+        let marketplace_record = marketplace_records
+            .as_ref()
+            .and_then(|records| records.skills.get(name))
             .cloned();
         let source = if marketplace_record.is_some() {
             entry.source.clone()

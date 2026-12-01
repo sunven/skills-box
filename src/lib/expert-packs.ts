@@ -1,6 +1,8 @@
-import type { AppError } from "./types";
+import type { AppError, ScopeId } from "./types";
 import type { MarketplaceCoordinate } from "./marketplace";
 import type { CliCommandPreview } from "./cli-commands";
+export const localPacksQueryKey = (scope: ScopeId) =>
+  ["expertPacks", "local", scope] as const;
 export interface PackSummary {
   slug: string;
   displayName: string;

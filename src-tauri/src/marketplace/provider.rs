@@ -339,7 +339,7 @@ pub async fn detail(c: &Coordinate) -> Result<Detail, AppError> {
 pub async fn release_markdown(c: &Coordinate, version: &str) -> Result<String, AppError> {
     c.validate()?;
     validate_version(version)?;
-    let mut response = client()?
+    let response = client()?
         .get(format!("{API}/api/v1/download"))
         .query(&[
             ("slug", c.slug.as_str()),
@@ -350,27 +350,10 @@ pub async fn release_markdown(c: &Coordinate, version: &str) -> Result<String, A
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(AppError::marketplace_unavailable)?;
-    if response
-        .content_length()
-        .is_some_and(|n| n > MAX_PACKAGE as u64)
-    {
-        return Err(AppError::marketplace_unavailable(
-            "技能包超过 32 MB 预览限制",
-        ));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
+    let bytes = super::read_bounded(response, MAX_PACKAGE as u64)
         .await
         .map_err(AppError::marketplace_unavailable)?
-    {
-        if bytes.len() + chunk.len() > MAX_PACKAGE {
-            return Err(AppError::marketplace_unavailable(
-                "技能包超过 32 MB 预览限制",
-            ));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+        .ok_or_else(|| AppError::marketplace_unavailable("技能包超过 32 MB 预览限制"))?;
     tokio::task::spawn_blocking(move || markdown_from_zip(&bytes))
         .await
         .map_err(AppError::marketplace_unavailable)?

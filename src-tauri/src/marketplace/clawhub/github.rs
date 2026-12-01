@@ -7,7 +7,8 @@
 use super::package::StagedPackage;
 use crate::{
     error::AppError,
-    marketplace::{files, is_commit},
+    git_tree::hex,
+    marketplace::{files, is_commit, read_bounded},
 };
 use icu_collator::{Collator, CollatorPreferences, options::CollatorOptions};
 use icu_locale_core::locale;
@@ -69,24 +70,10 @@ pub async fn read_skill_markdown(reference: &GithubReference) -> Result<String, 
             response.status()
         )));
     }
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_RAW_MARKDOWN_BYTES as u64)
-    {
-        return Err(AppError::clawhub_package_invalid("SKILL.md 超过大小限制"));
-    }
-    let mut bytes = Vec::new();
-    let mut stream = response;
-    while let Some(chunk) = stream
-        .chunk()
+    let bytes = read_bounded(response, MAX_RAW_MARKDOWN_BYTES as u64)
         .await
         .map_err(AppError::clawhub_unavailable)?
-    {
-        if bytes.len() + chunk.len() > MAX_RAW_MARKDOWN_BYTES {
-            return Err(AppError::clawhub_package_invalid("SKILL.md 超过大小限制"));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+        .ok_or_else(|| AppError::clawhub_package_invalid("SKILL.md 超过大小限制"))?;
     String::from_utf8(bytes)
         .map_err(|error| AppError::clawhub_package_invalid(format!("SKILL.md 不是 UTF-8：{error}")))
 }
@@ -121,29 +108,10 @@ async fn download(reference: &GithubReference) -> Result<Vec<u8>, AppError> {
             response.status()
         )));
     }
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_DOWNLOAD_BYTES as u64)
-    {
-        return Err(AppError::clawhub_package_invalid(
-            "GitHub 归档超过下载大小限制",
-        ));
-    }
-    let mut bytes = Vec::new();
-    let mut stream = response;
-    while let Some(chunk) = stream
-        .chunk()
+    read_bounded(response, MAX_DOWNLOAD_BYTES as u64)
         .await
         .map_err(AppError::clawhub_unavailable)?
-    {
-        if bytes.len() + chunk.len() > MAX_DOWNLOAD_BYTES {
-            return Err(AppError::clawhub_package_invalid(
-                "GitHub 归档超过下载大小限制",
-            ));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+        .ok_or_else(|| AppError::clawhub_package_invalid("GitHub 归档超过下载大小限制"))
 }
 
 fn client() -> Result<reqwest::Client, AppError> {
@@ -417,15 +385,6 @@ fn is_mac_junk(path: &str) -> bool {
     }
     let basename = segments.last().copied().unwrap_or_default();
     basename == ".ds_store" || basename.starts_with("._")
-}
-
-fn hex(bytes: &[u8]) -> String {
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write as _;
-        let _ = write!(value, "{byte:02x}");
-    }
-    value
 }
 
 #[cfg(test)]

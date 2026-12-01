@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { asAppError, fallbackError, prepareMarketplaceInstall, startMarketplaceInstall } from "../lib/api";
-import { marketplaceAddress, marketplaceKey, type MarketplaceCoordinate, type MarketplaceDetail, type MarketplacePreview } from "../lib/marketplace";
+import { findInstalledSkill, marketplaceAddress, marketplaceKey, type MarketplaceCoordinate, type MarketplaceDetail, type MarketplacePreview } from "../lib/marketplace";
 import type { AppError, InventorySnapshot, ScopeId } from "../lib/types";
 import { useMutation, taskEventDriver } from "../lib/mutation";
 import { useModalFocus } from "../hooks/use-modal-focus";
@@ -68,10 +68,10 @@ export function MarketplaceInstallDialog({
     canClose: () => !preparing && mutation.canClose(),
   });
   const data = preview?.detail ?? initialDetail;
-  const installed = snapshot?.skills.find(
-    (s) =>
-      s.sourceType === "skillhub" &&
-      s.source === marketplaceAddress(coordinate),
+  const installed = findInstalledSkill(
+    snapshot?.skills,
+    "skillhub",
+    marketplaceAddress(coordinate),
   );
   const collision = data?.originalName
     ? snapshot?.skills.find(

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Search } from "lucide-react";
 import { asAppError, listMarketplaceCategories, listMarketplaceSkills } from "../lib/api";
-import { marketplaceAddress, marketplaceApiKeyOptions, marketplaceKey, marketplaceSortOptions, type MarketplaceSkill, type MarketplaceListing, type MarketplaceSort, type MarketplaceApiKeyFilter } from "../lib/marketplace";
+import { findInstalledSkill, marketplaceAddress, marketplaceApiKeyOptions, marketplaceKey, marketplaceSortOptions, type MarketplaceSkill, type MarketplaceListing, type MarketplaceSort, type MarketplaceApiKeyFilter } from "../lib/marketplace";
 import type { InventorySnapshot, ScopeId } from "../lib/types";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -215,10 +215,10 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
             </p>
             <div className="marketplace-grid">
               {listing.skills.map((skill) => {
-                const installed = snapshot?.skills.find(
-                  (s) =>
-                    s.sourceType === "skillhub" &&
-                    s.source === marketplaceAddress(skill.coordinate),
+                const installed = findInstalledSkill(
+                  snapshot?.skills,
+                  "skillhub",
+                  marketplaceAddress(skill.coordinate),
                 );
                 return (
                   <article

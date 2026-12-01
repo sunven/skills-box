@@ -260,16 +260,10 @@ pub(crate) fn agent_rows(
 pub(crate) fn install_target_rows(
     paths: &AppPaths,
     layout: &crate::scope_layout::ScopeLayout,
+    detected: &[AgentDir],
 ) -> Vec<InventoryAgent> {
-    // Global scope returns the layout's agents directly; detection is only
-    // consulted when mapping catalog agents into project target dirs.
-    let detected = if layout.project.is_some() {
-        detected_agent_dirs(paths)
-    } else {
-        Vec::new()
-    };
     layout
-        .install_targets(&detected)
+        .install_targets(detected)
         .into_iter()
         .map(|agent| InventoryAgent {
             shared: same_dir(&agent.skills_dir, &layout.canonical_dir),
@@ -304,14 +298,9 @@ fn extra_is_detected(paths: &AppPaths, extra: &extras::ExtraAgent) -> bool {
     let Some(raw) = extra.definition().detect_paths.into_iter().next() else {
         return false;
     };
-    let path = if raw == "~" {
-        paths.home().to_path_buf()
-    } else if let Some(rest) = raw.strip_prefix("~/") {
-        paths.home().join(rest)
-    } else {
-        PathBuf::from(raw)
-    };
-    path.exists()
+    expand_tilde(&raw, paths.home())
+        .unwrap_or_else(|| PathBuf::from(raw))
+        .exists()
 }
 
 /// Resolve one inventory row to its real paths. Used by detail and open

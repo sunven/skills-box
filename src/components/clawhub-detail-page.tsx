@@ -18,6 +18,7 @@ import {
   type ClawHubNativeDetail,
   type ClawHubSkill,
 } from "../lib/clawhub";
+import { findInstalledSkill } from "../lib/marketplace";
 import type { InventorySnapshot, ScopeId } from "../lib/types";
 import { Button } from "./ui/button";
 import { ClawHubInstallDialog } from "./clawhub-install-dialog";
@@ -83,10 +84,10 @@ export function ClawHubDetailPage({
       ((native.versions.length > 0 && native.latestVersion !== null) ||
         native.resolvedReference?.contentHash),
   );
-  const installed = snapshot?.skills.find(
-    (entry) =>
-      entry.sourceType === "clawhub" &&
-      entry.source === clawhubAddress(coordinate),
+  const installed = findInstalledSkill(
+    snapshot?.skills,
+    "clawhub",
+    clawhubAddress(coordinate),
   );
 
   return (

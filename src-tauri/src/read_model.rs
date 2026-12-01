@@ -178,18 +178,26 @@ impl ReadModel {
         inventory::detected_agent_dirs(&self.paths)
     }
 
+    fn layout_with_agents(
+        &self,
+        scope: &ScopeId,
+    ) -> Result<(ScopeLayout, Vec<AgentDir>), AppError> {
+        let agents = self.detected_agents();
+        let layout = ScopeLayout::resolve(&self.paths, &self.projects, scope, &agents)?;
+        Ok((layout, agents))
+    }
+
     /// Resolve the paths for one scope. An unavailable project is a distinct
     /// scope state (`project.root_unavailable`), never an inventory error.
     fn layout(&self, scope: &ScopeId) -> Result<ScopeLayout, AppError> {
-        let agents = self.detected_agents();
-        ScopeLayout::resolve(&self.paths, &self.projects, scope, &agents)
+        Ok(self.layout_with_agents(scope)?.0)
     }
 
     /// Rebuild the requested scope's catalog and every per-skill view. This is
     /// the `get_inventory` refresh point; other scopes' caches stay intact.
     pub fn snapshot(&self, scope: &ScopeId) -> Result<InventorySnapshot, AppError> {
-        let layout = match self.layout(scope) {
-            Ok(layout) => layout,
+        let (layout, detected) = match self.layout_with_agents(scope) {
+            Ok(pair) => pair,
             Err(error) => {
                 self.remove_cached(scope);
                 return Err(error);
@@ -206,7 +214,7 @@ impl ReadModel {
         self.catalog_builds
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let fingerprint = Fingerprint::capture(&self.paths, &layout);
-        let snapshot = build_snapshot(&self.paths, &layout, &catalog);
+        let snapshot = build_snapshot(&self.paths, &layout, &catalog, &detected);
         let layout = Arc::new(layout);
         self.lock_cache().insert(
             scope.clone(),
@@ -380,7 +388,12 @@ pub(crate) fn resolve_root_with_agents(
         .resolve_root(&ScopeId::global(), skill_id)
 }
 
-fn build_snapshot(paths: &AppPaths, layout: &ScopeLayout, catalog: &Catalog) -> InventorySnapshot {
+fn build_snapshot(
+    paths: &AppPaths,
+    layout: &ScopeLayout,
+    catalog: &Catalog,
+    detected: &[AgentDir],
+) -> InventorySnapshot {
     let blocked = blocked_agents(&layout.agents, &catalog.canonical_dir);
     let mut skills = Vec::new();
     let mut stale = Vec::new();
@@ -420,7 +433,7 @@ fn build_snapshot(paths: &AppPaths, layout: &ScopeLayout, catalog: &Catalog) -> 
     InventorySnapshot {
         skills,
         agents: agent_rows,
-        install_targets: inventory::install_target_rows(paths, layout),
+        install_targets: inventory::install_target_rows(paths, layout, detected),
         anomalies,
         warnings,
         generated_at_epoch_ms: now_ms(),

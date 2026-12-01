@@ -49,9 +49,8 @@ export function isImagePath(path: string): boolean {
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return "—";
   if (bytes < 1024) return `${bytes} B`;
-  const kib = bytes / 1024;
-  if (kib < 1024) return `${trim(kib)} KiB`;
-  return `${trim(kib / 1024)} MiB`;
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), 4);
+  return `${trim(bytes / 1024 ** exponent)} ${["B", "KiB", "MiB", "GiB", "TiB"][exponent]}`;
 }
 
 function trim(value: number): string {

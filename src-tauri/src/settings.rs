@@ -2,7 +2,7 @@
 //! Secrets are never forwarded to CLI/Git processes or included in Debug.
 
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::Mutex;
@@ -238,27 +238,9 @@ fn load(path: &Path) -> Result<SettingsFile, AppError> {
 }
 
 fn persist(path: &Path, config: &SettingsFile) -> Result<(), AppError> {
-    let write = || -> std::io::Result<()> {
-        if let Ok(metadata) = fs::symlink_metadata(path)
-            && !metadata.is_file()
-        {
-            return Err(std::io::Error::other("settings must be a regular file"));
-        }
-        let parent = path
-            .parent()
-            .ok_or_else(|| std::io::Error::other("missing parent"))?;
-        fs::create_dir_all(parent)?;
-        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
-        temp.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o600))?;
-        let raw = serde_json::to_vec(config)?;
-        temp.write_all(&raw)?;
-        temp.write_all(b"\n")?;
-        temp.as_file().sync_all()?;
-        temp.persist(path).map_err(|error| error.error)?;
-        Ok(())
-    };
-    write().map_err(|_| AppError::settings_write_failed())
+    let mut raw = serde_json::to_vec(config).map_err(|_| AppError::settings_write_failed())?;
+    raw.push(b'\n');
+    crate::fsutil::write_atomic_private(path, &raw).map_err(|_| AppError::settings_write_failed())
 }
 
 #[cfg(test)]

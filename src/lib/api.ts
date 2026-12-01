@@ -39,6 +39,7 @@ import type {
   AppError,
 } from "./types";
 import { GLOBAL_SCOPE } from "./types";
+import type { AppUpdateSnapshot } from "./app-update";
 
 /** Every IPC command the frontend may invoke. */
 export const API_COMMANDS = {
@@ -137,6 +138,18 @@ export function getEnvironment(refresh = false): Promise<EnvReport> {
 
 export function getCliCommands(): Promise<CliCommandRecord[]> {
   return invoke<CliCommandRecord[]>(API_COMMANDS.getCliCommands);
+}
+
+export function getAppUpdateState(): Promise<AppUpdateSnapshot> {
+  return invoke<AppUpdateSnapshot>(API_COMMANDS.getAppUpdateState);
+}
+
+export function checkAppUpdate(): Promise<AppUpdateSnapshot> {
+  return invoke<AppUpdateSnapshot>(API_COMMANDS.checkAppUpdate);
+}
+
+export function startAppUpdate(): Promise<AppUpdateSnapshot> {
+  return invoke<AppUpdateSnapshot>(API_COMMANDS.startAppUpdate);
 }
 export function previewCliCommands(scope: ScopeId, request: CliCommandRequest): Promise<CliCommandPreview> {
   return invoke<CliCommandPreview>(API_COMMANDS.previewCliCommands, { scope, request });
