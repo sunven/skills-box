@@ -672,11 +672,7 @@ function App() {
                 <SkillListPane
                   key={`${scope}:${activeProject?.checkRevision ?? "initial"}`}
                   scope={scope}
-                  checkRevision={
-                    scope === GLOBAL_SCOPE
-                      ? undefined
-                      : (activeProject?.checkRevision ?? "initial")
-                  }
+                  checkRevision={activeProject?.checkRevision}
                   actionsDisabled={actionsDisabled}
                   batchRunning={batchRunning}
                   batchMutationsEnabled={mutationsEnabled}
@@ -688,7 +684,6 @@ function App() {
                     }
                   }}
                   checkingUpdates={checkUpdates.isPending}
-                  checkError={checkUpdates.error}
                   installTargets={
                     snapshot?.installTargets ?? EMPTY_INVENTORY_AGENTS
                   }

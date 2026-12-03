@@ -1,7 +1,7 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getUpdateCheckState } from "../lib/api";
-import type { ScopeId, UpdateCheckReport } from "../lib/types";
+import type { AppError, ScopeId, UpdateCheckReport } from "../lib/types";
 import { GLOBAL_SCOPE } from "../lib/types";
 import { updateReportQueryKey } from "../lib/update-view";
 import {
@@ -60,22 +60,60 @@ export function useLastFullAttemptQuery(scope: ScopeId = GLOBAL_SCOPE) {
   });
 }
 
+function revisionForScope(scope: ScopeId, checkRevision?: string) {
+  return scope === GLOBAL_SCOPE ? undefined : (checkRevision ?? "initial");
+}
+
+function useCheckRunQuery(scope: ScopeId, revision?: string) {
+  return useQuery<CheckRunState>({
+    queryKey: checkRunQueryKey(scope, revision),
+    queryFn: () => Promise.resolve(IDLE_CHECK),
+    enabled: false,
+  });
+}
+
 export function useCheckUpdates(
   scope: ScopeId = GLOBAL_SCOPE,
   checkRevision?: string,
 ) {
   const queryClient = useQueryClient();
-  const revision =
-    scope === GLOBAL_SCOPE ? undefined : (checkRevision ?? "initial");
-  const run = useQuery<CheckRunState>({
-    queryKey: checkRunQueryKey(scope, revision),
-    queryFn: () => Promise.resolve(IDLE_CHECK),
-    enabled: false,
-  });
+  const revision = revisionForScope(scope, checkRevision);
+  const run = useCheckRunQuery(scope, revision);
   const mutate = useCallback(
     (skillIds?: string[]) =>
       updateCheckLifecycle(queryClient).start(scope, revision, skillIds),
     [queryClient, scope, revision],
   );
   return { ...(run.data ?? IDLE_CHECK), mutate };
+}
+
+/** Observe a name until the caller clears it or its Scope/revision list unmounts. */
+export function useSkillCheckCompletion({
+  scope,
+  checkRevision,
+  name,
+  onComplete,
+}: {
+  scope: ScopeId;
+  checkRevision?: string;
+  name: string | null;
+  onComplete: (name: string, error: AppError | null) => void;
+}) {
+  const queryClient = useQueryClient();
+  const revision = revisionForScope(scope, checkRevision);
+  const run = useCheckRunQuery(scope, revision);
+  const report = useUpdateReportQuery(scope);
+
+  useEffect(() => {
+    if (name === null) return;
+    // Subscriptions wake the observer; current cache values decide completion.
+    // Notifications can lag the start, or coalesce a fast check's transitions.
+    // A newer shared check may also start before this effect consumes a result.
+    const state = updateCheckLifecycle(queryClient).readSkillCheck(
+      scope,
+      revision,
+      name,
+    );
+    if (!state.isPending) onComplete(name, state.error);
+  }, [name, scope, revision, queryClient, run.data, report.data, onComplete]);
 }

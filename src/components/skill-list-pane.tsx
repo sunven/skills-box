@@ -42,7 +42,6 @@ interface SkillListPaneProps {
   batchSucceededIds: Set<string>;
   onBatch: (selection: BatchSelection) => void;
   checkingUpdates: boolean;
-  checkError: AppError | null;
   installTargets: InventoryAgent[];
   onCheckUpdates: (names: string[]) => boolean;
   onOpenDetail: (name: string, destination: "content" | "attachments") => void;
@@ -132,7 +131,6 @@ export function SkillListPane({
   batchSucceededIds,
   onBatch,
   checkingUpdates,
-  checkError,
   installTargets,
   onCheckUpdates,
   onOpenDetail,
@@ -205,9 +203,6 @@ export function SkillListPane({
   const rowActions = useSkillRowActions({
     scope,
     checkRevision,
-    checkingUpdates,
-    checkError,
-    skills: visibleSkills,
     onCheckUpdates,
   });
   const menuSkill = menuTarget

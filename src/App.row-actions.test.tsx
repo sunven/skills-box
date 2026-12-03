@@ -14,6 +14,7 @@ import { updateReportQueryKey } from "./lib/update-view";
 import type {
   ScopeId,
   UpdateCheckReport,
+  UpdateCheckResponse,
   UpdateCheckState,
   UpdateSkillResult,
 } from "./lib/types";
@@ -367,6 +368,43 @@ describe("skill row actions", () => {
     );
   });
 
+  it("reports a Skill error even when its check finishes immediately", async () => {
+    renderApp({
+      data: {
+        updateReport: report([{
+          ...updateResult("alpha", "error"),
+          error: { message: "无法读取来源", retryable: true },
+        }]),
+      },
+    });
+    const menu = await openMenu();
+    fireEvent.click(menu.getByRole("menuitem", { name: "检查更新" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("alpha：无法读取来源");
+    expect(screen.getByRole("button", { name: "更多操作 alpha" })).not.toHaveAttribute("aria-busy", "true");
+    fireEvent.click(screen.getByRole("button", { name: "关闭操作提示" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reports a check failure after filtering the initiating Skill out of the list", async () => {
+    let finish!: (response: UpdateCheckResponse) => void;
+    renderApp({
+      commands: {
+        check_updates: () => new Promise((resolve) => { finish = resolve; }),
+      },
+    });
+    const menu = await openMenu();
+    fireEvent.click(menu.getByRole("menuitem", { name: "检查更新" }));
+    fireEvent.change(screen.getByPlaceholderText("搜索 skill、来源或描述"), {
+      target: { value: "no matching skill" },
+    });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "更多操作 alpha" })).toBeNull());
+    await act(async () => finish({ report: report([{
+      ...updateResult("alpha", "error"),
+      error: { message: "已隐藏行的检查失败", retryable: true },
+    }]) }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("alpha：已隐藏行的检查失败");
+  });
+
   it("supports menu keyboard navigation, Escape focus return and outside dismissal", async () => {
     renderApp();
     const trigger = await screen.findByRole("button", {
@@ -392,8 +430,9 @@ describe("skill row actions", () => {
     expect(screen.queryByRole("menu")).toBeNull();
   });
 
-  it("uses project skill identity and discards its menu and late failures when switching scope", async () => {
+  it.each(["folder", "check"] as const)("uses Project skill identity and discards late %s failures when switching Scope", async (action) => {
     let fail!: (cause: unknown) => void;
+    const command = action === "folder" ? "open_skill_folder" : "check_updates";
     const backend = renderApp({
       data: {
         projects: {
@@ -417,6 +456,7 @@ describe("skill row actions", () => {
               makeSkill({
                 id: `${PROJECT_SCOPE}/alpha`,
                 name: "alpha",
+                source: "acme/skills",
                 canonicalPath: "/tmp/project/.agents/skills/alpha",
               }),
             ],
@@ -425,22 +465,23 @@ describe("skill row actions", () => {
         updateCheckStates: { [PROJECT_SCOPE]: freshCheck() },
       },
       commands: {
-        open_skill_folder: () =>
-          new Promise<void>((_resolve, reject) => {
+        [command]: () =>
+          new Promise<never>((_resolve, reject) => {
             fail = reject;
           }),
       },
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "打开目录 alpha" }),
+    if (action === "folder") {
+      fireEvent.click(await screen.findByRole("button", { name: "打开目录 alpha" }));
+    } else {
+      const menu = await openMenu();
+      fireEvent.click(menu.getByRole("menuitem", { name: "检查更新" }));
+    }
+    expect(backend.callsOf(command)[0]?.payload).toEqual(
+      action === "folder"
+        ? { scope: PROJECT_SCOPE, skillId: `${PROJECT_SCOPE}/alpha` }
+        : { scope: PROJECT_SCOPE, skillIds: [`${PROJECT_SCOPE}/alpha`], checkRevision: "initial" },
     );
-    expect(
-      backend.calls.find((call) => call.command === "open_skill_folder")
-        ?.payload,
-    ).toEqual({
-      scope: PROJECT_SCOPE,
-      skillId: `${PROJECT_SCOPE}/alpha`,
-    });
     await openMenu();
     fireEvent.click(screen.getByRole("button", { name: "切换到全局" }));
     await waitFor(() => {
@@ -454,7 +495,7 @@ describe("skill row actions", () => {
       await screen.findByRole("button", { name: "打开目录 alpha" }),
     ).not.toBeDisabled();
     await act(async () =>
-      fail({ message: "旧项目目录不可用", retryable: false }),
+      fail({ message: "旧项目操作失败", retryable: false }),
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });

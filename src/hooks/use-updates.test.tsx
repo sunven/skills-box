@@ -1,11 +1,16 @@
-import type { PropsWithChildren } from "react";
+import { useCallback, useState, type PropsWithChildren } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it } from "vitest";
+import {
+  defaultScheduler,
+  notifyManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../lib/query-client";
 import { updateReportQueryKey } from "../lib/update-view";
 import {
   GLOBAL_SCOPE,
+  type AppError,
   type ProjectList,
   type ScopeId,
   type UpdateCheckResponse,
@@ -22,6 +27,7 @@ import {
   useCheckUpdates,
   useLastFullAttemptQuery,
   useLastFullCheckQuery,
+  useSkillCheckCompletion,
   useUpdateReportQuery,
 } from "./use-updates";
 
@@ -252,4 +258,176 @@ describe("Update check lifecycle", () => {
     await act(async () => second.resolve({ report: emptyUpdateReport() }));
     await waitFor(() => expect(hook.result.current.isPending).toBe(false));
   });
+});
+
+function skillReport(name: string, error: AppError | null) {
+  return emptyUpdateReport({
+    skills: [{
+      name,
+      state: error ? "error" : "current",
+      source: "acme/skills",
+      ref: "main",
+      lockHash: null,
+      remoteHash: null,
+      cached: false,
+      lastSuccessAtEpochMs: null,
+      previousState: null,
+      error,
+      note: null,
+    }],
+  });
+}
+
+function setupSkillObserver(scope: ScopeId, checkRevision?: string) {
+  const { client, wrapper } = setup();
+  const onComplete = vi.fn();
+  const hook = renderHook(() => {
+    const [name, observe] = useState<string | null>(null);
+    const complete = useCallback((name: string, error: AppError | null) => {
+      onComplete(name, error);
+      observe(null);
+    }, []);
+    useSkillCheckCompletion({ scope, checkRevision, name, onComplete: complete });
+    return { name, observe };
+  }, { wrapper });
+  return { ...hook, client, lifecycle: updateCheckLifecycle(client), onComplete };
+}
+
+function holdQueryNotifications() {
+  const notifications: (() => void)[] = [];
+  notifyManager.setScheduler((callback) => notifications.push(callback));
+  return () => act(() => {
+    for (const notify of notifications.splice(0)) notify();
+  });
+}
+
+describe("Skill Update check completion", () => {
+  const oldError: AppError = { message: "previous report failed", retryable: true };
+  const reportError: AppError = { message: "source failed", retryable: true };
+  const requestError: AppError = { message: "request failed", retryable: true };
+
+  afterEach(() => notifyManager.setScheduler(defaultScheduler));
+
+  it("waits for pending despite delayed notifications and prefers the request error", async () => {
+    const pending = deferred<UpdateCheckResponse>();
+    createFakeBackend({ commands: { check_updates: () => pending.promise } }).install();
+    const flush = holdQueryNotifications();
+    // Global checks ignore a Project revision, just as useCheckUpdates does.
+    const hook = setupSkillObserver(GLOBAL_SCOPE, "unused-project-revision");
+    hook.client.setQueryData(updateReportQueryKey(GLOBAL_SCOPE), skillReport("alpha", oldError));
+    act(() => {
+      expect(hook.lifecycle.start(GLOBAL_SCOPE, undefined, ["alpha"])).toBe(true);
+      hook.result.current.observe("alpha");
+    });
+    expect(hook.lifecycle.readSkillCheck(GLOBAL_SCOPE, undefined, "alpha").isPending).toBe(true);
+    expect(hook.onComplete).not.toHaveBeenCalled();
+    await act(async () => pending.reject(requestError));
+    expect(hook.onComplete).not.toHaveBeenCalled();
+    flush();
+    expect(hook.onComplete).toHaveBeenCalledExactlyOnceWith("alpha", requestError);
+    expect(hook.result.current.name).toBeNull();
+  });
+
+  it.each([
+    { result: "success", response: { report: skillReport("alpha", null) }, error: null },
+    { result: "report error", response: { report: skillReport("alpha", reportError) }, error: reportError },
+    { result: "omitted name", response: { report: skillReport("beta", null) }, error: oldError },
+    { result: "empty report", response: { report: emptyUpdateReport() }, error: oldError },
+    { result: "Invalidated check", response: { invalidated: true, scope: PROJECT, checkRevision: "initial" }, error: oldError },
+    { result: "different Scope", response: { scope: GLOBAL_SCOPE, report: skillReport("alpha", null) }, error: oldError },
+    { result: "different revision", response: { checkRevision: "other", report: skillReport("alpha", null) }, error: oldError },
+  ] satisfies { result: string; response: UpdateCheckResponse; error: AppError | null }[])(
+    "observes a fast $result using the current merged report",
+    async ({ response, error }) => {
+      createFakeBackend({ commands: { check_updates: () => response } }).install();
+      const flush = holdQueryNotifications();
+      // An omitted Project revision must observe the initial check identity.
+      const hook = setupSkillObserver(PROJECT);
+      hook.client.setQueryData(updateReportQueryKey(PROJECT), skillReport("alpha", oldError));
+      await act(async () => {
+        expect(hook.lifecycle.start(PROJECT, "initial", [`${PROJECT}/alpha`])).toBe(true);
+      });
+      expect(hook.lifecycle.readSkillCheck(PROJECT, "initial", "alpha").isPending).toBe(false);
+      act(() => hook.result.current.observe("alpha"));
+      // No scheduled Query notification has run; the post-render read still
+      // sees the result even when pending never appeared in a committed render.
+      expect(hook.onComplete).toHaveBeenCalledExactlyOnceWith("alpha", error);
+      expect(hook.result.current.name).toBeNull();
+      expect(hook.lifecycle.readSkillCheck(PROJECT, "initial", "alpha")).toEqual({
+        isPending: false, error,
+      });
+      flush();
+      expect(hook.onComplete).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("observes an immediate request failure without waiting for a pending render", async () => {
+    createFakeBackend({ commands: { check_updates: () => { throw requestError; } } }).install();
+    const flush = holdQueryNotifications();
+    const hook = setupSkillObserver(GLOBAL_SCOPE);
+    await act(async () => {
+      hook.lifecycle.start(GLOBAL_SCOPE, undefined, ["alpha"]);
+    });
+    act(() => hook.result.current.observe("alpha"));
+    expect(hook.onComplete).toHaveBeenCalledExactlyOnceWith("alpha", requestError);
+    flush();
+    expect(hook.onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles without an error when the merged report has no matching name", async () => {
+    createFakeBackend({
+      commands: { check_updates: () => ({ report: skillReport("beta", reportError) }) },
+    }).install();
+    const hook = setupSkillObserver(GLOBAL_SCOPE);
+    await act(async () => {
+      hook.lifecycle.start(GLOBAL_SCOPE, undefined, ["alpha"]);
+      hook.result.current.observe("alpha");
+    });
+    await waitFor(() => expect(hook.onComplete).toHaveBeenCalledExactlyOnceWith("alpha", null));
+  });
+
+  it("waits for a newer shared check started before the previous result is consumed", async () => {
+    const first = deferred<UpdateCheckResponse>();
+    const next = deferred<UpdateCheckResponse>();
+    createFakeBackend({
+      commands: { check_updates: ({ skillIds }) => skillIds ? first.promise : next.promise },
+    }).install();
+    const flush = holdQueryNotifications();
+    const hook = setupSkillObserver(GLOBAL_SCOPE);
+    act(() => {
+      hook.lifecycle.start(GLOBAL_SCOPE, undefined, ["alpha"]);
+      hook.result.current.observe("alpha");
+    });
+    await act(async () => first.resolve({ report: skillReport("alpha", oldError) }));
+    expect(hook.onComplete).not.toHaveBeenCalled();
+    act(() => expect(hook.lifecycle.start(GLOBAL_SCOPE, undefined)).toBe(true));
+    flush();
+    expect(hook.result.current.name).toBe("alpha");
+    expect(hook.onComplete).not.toHaveBeenCalled();
+    await act(async () => next.resolve({ report: skillReport("alpha", reportError) }));
+    flush();
+    expect(hook.onComplete).toHaveBeenCalledExactlyOnceWith("alpha", reportError);
+  });
+
+  it.each(["stop observing", "unmount"] as const)(
+    "discards queued completion after %s while retaining the report",
+    async (action) => {
+      const pending = deferred<UpdateCheckResponse>();
+      createFakeBackend({ commands: { check_updates: () => pending.promise } }).install();
+      const flush = holdQueryNotifications();
+      const hook = setupSkillObserver(GLOBAL_SCOPE);
+      act(() => {
+        hook.lifecycle.start(GLOBAL_SCOPE, undefined, ["alpha"]);
+        hook.result.current.observe("alpha");
+      });
+      await act(async () => pending.resolve({ report: skillReport("alpha", reportError) }));
+      if (action === "unmount") hook.unmount();
+      else act(() => hook.result.current.observe(null));
+      flush();
+      expect(hook.onComplete).not.toHaveBeenCalled();
+      expect(hook.lifecycle.readSkillCheck(GLOBAL_SCOPE, undefined, "alpha")).toEqual({
+        isPending: false, error: reportError,
+      });
+    },
+  );
 });

@@ -33,6 +33,28 @@ class UpdateCheckLifecycle {
 
   constructor(private client: QueryClient) {}
 
+  /** Observe the current shared check and merged report, not one attempt. */
+  readSkillCheck(
+    scope: ScopeId,
+    revision: string | undefined,
+    name: string,
+  ): CheckRunState {
+    const run = this.client.getQueryData<CheckRunState>(
+      checkRunQueryKey(scope, revision),
+    );
+    if (run?.isPending) return run;
+    const report = this.client.getQueryData<UpdateCheckReport | null>(
+      updateReportQueryKey(scope),
+    );
+    return {
+      isPending: false,
+      error:
+        run?.error ??
+        report?.skills.find((skill) => skill.name === name)?.error ??
+        null,
+    };
+  }
+
   private current(scope: ScopeId, revision?: string): boolean {
     if (scope === GLOBAL_SCOPE) return true;
     const projects = this.client.getQueryData<ProjectList>(projectsQueryKey);

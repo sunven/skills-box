@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { asAppError, fallbackError, openSkillFolder } from "../lib/api";
-import {
-  checkRunQueryKey,
-  type CheckRunState,
-} from "../lib/update-check-lifecycle";
-import { updateReportQueryKey } from "../lib/update-view";
+import { useSkillCheckCompletion } from "./use-updates";
 import type {
   AppError,
   ScopeId,
-  UpdateCheckReport,
   UpdateViewSkill,
 } from "../lib/types";
 
@@ -18,23 +12,16 @@ interface RowActionNotice {
   error: AppError;
 }
 
-/** The list is keyed by scope, so old completions cannot affect a new list. */
+/** The list is keyed by Scope/revision, so old completions cannot affect it. */
 export function useSkillRowActions({
   scope,
   checkRevision,
-  checkingUpdates,
-  checkError,
-  skills,
   onCheckUpdates,
 }: {
   scope: ScopeId;
   checkRevision?: string;
-  checkingUpdates: boolean;
-  checkError: AppError | null;
-  skills: UpdateViewSkill[];
   onCheckUpdates: (skillIds: string[]) => boolean;
 }) {
-  const queryClient = useQueryClient();
   const mounted = useRef(false);
   const pendingFolders = useRef(new Set<string>());
   const [openingFolders, setOpeningFolders] = useState<ReadonlySet<string>>(
@@ -82,31 +69,16 @@ export function useSkillRowActions({
     [onCheckUpdates],
   );
 
-  useEffect(() => {
-    if (checkingName === null) return;
-    // Read the current slot: query notifications may lag the click that
-    // started a check, or coalesce a fast check's pending and settled states.
-    const run = queryClient.getQueryData<CheckRunState>(
-      checkRunQueryKey(scope, checkRevision),
-    );
-    if (run?.isPending) return;
-    const report = queryClient.getQueryData<UpdateCheckReport>(
-      updateReportQueryKey(scope),
-    );
-    const error =
-      run?.error ??
-      report?.skills.find((skill) => skill.name === checkingName)?.error;
-    if (error) setNotice({ name: checkingName, error });
+  const completeCheck = useCallback((name: string, error: AppError | null) => {
+    if (error) setNotice({ name, error });
     setCheckingName(null);
-  }, [
-    checkingName,
-    checkingUpdates,
-    checkError,
-    skills,
-    queryClient,
+  }, []);
+  useSkillCheckCompletion({
     scope,
     checkRevision,
-  ]);
+    name: checkingName,
+    onComplete: completeCheck,
+  });
 
   const dismissNotice = useCallback(() => setNotice(null), []);
   return {
