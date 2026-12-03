@@ -55,7 +55,7 @@ pub fn local_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     }
     Ok(path)
 }
-pub fn details(plugin: &Plugin) -> Details {
+pub fn component_details(plugin: &Plugin) -> Details {
     let mut d = Details::default();
     let Some(root) = plugin.local_root.as_ref().map(PathBuf::from) else {
         d.messages
@@ -96,8 +96,27 @@ pub fn details(plugin: &Plugin) -> Details {
         if let Some(value) = d.manifest.get(dir) {
             if let Some(fields) = value.as_object() {
                 names.extend(fields.keys().cloned());
-            } else if !value.is_null() {
-                names.push("清单声明了额外组件路径（未执行）".into());
+            } else {
+                for relative in component_paths(value) {
+                    match local_path(&root, relative) {
+                        Ok(path) if path.is_file() || path.join("SKILL.md").is_file() => {
+                            if let Some(name) = path.file_name() {
+                                names.push(name.to_string_lossy().into_owned());
+                            }
+                        }
+                        Ok(path) => match fs::read_dir(path) {
+                            Ok(entries) => names.extend(
+                                entries
+                                    .take(500)
+                                    .flatten()
+                                    .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
+                                    .map(|e| e.file_name().to_string_lossy().into_owned()),
+                            ),
+                            Err(_) => d.messages.push(format!("组件目录不可读：{relative}")),
+                        },
+                        Err(error) => d.messages.push(format!("{relative}：{error}")),
+                    }
+                }
             }
         }
         names.sort();
@@ -130,14 +149,29 @@ pub fn details(plugin: &Plugin) -> Details {
         if let Some(o) = d.manifest[field].as_object() {
             names.extend(o.keys().cloned());
         }
-        if d.manifest[field].is_string() || d.manifest[field].is_array() {
-            names.push("清单声明了额外组件路径（未执行）".into());
+        for relative in component_paths(&d.manifest[field]) {
+            match local_path(&root, relative).and_then(|path| optional_json(&path)) {
+                Ok(value) => {
+                    if let Some(fields) = value.get(key).unwrap_or(&value).as_object() {
+                        names.extend(fields.keys().cloned());
+                    }
+                }
+                Err(error) => d.messages.push(format!("{relative}：{error}")),
+            }
         }
         names.sort();
         names.dedup();
         d.components.insert(kind.into(), names);
     }
     d.manifest = json!({"name":d.manifest["name"],"version":d.manifest["version"],"description":d.manifest["description"],"author":d.manifest["author"]["name"]});
+    d
+}
+
+pub fn details(plugin: &Plugin) -> Details {
+    let mut d = component_details(plugin);
+    let Some(root) = plugin.local_root.as_ref().map(PathBuf::from) else {
+        return d;
+    };
     for file in ["README.md", "readme.md", "README.MD"] {
         if let Ok(path) = local_path(&root, file) {
             if fs::metadata(&path).is_ok_and(|m| m.len() <= 128 * 1024) {
@@ -152,4 +186,12 @@ pub fn details(plugin: &Plugin) -> Details {
         d.messages.push("本地没有可读取的 README。".into());
     }
     d
+}
+
+fn component_paths(value: &Value) -> Vec<&str> {
+    match value {
+        Value::String(path) => vec![path],
+        Value::Array(paths) => paths.iter().filter_map(Value::as_str).collect(),
+        _ => vec![],
+    }
 }

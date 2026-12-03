@@ -7,7 +7,7 @@ import type { ScopeProjectView } from "../lib/workspace-view";
 
 interface ScopeSwitcherProps {
   disabled?: boolean;
-  purpose?: "skills" | "plugins";
+  purpose?: "skills" | "plugins" | "agents";
   activeScope: ScopeId;
   projects: ScopeProjectView[];
   warnings: string[];
@@ -134,7 +134,7 @@ export function ScopeSwitcher({
         aria-pressed={activeScope === GLOBAL_SCOPE}
         onClick={() => selectScope(GLOBAL_SCOPE)}
         className="scope-tab"
-        title={purpose === "plugins" ? "全局 · 原生用户配置" : "全局 · ~/.agents/skills"}
+        title={purpose !== "skills" ? "全局 · 原生用户配置" : "全局 · ~/.agents/skills"}
       >
         <Globe2 className="size-4 shrink-0" aria-hidden="true" />
         全局

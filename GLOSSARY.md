@@ -1,6 +1,6 @@
 # Skills Box
 
-A macOS-first desktop tool for managing Agent Skills and native Plugins in global and project contexts across coding agents.
+A macOS-first desktop tool for managing Skills, independent MCP configurations and native Plugins in global and project contexts across coding agents.
 
 ## Language
 
@@ -9,11 +9,11 @@ A skill installed at user scope, available across projects and mounted into one 
 _Avoid_: user skill, system skill
 
 **Project**:
-A directory registered in the app that provides a shared project context for Skill and native Plugin management.
+A directory registered in the app that provides a shared project context for **Skill**, **Independent MCP configuration** and native **Plugin** management.
 _Avoid_: workspace, folder
 
 **Project root**:
-The directory that anchors one Project's Skills, Agent attachments and native Plugin configuration; relocating a Project changes its root but not its identity.
+The directory that anchors one **Project**'s **Skills**, **Agent attachments**, **Independent MCP configurations** and native **Plugin** configuration. Relocating a Project preserves its identity while changing its root.
 _Avoid_: project path, folder
 
 **Relocate**:
@@ -21,7 +21,7 @@ Point an existing project at a new root while keeping its identity, used when th
 _Avoid_: move, rename
 
 **Forget**:
-Remove a Project from the registry without deleting its files, Agent attachments or native Plugin configuration.
+Remove a **Project** from the registry while retaining its files, **Agent attachments**, **Independent MCP configurations** and native **Plugin** configuration.
 _Avoid_: remove project, delete project
 
 **Canonical store**:
@@ -209,8 +209,20 @@ The selected agents plus the canonical store that an install writes to.
 _Avoid_: destination, target agents
 
 **Agent**:
-A coding agent with its own skills directory for each scope, such as Claude Code or Codex.
+A coding tool, such as Claude Code or Codex, whose **Skills**, **Independent MCP configurations** and native **Plugins** can be managed in a **Scope** according to its capabilities.
 _Avoid_: client, target
+
+**Independent MCP configuration**:
+A connection to an MCP server configured for an **Agent** in a **Scope**, independently of a **Plugin**.
+_Avoid_: plugin component, skill attachment
+
+**MCP configuration layer**:
+The native configuration context that owns an **Independent MCP configuration** or its enablement setting, such as user defaults, shared **Project** configuration or personal configuration within a Project.
+_Avoid_: installation location, connection status
+
+**Agent view**:
+The management view of one **Agent** in the selected **Scope**, bringing together its **Skills**, **Independent MCP configurations** and native **Plugins**, including the components provided by those Plugins. The UI entry is labeled 「Agents」.
+_Avoid_: agent instance, agent profile
 
 **Extra agent**:
 An agent defined outside the vendored CLI catalog, either shipped with the app or added by the user; skills-box attaches its skills natively instead of through the CLI. It appears in the UI only when its detection path exists, and participates in project scope only when a project skills directory is configured.
@@ -345,5 +357,5 @@ A state that does not match the canonical model, such as an orphan folder, broke
 _Avoid_: error, corruption
 
 **Scope**:
-The global user context or one registered Project in which Skills and native Plugins are managed.
+The global user context or one registered **Project** in which **Skills**, **Independent MCP configurations** and native **Plugins** are managed.
 _Avoid_: level, target

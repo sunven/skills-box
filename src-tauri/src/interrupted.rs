@@ -29,6 +29,7 @@ pub enum MutationKind {
     Batch,
     /// Active-operation presentation only. Plugin recovery is stored separately.
     NativePlugin,
+    IndependentMcp,
 }
 
 impl MutationKind {
@@ -39,6 +40,7 @@ impl MutationKind {
             Self::Uninstall => "卸载",
             Self::Batch => "批量操作",
             Self::NativePlugin => "原生插件操作",
+            Self::IndependentMcp => "MCP 操作",
         }
     }
 }

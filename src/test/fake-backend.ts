@@ -1,3 +1,5 @@
+import { agentFake } from "./agent-fixtures";
+import type { AgentView, PluginComponents, McpPage, McpRequest, McpPreview, McpOutcome, McpRuntimeAction, McpRuntimeResult } from "../lib/agents";
 import { nativePluginFake } from "./native-plugin-fixtures";
 import type { PluginContext, PluginHost, PluginRequest, PluginPreview, PluginOutcome, PluginPageState, PluginDetails } from "../lib/native-plugins";
 import type { PackListing, PackDetail, PackPreview, LocalPack, PackSnapshot } from "../lib/expert-packs";
@@ -79,6 +81,14 @@ type Factory<T> = T | (() => T);
 type MaybePromise<T> = T | Promise<T>;
 
 export interface FakeCommandContract {
+  list_agent_views: { args: Record<string, never>; result: AgentView[] };
+  native_plugin_components: { args: { host: PluginHost; context: PluginContext }; result: PluginComponents[] };
+  read_mcp: { args: { host: PluginHost; context: PluginContext }; result: McpPage };
+  prepare_mcp: { args: { request: McpRequest }; result: McpPreview };
+  execute_mcp: { args: { token: string }; result: McpOutcome };
+  parse_mcp_import: { args: { host: PluginHost; text: string }; result: [string, Record<string, unknown>][] };
+  cancel_mcp_action: { args: { host: PluginHost; context: PluginContext }; result: void };
+  run_mcp_action: { args: { host: PluginHost; context: PluginContext; name: string; fingerprint: string; action: McpRuntimeAction }; result: McpRuntimeResult };
   read_native_plugins: { args: { host: PluginHost; context?: PluginContext }; result: PluginPageState };
   prepare_native_plugin: { args: { request: PluginRequest }; result: PluginPreview };
   execute_native_plugin: { args: { token: string }; result: PluginOutcome };
@@ -1916,6 +1926,7 @@ export function createFakeBackend(
       return task.taskId;
     },
     ...nativePluginFake(() => projectList.projects),
+    ...agentFake(snapshotFor, () => projectList.projects),
     get_cli_commands: () => cliRecords,
     preview_cli_commands: ({ scope, request }) => cliPreview(scope, request),
     get_environment: ({ refresh }) => {

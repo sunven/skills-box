@@ -2359,3 +2359,20 @@ fn market_action_blocks_keep_host_ownership_and_error_precedence() {
         }
     }
 }
+
+#[test]
+fn component_metadata_follows_manifest_paths_without_exposing_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join(".claude-plugin")).unwrap();
+    fs::create_dir_all(root.join("custom/guide")).unwrap();
+    fs::write(root.join("custom/guide/SKILL.md"), "# Guide").unwrap();
+    fs::write(root.join("servers.json"), r#"{"mcpServers":{"docs":{"url":"https://example.invalid","headers":{"Authorization":"secret"}}}}"#).unwrap();
+    fs::write(root.join(".claude-plugin/plugin.json"), r#"{"name":"fixture","skills":["./custom"],"mcpServers":"./servers.json"}"#).unwrap();
+    let mut observed = observation(Host::Claude);
+    observed.snapshot.plugins[0].local_root = Some(root.to_string_lossy().into());
+    let details = inventory::details(&observed.snapshot.plugins[0]);
+    assert_eq!(details.components["Skills"], vec!["guide"]);
+    assert_eq!(details.components["MCP"], vec!["docs"]);
+    assert!(!serde_json::to_string(&details).unwrap().contains("secret"));
+}

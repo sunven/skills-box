@@ -526,11 +526,19 @@ impl TaskManager {
     /// Native plugin workers share the write slot, but never enter Skill locks,
     /// snapshots, cancellation tokens or interruption records.
     pub fn begin_native_plugin(&self, target: String) -> Result<NativeMutationGuard, AppError> {
+        self.begin_native_operation(MutationKind::NativePlugin, crate::scope::ScopeId::global(), target)
+    }
+
+    pub fn begin_mcp(&self, scope: crate::scope::ScopeId, target: String) -> Result<NativeMutationGuard, AppError> {
+        self.begin_native_operation(MutationKind::IndependentMcp, scope, target)
+    }
+
+    fn begin_native_operation(&self, kind: MutationKind, scope: crate::scope::ScopeId, target: String) -> Result<NativeMutationGuard, AppError> {
         let permit = self.try_acquire_mutation()?;
         *self.inner.native_mutation.lock().unwrap_or_else(|e| e.into_inner()) = Some(ActiveMutationInfo {
             task_id: uuid::Uuid::new_v4().to_string(),
-            scope: crate::scope::ScopeId::global(),
-            kind: MutationKind::NativePlugin,
+            scope,
+            kind,
             skills: vec![target],
             started_at_epoch_ms: now_ms(),
             snapshot_paths: vec![],
@@ -616,7 +624,7 @@ impl TaskManager {
         self.inner.shutting_down.store(true, Ordering::SeqCst);
         let active = self.active_mutation();
         let cancelled_tasks = self.cancel_all_tasks();
-        if active.as_ref().is_none_or(|task| task.kind == MutationKind::NativePlugin) {
+        if active.as_ref().is_none_or(|task| matches!(task.kind, MutationKind::NativePlugin | MutationKind::IndependentMcp)) {
             // Native Attach/Detach and blocking planning own the write slot
             // without a registry entry. They cannot be cancelled safely;
             // wait for their actual worker to release it before app.exit().

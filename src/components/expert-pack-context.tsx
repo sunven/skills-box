@@ -5,7 +5,7 @@ import { localPacksQueryKey, type LocalPack } from "../lib/expert-packs";
 import type { ScopeId } from "../lib/types";
 const PackContext = createContext<{
   packs: LocalPack[];
-  open: (slug: string) => void;
+  open: (slug: string, scope?: ScopeId) => void;
 }>({ packs: [], open: () => {} });
 export function ExpertPackProvider({
   scope,
@@ -13,16 +13,22 @@ export function ExpertPackProvider({
   children,
 }: {
   scope: ScopeId;
-  onOpen: (slug: string) => void;
+  onOpen?: (slug: string, scope?: ScopeId) => void;
   children: ReactNode;
 }) {
+  const parent = useContext(PackContext);
   const local = useQuery({
     queryKey: localPacksQueryKey(scope),
     queryFn: () => listLocalPacks(scope),
     retry: false,
   });
   return (
-    <PackContext value={{ packs: local.data ?? [], open: onOpen }}>
+    <PackContext
+      value={{
+        packs: local.data ?? [],
+        open: (slug, source = scope) => (onOpen ?? parent.open)(slug, source),
+      }}
+    >
       {children}
     </PackContext>
   );

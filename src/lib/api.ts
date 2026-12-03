@@ -1,4 +1,5 @@
 import type { PluginContext, PluginHost, PluginRequest, PluginPreview, PluginOutcome, PluginPageState, PluginDetails } from "./native-plugins";
+import type { AgentView, PluginComponents, McpPage, McpRequest, McpPreview, McpOutcome, McpRuntimeAction, McpRuntimeResult } from "./agents";
 import type { PackListing, PackDetail, PackPreview, LocalPack } from "./expert-packs";
 import type { SkillsShCoordinate, SkillsShListing, SkillsShSnapshot, SkillsShView } from "./skills-sh";
 import type { ClawHubCoordinate, ClawHubDetail, ClawHubInstallPreview, ClawHubListing, ClawHubSearch, ClawHubSort, ClawHubVersionFiles } from "./clawhub";
@@ -43,6 +44,14 @@ import type { AppUpdateSnapshot } from "./app-update";
 
 /** Every IPC command the frontend may invoke. */
 export const API_COMMANDS = {
+  nativePluginComponents: "native_plugin_components",
+  listAgentViews: "list_agent_views",
+  readMcp: "read_mcp",
+  prepareMcp: "prepare_mcp",
+  executeMcp: "execute_mcp",
+  parseMcpImport: "parse_mcp_import",
+  cancelMcpAction: "cancel_mcp_action",
+  runMcpAction: "run_mcp_action",
   readNativePlugins: "read_native_plugins",
   prepareNativePlugin: "prepare_native_plugin",
   executeNativePlugin: "execute_native_plugin",
@@ -127,6 +136,13 @@ export const API_COMMANDS = {
 } as const;
 
 export type ApiCommand = (typeof API_COMMANDS)[keyof typeof API_COMMANDS];
+
+export const listAgentViews = () => invoke<AgentView[]>(API_COMMANDS.listAgentViews);
+export const readMcp = (host: PluginHost, context: PluginContext) => invoke<McpPage>(API_COMMANDS.readMcp, { host, context });
+export const prepareMcp = (request: McpRequest) => invoke<McpPreview>(API_COMMANDS.prepareMcp, { request });
+export const executeMcp = (token: string) => invoke<McpOutcome>(API_COMMANDS.executeMcp, { token });
+export const parseMcpImport = (host: PluginHost, text: string) => invoke<[string, Record<string, unknown>][]>(API_COMMANDS.parseMcpImport, { host, text });
+export const runMcpAction = (host: PluginHost, context: PluginContext, name: string, fingerprint: string, action: McpRuntimeAction) => invoke<McpRuntimeResult>(API_COMMANDS.runMcpAction, { host, context, name, fingerprint, action });
 
 /**
  * The single IPC gateway. Components never call `invoke` directly; keeping the
@@ -651,3 +667,7 @@ export function prepareNativePlugin(request: PluginRequest): Promise<PluginPrevi
 export function executeNativePlugin(token: string): Promise<PluginOutcome> { return invoke(API_COMMANDS.executeNativePlugin, { token }); }
 export function nativePluginDetails(host: PluginHost, id: string, context?: PluginContext): Promise<PluginDetails> { return invoke(API_COMMANDS.nativePluginDetails, { host, id, context }); }
 export function verifyNativePluginHost(host: PluginHost): Promise<PluginPageState> { return invoke(API_COMMANDS.verifyNativePluginHost, { host }); }
+
+export const nativePluginComponents = (host: PluginHost, context: PluginContext) => invoke<PluginComponents[]>(API_COMMANDS.nativePluginComponents, { host, context });
+
+export const cancelMcpAction = (host: PluginHost, context: PluginContext) => invoke<void>(API_COMMANDS.cancelMcpAction, { host, context });

@@ -1,3 +1,4 @@
+import { AgentsPage } from "./components/agents-page";
 import { NativePluginsPage } from "./components/native-plugins-page";
 import { ExpertPackProvider } from "./components/expert-pack-context";
 import { MarketplacePage } from "./components/marketplace-page";
@@ -175,6 +176,7 @@ function App() {
   const [packEntry, setPackEntry] = useState<{ slug: string; key: number } | undefined>();
   const [marketplaceOpen, setMarketplaceOpen] = useState(false);
   const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const [marketplaceInstallOpen, setMarketplaceInstallOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("github");
   const appUpdate = useAppUpdate();
@@ -515,7 +517,7 @@ function App() {
   };
 
   const handleReturnToSkills = () => {
-    setPluginsOpen(false);
+    setAgentsOpen(false); setPluginsOpen(false);
     setMarketplaceOpen(false);
     setSettingsOpen(false);
     setDiscoveryEntry(null);
@@ -523,13 +525,13 @@ function App() {
 
   return (
     <TitlebarNavigationProvider>
-    <ExpertPackProvider scope={scope} onOpen={(slug) => { setPackEntry({ slug, key: Date.now() }); setPluginsOpen(false); setMarketplaceOpen(true); setSettingsOpen(false); setDiscoveryEntry(null); setDetailEntry(null); }}>
+    <ExpertPackProvider scope={scope} onOpen={(slug, sourceScope = scope) => { handleSelectScope(sourceScope); setPackEntry({ slug, key: Date.now() }); setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(true); setSettingsOpen(false); setDiscoveryEntry(null); setDetailEntry(null); }}>
     <div className="app-shell text-foreground">
       <AppTitlebar
         settingsOpen={settingsOpen}
         disabled={marketplaceInstallOpen}
-        onBack={settingsOpen || discoveryEntry || marketplaceOpen || pluginsOpen ? handleReturnToSkills : undefined}
-        onOpenSettings={() => { setPluginsOpen(false); setMarketplaceOpen(false); setSettingsSection("github"); setSettingsOpen(true); setDiscoveryEntry(null); }}
+        onBack={settingsOpen || discoveryEntry || marketplaceOpen || pluginsOpen || agentsOpen ? handleReturnToSkills : undefined}
+        onOpenSettings={() => { setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsSection("github"); setSettingsOpen(true); setDiscoveryEntry(null); }}
       />
       {appUpdate.critical ? (
         <p className="notice" role="status">正在安装应用更新并准备重启，暂时无法关闭应用或开始新的写入。</p>
@@ -539,11 +541,13 @@ function App() {
         settingsOpen={settingsOpen}
         marketplaceOpen={marketplaceOpen}
         pluginsOpen={pluginsOpen}
-        onOpenPlugins={() => { setPluginsOpen(true); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry(null); }}
-        onOpenMarketplace={() => { setPackEntry(undefined); setPluginsOpen(false); setMarketplaceOpen(true); setSettingsOpen(false); setDiscoveryEntry(null); }}
+        agentsOpen={agentsOpen}
+        onOpenAgents={() => { setAgentsOpen(true); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry(null); }}
+        onOpenPlugins={() => { setAgentsOpen(false); setPluginsOpen(true); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry(null); }}
+        onOpenMarketplace={() => { setPackEntry(undefined); setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(true); setSettingsOpen(false); setDiscoveryEntry(null); }}
         discoveryOpen={discoveryEntry !== null}
         discoveryCount={discovery.query.data?.unreadCount ?? 0}
-        onOpenDiscovery={() => { setPluginsOpen(false); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry({ filter: "uninstalled", source: "all" }); }}
+        onOpenDiscovery={() => { setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry({ filter: "uninstalled", source: "all" }); }}
         onReturnToSkills={handleReturnToSkills}
         mutationsEnabled={mutationsEnabled}
         onInstall={() => openInstall()}
@@ -564,8 +568,8 @@ function App() {
             <ScopeSwitcher
               disabled={appUpdate.critical || batchRunning || marketplaceInstallOpen}
               activeScope={scope}
-              purpose={pluginsOpen ? "plugins" : "skills"}
-              projects={pluginsOpen ? view.scopeProjects.map((entry) => ({ ...entry, updateCount: 0, error: false })) : view.scopeProjects}
+              purpose={agentsOpen ? "agents" : pluginsOpen ? "plugins" : "skills"}
+              projects={pluginsOpen || agentsOpen ? view.scopeProjects.map((entry) => ({ ...entry, updateCount: 0, error: false })) : view.scopeProjects}
               warnings={projects?.warnings ?? EMPTY_WARNINGS}
               notice={scopeNotice}
               onSelect={handleSelectScope}
@@ -576,7 +580,9 @@ function App() {
           )
         }
       />
-      {pluginsOpen ? (
+      {agentsOpen ? (
+        <AgentsPage scope={scope} project={activeProject ?? undefined} projects={projects?.projects ?? []} disabled={appUpdate.critical || batchRunning} />
+      ) : pluginsOpen ? (
         <NativePluginsPage scope={scope} project={activeProject ?? undefined} disabled={appUpdate.critical || batchRunning} />
       ) : settingsOpen ? (
         <SettingsPage onAgentsChanged={handleRecheck} appUpdate={appUpdate} initialSection={settingsSection} />
@@ -853,7 +859,7 @@ function App() {
       <AppUpdateReminder
         update={appUpdate}
         onView={() => {
-          setPluginsOpen(false);
+          setAgentsOpen(false); setPluginsOpen(false);
           setSettingsSection("updates");
           setSettingsOpen(true);
           setDiscoveryEntry(null);

@@ -42,7 +42,7 @@ export function ExitDialog({
 
   if (!open) return null;
 
-  const native = info?.kind === "native_plugin";
+  const native = info?.kind === "native_plugin" || info?.kind === "independent_mcp";
   const title = info
     ? `${KIND_LABELS[info.kind]}任务正在运行`
     : "变更任务正在运行";

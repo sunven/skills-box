@@ -5,7 +5,7 @@ mod hosts;
 mod inventory;
 mod model;
 mod operations;
-mod transport;
+pub(crate) mod transport;
 use crate::{paths::AppPaths, projects::ProjectRegistry, tasks::TaskManager};
 use hosts::Observation;
 pub use model::*;
@@ -315,6 +315,18 @@ impl Service {
         .await
         .map_err(|e| format!("插件 worker 异常结束，操作记录保留，结果待核对：{e}"))?
     }
+    pub async fn components_at(&self, host: Host, target: Context) -> Result<Vec<serde_json::Value>, String> {
+        let service = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let context = service.resolve(&target)?;
+            let rt = service.scoped_runtime(host, &context)?;
+            let observation = service.observe_context(&rt, context)?;
+            Ok(observation.snapshot.plugins.iter().filter(|p| p.installation_state != "absent").map(|p| {
+                let details = inventory::component_details(p);
+                serde_json::json!({"pluginId":p.id,"name":p.name,"components":details.components,"messages":details.messages,"enabled":p.effective_enabled,"installations":p.installations})
+            }).collect())
+        }).await.map_err(|e| e.to_string())?
+    }
     pub async fn details_at(
         &self,
         host: Host,
@@ -415,4 +427,9 @@ pub async fn verify_native_plugin_host(
     host: Host,
 ) -> Result<PageState, String> {
     state.native_plugins.verify(host).await
+}
+
+#[tauri::command]
+pub async fn native_plugin_components(state: tauri::State<'_, crate::AppState>, host: Host, context: Context) -> Result<Vec<serde_json::Value>, String> {
+    state.native_plugins.components_at(host, context).await
 }

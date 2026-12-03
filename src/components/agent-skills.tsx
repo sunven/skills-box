@@ -1,0 +1,302 @@
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useInventoryQuery } from "../hooks/use-inventory";
+import { useEnvironmentQuery } from "../hooks/use-environment";
+import { useCheckUpdates, useUpdateReportQuery } from "../hooks/use-updates";
+import {
+  applyUpdateReport,
+  computeUpdateSummary,
+  selectUpdateDialog,
+} from "../lib/update-view";
+import type { AgentView } from "../lib/agents";
+import type { ScopeId, ProjectEntry, UpdateViewSkill } from "../lib/types";
+import { Button } from "./ui/button";
+import { BatchDialog, type BatchSelection } from "./batch-dialog";
+import { InstallWizard } from "./install-wizard";
+import { DetailPane } from "./detail-pane";
+import { UpdateDialog } from "./update-dialog";
+import { UninstallDialog } from "./uninstall-dialog";
+import { ExpertPackProvider } from "./expert-pack-context";
+
+interface Props {
+  agent: AgentView;
+  scope: ScopeId;
+  project?: ProjectEntry;
+  projects: ProjectEntry[];
+  disabled: boolean;
+}
+export function AgentSkills(props: Props) {
+  return (
+    <>
+      {props.scope !== "global" && <SkillScope {...props} />}
+      <ExpertPackProvider scope="global">
+        <SkillScope
+          {...props}
+          scope="global"
+          inherited={props.scope !== "global"}
+        />
+      </ExpertPackProvider>
+    </>
+  );
+}
+function SkillScope({
+  agent,
+  scope,
+  project,
+  projects,
+  disabled,
+  inherited = false,
+}: Props & { inherited?: boolean }) {
+  const client = useQueryClient();
+  const inventory = useInventoryQuery(
+    scope,
+    scope === "global" || !!project?.available,
+  );
+  const environment = useEnvironmentQuery();
+  const report = useUpdateReportQuery(scope);
+  const check = useCheckUpdates(
+    scope,
+    scope === "global" ? undefined : project?.checkRevision,
+  );
+  const [showAvailable, setShowAvailable] = useState(false);
+  const [install, setInstall] = useState(false);
+  const [batch, setBatch] = useState<BatchSelection | null>(null);
+  const [detailId, setDetailId] = useState<string>();
+  const [updateId, setUpdateId] = useState<string>();
+  const [uninstall, setUninstall] = useState<UpdateViewSkill | null>(null);
+  const [running, setRunning] = useState(false);
+  const skills = applyUpdateReport(
+    inventory.data?.skills ?? [],
+    report.data ?? undefined,
+  );
+  const belongs = (skill: UpdateViewSkill) =>
+    skill.attachments.some((a) => agent.attachmentIds.includes(a.agentId));
+  const visible = skills.filter((s) => showAvailable || belongs(s));
+  const detail = skills.find((s) => s.id === detailId);
+  const agents = inventory.data?.installTargets ?? inventory.data?.agents ?? [];
+  const scopeLabel =
+    scope === "global" ? "全局" : `项目 · ${project?.displayName}`;
+  const blocked = disabled || running || inventory.isError;
+  function batchAction(
+    action: BatchSelection["action"],
+    skill: UpdateViewSkill,
+  ) {
+    setBatch({ action, skills: [skill] });
+  }
+  function remove(skill: UpdateViewSkill) {
+    if (
+      skill.attachments.some(
+        (a) =>
+          agent.attachmentIds.includes(a.agentId) &&
+          a.mode === "native" &&
+          agents.some((agent) => agent.id === a.agentId && agent.shared),
+      )
+    )
+      setUninstall(skill);
+    else batchAction("uninstall_agents", skill);
+  }
+  return (
+    <section className="agent-skill-scope" aria-label={`${scopeLabel} Skills`}>
+      <div className="agent-resource-toolbar">
+        <h3>
+          {scopeLabel}
+          {inherited ? "来源" : " Skills"}
+        </h3>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={blocked || check.isPending}
+            onClick={() => check.mutate()}
+          >
+            {check.isPending ? "正在检查…" : "检查更新"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={blocked}
+            onClick={() => setShowAvailable(!showAvailable)}
+          >
+            {showAvailable ? "仅显示当前 Agent" : "挂载已有 Skill"}
+          </Button>
+          <Button
+            size="sm"
+            disabled={blocked || !environment.data?.cli.available}
+            onClick={() => setInstall(true)}
+          >
+            安装 Skill{inherited ? "到全局" : ""}
+          </Button>
+        </div>
+      </div>
+      {inherited && (
+        <p className="notice">
+          以下操作以全局 Skill 为目标。同名项目 Skill
+          的生效关系由宿主决定，当前标为未知。
+        </p>
+      )}
+      {inventory.isError && (
+        <p role="alert">
+          无法读取 {scopeLabel} Skills。
+          <Button variant="ghost" onClick={() => void inventory.refetch()}>
+            重试
+          </Button>
+        </p>
+      )}
+      {inventory.isPending && <p role="status">正在读取 Skills…</p>}
+      {check.error && <p role="alert">{check.error.message}</p>}
+      {visible.map((skill) => {
+        const attached = belongs(skill);
+        const attachments = skill.attachments.filter((a) =>
+          agent.attachmentIds.includes(a.agentId),
+        );
+        const shared = attachments.some(
+          (a) =>
+            a.mode === "native" &&
+            agents.some((agent) => agent.id === a.agentId && agent.shared),
+        );
+        return (
+          <article className="agent-resource" key={skill.id}>
+            <div className="min-w-0">
+              <button
+                className="agent-resource-name"
+                onClick={() => setDetailId(skill.id)}
+              >
+                {skill.name}
+              </button>
+              {skill.description && <p>{skill.description}</p>}
+              {attachments.map((a) => (
+                <p className="mono break-all" key={`${a.agentId}:${a.path}`}>
+                  {a.path}
+                </p>
+              ))}
+              {shared && (
+                <p>
+                  共用技能目录，完整卸载影响{" "}
+                  {skill.attachments.map((a) => a.agentName).join("、")}。
+                </p>
+              )}
+              {skill.management === "managed" &&
+                skill.attachments.length > 1 && (
+                  <p>
+                    更新共享内容会影响{" "}
+                    {skill.attachments.map((a) => a.agentName).join("、")}。
+                  </p>
+                )}
+            </div>
+            <div className="agent-resource-actions">
+              {!attached && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => batchAction("attach", skill)}
+                >
+                  挂载到 {agent.displayName}
+                </Button>
+              )}
+              {inherited && attached && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => batchAction("copy_to_project", skill)}
+                >
+                  复制到项目
+                </Button>
+              )}
+              {skill.management === "managed" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => setUpdateId(skill.name)}
+                >
+                  更新{inherited ? "全局 Skill" : ""}
+                </Button>
+              )}
+              {attached && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={blocked}
+                  onClick={() => remove(skill)}
+                >
+                  {shared
+                    ? "从所有 Agent 完整卸载"
+                    : `从 ${agent.displayName} 移除`}
+                </Button>
+              )}
+            </div>
+          </article>
+        );
+      })}
+      {!inventory.isPending && visible.length === 0 && (
+        <p className="empty-state">此来源尚无 {agent.displayName} 的 Skill。</p>
+      )}
+      {detail && (
+        <div className="agent-skill-detail">
+          <DetailPane
+            scope={scope}
+            skill={detail}
+            agents={agents}
+            actionsDisabled={blocked}
+            onClose={() => setDetailId(undefined)}
+            onCheckUpdates={(ids) => check.mutate(ids)}
+            checkingUpdates={check.isPending}
+            onUpdate={() => setUpdateId(detail.name)}
+            onUninstall={() => remove(detail)}
+          />
+        </div>
+      )}
+      {batch && (
+        <BatchDialog
+          selection={batch}
+          scope={scope}
+          scopeLabel={scopeLabel}
+          agents={agents}
+          projects={projects}
+          initialAgentIds={agent.attachmentIds}
+          initialProjectRoot={inherited ? project?.root : undefined}
+          disabled={disabled}
+          onRunningChange={setRunning}
+          onCompleted={() => {
+            void client.invalidateQueries({ queryKey: ["inventory"] });
+          }}
+          onClose={() => setBatch(null)}
+        />
+      )}
+      {updateId && (
+        <UpdateDialog
+          open
+          scope={scope}
+          view={selectUpdateDialog({
+            mode: "single",
+            skills,
+            agents,
+            summary: computeUpdateSummary(skills),
+            singleName: updateId,
+          })}
+          onClose={() => setUpdateId(undefined)}
+        />
+      )}
+      <UninstallDialog
+        open={!!uninstall}
+        scope={scope}
+        scopeLabel={scopeLabel}
+        skill={uninstall}
+        onClose={() => setUninstall(null)}
+      />
+      <InstallWizard
+        open={install}
+        scope={scope}
+        project={scope === "global" ? null : project}
+        projects={projects}
+        inventorySkills={inventory.data?.skills ?? []}
+        agents={agents}
+        installTargets={agents}
+        initialAgentIds={agent.attachmentIds}
+        onClose={() => setInstall(false)}
+      />
+    </section>
+  );
+}

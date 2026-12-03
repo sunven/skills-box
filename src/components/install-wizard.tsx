@@ -44,6 +44,7 @@ interface InstallWizardProps {
   inventorySkills: InventorySkill[];
   /** Globally detected catalog agents plus extras (global target set). */
   agents: DetectedAgent[];
+  initialAgentIds?: string[];
   /** Explicit scope target set (project scope); missing dirs stay listed. */
   installTargets?: InventoryAgent[];
   /** Switch the app's active scope; the wizard resets to step 1. */
@@ -135,6 +136,7 @@ export function InstallWizard({
   projects = [],
   inventorySkills,
   agents,
+  initialAgentIds,
   installTargets = [],
   onSelectScope,
   onClose,
@@ -287,9 +289,9 @@ export function InstallWizard({
   useEffect(() => {
     if (!open || step !== 3 || agentsTouchedRef.current) return;
     setSelectedAgents(
-      projectMode ? new Set() : defaultAgentSelection(targetAgents, inventorySkills),
+      initialAgentIds ? new Set(initialAgentIds.filter((id) => targetAgents.some((a) => a.id === id))) : projectMode ? new Set() : defaultAgentSelection(targetAgents, inventorySkills),
     );
-  }, [open, step, projectMode, targetAgents, inventorySkills]);
+  }, [open, step, projectMode, targetAgents, inventorySkills, initialAgentIds]);
 
   const closeWizard = useCallback(() => {
     if (installMutation.requestClose([previewMutation])) onCloseRef.current();

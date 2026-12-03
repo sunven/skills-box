@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 static CATALOG_JSON: &str = include_str!("catalog.json");
 
 pub mod extras;
+pub mod view;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

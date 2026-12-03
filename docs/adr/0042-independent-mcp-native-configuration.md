@@ -1,0 +1,11 @@
+# Independent MCP management uses native configuration
+
+Skills Box manages independent MCP configurations in Codex and Claude Code with the hosting Agent's native configuration as the source of truth, including existing configurations and changes made through other tools. Official write interfaces are preferred where they implement the requested operation, and direct native file edits cover gaps in project configuration, editing and enablement. Edits preserve unrelated content and unknown fields, check for concurrent changes, create a backup and reread the result.
+
+Restricting independent MCP operations to official write interfaces would leave parts of the confirmed project and editing workflow unavailable. A separate app-owned configuration store would require reconciliation with tools that already manage the same definitions. Native file editing provides the requested coverage and requires Skills Box to maintain each host's format, configuration layers, precedence and concurrency handling. Plugin operations follow [ADR-0038](0038-native-plugin-execution-boundary.md).
+
+Ordinary browsing reads configuration. Connection checks and authorization are explicit user actions because native MCP list and add commands can perform network discovery, start servers or begin OAuth. Each adapter must select an interface whose side effects match the requested action.
+
+Removing a configuration preserves independently stored login credentials. Authorization logout is a separate user action that explains its potential impact on other configurations using the same credentials. Q20 confirmed this behavior, so native deletion interfaces that also erase credentials require a configuration-only alternative.
+
+The user confirmed native configuration management, direct file editing when needed, both Claude Project layers and explicit connection/authorization actions in Q12–Q14 of the 2026-12-03 [Agent management interview](../../.scratch/agent-management/spec.md). The [Codex](../../.scratch/agent-management/research/01-codex-mcp.md) and [Claude Code](../../.scratch/agent-management/research/02-claude-mcp.md) reports record documentation, local version/help evidence and remaining runtime verification.

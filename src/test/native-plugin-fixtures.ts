@@ -189,6 +189,7 @@ export function nativePluginFake(projects: () => ProjectEntry[] = () => []) {
     }) => structuredClone(stateFor(host, context)),
     verify_native_plugin_host: ({ host }: { host: PluginHost }) =>
       structuredClone(states[host]),
+    native_plugin_components: ({ host, context }: { host: PluginHost; context: PluginContext }) => (stateFor(host,context).snapshot?.plugins ?? []).filter((p) => p.installationState === "installed").map((p) => ({ pluginId:p.id,name:p.name,components:{Skills:["project-map","review-guide"],MCP:[]},messages:[],enabled:p.effectiveEnabled,installations:p.installations })),
     native_plugin_details: (): PluginDetails => ({
       readme: "# Workspace tools\n\n团队插件的本地说明。",
       manifest: { name: "workspace-tools", version: "1.2.0" },

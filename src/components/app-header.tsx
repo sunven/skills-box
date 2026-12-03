@@ -10,6 +10,8 @@ interface AppHeaderProps {
   discoveryOpen: boolean;
   marketplaceOpen?: boolean;
   pluginsOpen?: boolean;
+  agentsOpen?: boolean;
+  onOpenAgents?: () => void;
   onOpenPlugins?: () => void;
   onOpenMarketplace?: () => void;
   discoveryCount: number;
@@ -53,6 +55,8 @@ export function AppHeader({
   discoveryOpen,
   marketplaceOpen = false,
   pluginsOpen = false,
+  agentsOpen = false,
+  onOpenAgents,
   onOpenPlugins,
   onOpenMarketplace,
   discoveryCount,
@@ -72,7 +76,7 @@ export function AppHeader({
   onToggleFilters,
   scopeSwitcher,
 }: AppHeaderProps) {
-  const skillsOpen = !settingsOpen && !discoveryOpen && !marketplaceOpen && !pluginsOpen;
+  const skillsOpen = !settingsOpen && !discoveryOpen && !marketplaceOpen && !pluginsOpen && !agentsOpen;
   const failedSources = lastCheck?.failedSourceCount ?? 0;
   const outcomeSuffix =
     lastCheck?.outcome === "failed"
@@ -106,7 +110,7 @@ export function AppHeader({
   return (
     <header className="topbar" inert={inert}>
       <div className="topbar-start">
-        {settingsOpen || discoveryOpen || marketplaceOpen || pluginsOpen ? null : <Button
+        {skillsOpen ? <Button
           variant="ghost"
           size="icon"
           className="rail-toggle"
@@ -115,7 +119,7 @@ export function AppHeader({
           onClick={onToggleFilters}
         >
           <SlidersHorizontal />
-        </Button>}
+        </Button> : null}
         <span className="brand-mark">
           <BrandMark />
         </span>
@@ -123,6 +127,7 @@ export function AppHeader({
       </div>
 
       <nav className="topbar-nav" aria-label="功能导航">
+        <button type="button" className="topbar-tab" aria-pressed={agentsOpen} onClick={onOpenAgents}>Agents</button>
         <button type="button" className="topbar-tab" aria-pressed={skillsOpen} onClick={onReturnToSkills}>技能</button>
         <button type="button" className="topbar-tab" aria-pressed={pluginsOpen} onClick={onOpenPlugins}>插件</button>
         <button type="button" className="topbar-tab" aria-pressed={marketplaceOpen} onClick={onOpenMarketplace}>技能市场</button>

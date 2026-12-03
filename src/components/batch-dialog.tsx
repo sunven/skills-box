@@ -33,6 +33,8 @@ interface BatchDialogProps {
   scope: ScopeId;
   scopeLabel?: string;
   agents: InventoryAgent[];
+  initialAgentIds?: string[];
+  initialProjectRoot?: string;
   projects?: ProjectEntry[];
   onViewProject?: (scope: ScopeId) => void;
   disabled: boolean;
@@ -46,6 +48,8 @@ export function BatchDialog({
   scope,
   scopeLabel,
   agents: sourceAgents,
+  initialAgentIds = [],
+  initialProjectRoot = "",
   projects = [],
   onViewProject,
   disabled,
@@ -57,7 +61,7 @@ export function BatchDialog({
   const canChooseRemoval = selection.action === "uninstall";
   const [uninstallMode, setUninstallMode] = useState<"agents" | "all">("all");
   const [targetScope, setTargetScope] = useState<"global" | "project">("global");
-  const [projectRoot, setProjectRoot] = useState("");
+  const [projectRoot, setProjectRoot] = useState(initialProjectRoot);
   const [picking, setPicking] = useState(false);
   const action: BatchAction = canChooseRemoval && uninstallMode === "agents" ? "uninstall_agents"
     : canChooseTarget && targetScope === "project" ? "copy_to_project" : selection.action;
@@ -68,7 +72,7 @@ export function BatchDialog({
   const isClean = action === "clean_records";
   const hasAgents = action === "attach" || action === "detach" || isCopy || isAgentRemoval || isRestore;
   const [selectedAgents, setSelectedAgents] = useState<Set<string>>(
-    () => new Set(),
+    () => new Set(initialAgentIds),
   );
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);

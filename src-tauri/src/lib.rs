@@ -1,4 +1,5 @@
 pub mod native_plugins;
+pub mod independent_mcp;
 pub mod agents;
 mod app_data;
 pub mod app_update;
@@ -56,6 +57,7 @@ use update::project_checks::ProjectUpdateChecks;
 use update::state::UpdateCheckStateStore;
 
 pub struct AppState {
+    pub independent_mcp: independent_mcp::Service,
     pub native_plugins: native_plugins::Service,
     pub paths: AppPaths,
     pub app_data: std::sync::Arc<app_data::DataService>,
@@ -114,6 +116,7 @@ impl AppState {
             executor,
         );
         Self {
+            independent_mcp: independent_mcp::Service::new(paths.clone(), Arc::clone(&projects), tasks.clone()),
             native_plugins: native_plugins::Service::new(paths.clone(), tasks.clone(), Arc::clone(&projects)),
             app_updates: app_update::AppUpdateService::new(tasks.clone()),
             app_data: std::sync::Arc::new(app_data::DataService::default()),
@@ -229,10 +232,18 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            agents::view::list_agent_views,
+            independent_mcp::read_mcp,
+            independent_mcp::prepare_mcp,
+            independent_mcp::execute_mcp,
+            independent_mcp::parse_mcp_import,
+            independent_mcp::run_mcp_action,
+            independent_mcp::cancel_mcp_action,
             native_plugins::read_native_plugins,
             native_plugins::prepare_native_plugin,
             native_plugins::execute_native_plugin,
             native_plugins::native_plugin_details,
+            native_plugins::native_plugin_components,
             native_plugins::verify_native_plugin_host,
             commands::get_app_data,
             commands::save_data_preferences,

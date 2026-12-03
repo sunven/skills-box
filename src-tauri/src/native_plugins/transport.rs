@@ -7,6 +7,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -112,6 +113,7 @@ impl Runtime {
             .current_dir(&self.cwd)
             .envs(&self.env)
             .env("HOME", &self.home)
+            .env("PWD", &self.cwd)
             .env(
                 if self.host == Host::Codex {
                     "CODEX_HOME"
@@ -125,6 +127,15 @@ impl Runtime {
             .env("SSH_ASKPASS_REQUIRE", "never")
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::null());
+        if self.host == Host::Claude
+            && !self.isolated
+            && same_path(&self.root, &self.home.join(".claude"))
+            && std::env::var_os("CLAUDE_CONFIG_DIR")
+                .filter(|s| !s.is_empty())
+                .is_none()
+        {
+            c.env_remove("CLAUDE_CONFIG_DIR");
+        }
         c
     }
     pub fn run(&self, args: &[String], write: bool) -> Result<Output, String> {
@@ -188,8 +199,8 @@ impl Runtime {
                 false,
             )?;
             p.send(json!({"method":"initialized"}))?;
-            writing = method == "config/value/write";
-            p.request(2, method, params, method == "config/value/write")
+            writing = matches!(method, "config/value/write" | "config/batchWrite");
+            p.request(2, method, params, writing)
         })();
         // No thread is started. Once the response arrives the config write has ended.
         // Close the protocol, then reap the idle server, never a pending writer.
@@ -200,7 +211,155 @@ impl Runtime {
         let _ = p.child.wait();
         result
     }
+    pub fn mcp_status(&self, name: &str, cancel: &AtomicBool) -> Result<Value, String> {
+        let mut command = self.command(&["app-server".into()]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut process = Process::start(command, true)?;
+        let result = (|| {
+            process.request_control(
+                1,
+                "initialize",
+                json!({"clientInfo":{"name":"skills_box","version":env!("CARGO_PKG_VERSION")}}),
+                false,
+                Some(cancel),
+            )?;
+            process.send(json!({"method":"initialized"}))?;
+            let thread = process.request_control(
+                2,
+                "thread/start",
+                json!({"cwd":self.cwd, "ephemeral":true, "approvalPolicy":"never"}),
+                false,
+                Some(cancel),
+            )?;
+            let id = thread["thread"]["id"]
+                .as_str()
+                .ok_or("宿主未返回检测上下文。")?;
+            process.request_control(
+                3,
+                "mcpServerStatus/list",
+                json!({"serverName":name,"threadId":id,"limit":100}),
+                false,
+                Some(cancel),
+            )
+        })();
+        process.stop_group();
+        result
+    }
+
+    /// MCP checks and interactive authorization are explicitly cancellable.
+    /// The caller keeps the mutation guard until this child is reaped.
+    pub fn run_mcp(&self, args: &[String], cancel: &AtomicBool) -> Result<(bool, String), String> {
+        let mut command = self.command(args);
+        if self.host == Host::Claude && args.iter().any(|arg| arg == "login") {
+            return run_mcp_terminal(command, cancel);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let mut process = Process::start(command, false)?;
+        let started = Instant::now();
+        let result = (|| {
+            loop {
+                if let Some(status) = process.child.try_wait().map_err(|e| e.to_string())? {
+                    return Ok((status.success(), read(&mut process.stdout)?));
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("操作已取消，请重新核对授权状态。".into());
+                }
+                if started.elapsed() > Duration::from_secs(300) {
+                    return Err("等待宿主超过 5 分钟，操作已停止，请核对授权状态后重试。".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        })();
+        process.stop_group();
+        result
+    }
 }
+/// Claude's native OAuth command requires a TTY even when browser callbacks are
+/// used. The terminal is private to this worker and reaped before releasing it.
+fn run_mcp_terminal(mut command: Command, cancel: &AtomicBool) -> Result<(bool, String), String> {
+    use std::os::{
+        fd::{AsRawFd, FromRawFd},
+        unix::process::CommandExt,
+    };
+    let mut master_fd = -1;
+    let mut slave_fd = -1;
+    // SAFETY: openpty initializes two owned descriptors on success.
+    if unsafe {
+        libc::openpty(
+            &mut master_fd,
+            &mut slave_fd,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    } != 0
+    {
+        return Err("无法为 Claude 授权创建终端。".into());
+    }
+    let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
+    let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
+    // Nonblocking reads allow cancellation while the host waits for OAuth.
+    unsafe {
+        libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK);
+        libc::fcntl(master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
+    }
+    command
+        .stdin(slave.try_clone().map_err(|e| e.to_string())?)
+        .stdout(slave.try_clone().map_err(|e| e.to_string())?)
+        .stderr(slave)
+        .env("TERM", "xterm-256color");
+    // SAFETY: only async-signal-safe system calls execute after fork.
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = command.spawn().map_err(|e| e.to_string())?;
+    let mut terminal = TerminalChild(child);
+    let start = Instant::now();
+    let mut output = Vec::new();
+    loop {
+        let mut bytes = [0u8; 8192];
+        if let Ok(length) = master.read(&mut bytes) {
+            if output.len() < 4 * 1024 * 1024 {
+                output.extend_from_slice(&bytes[..length]);
+            }
+        }
+        if let Some(status) = terminal.0.try_wait().map_err(|e| e.to_string())? {
+            return Ok((status.success(), String::from_utf8_lossy(&output).into()));
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err("操作已取消，请重新核对授权状态。".into());
+        }
+        if start.elapsed() > Duration::from_secs(300) {
+            return Err("授权等待超过 5 分钟，已停止宿主进程，请核对授权状态后重试。".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+struct TerminalChild(Child);
+impl Drop for TerminalChild {
+    fn drop(&mut self) {
+        // The child has its own session and process group.
+        unsafe {
+            libc::kill(-(self.0.id() as i32), libc::SIGKILL);
+        }
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 fn read_login_shell_paths(shell: &Path, timeout: Duration) -> Result<Vec<PathBuf>, String> {
     let mut command = Command::new(shell);
     command
@@ -289,12 +448,31 @@ impl Process {
             .and_then(|_| input.flush())
             .map_err(|e| e.to_string())
     }
+    fn stop_group(&mut self) {
+        self.child.stdin.take();
+        #[cfg(unix)]
+        unsafe {
+            libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
     fn request(
         &mut self,
         id: u64,
         method: &str,
         params: Value,
         write: bool,
+    ) -> Result<Value, String> {
+        self.request_control(id, method, params, write, None)
+    }
+    fn request_control(
+        &mut self,
+        id: u64,
+        method: &str,
+        params: Value,
+        write: bool,
+        cancel: Option<&AtomicBool>,
     ) -> Result<Value, String> {
         self.send(json!({"id":id,"method":method,"params":params}))?;
         let start = Instant::now();
@@ -313,6 +491,9 @@ impl Process {
             }
             if self.child.try_wait().map_err(|e| e.to_string())?.is_some() {
                 return Err("原生配置协议异常结束，结果需要重新核对。".into());
+            }
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return Err("操作已取消。".into());
             }
             if !write && start.elapsed() > Duration::from_secs(30) {
                 return Err("原生配置读取超时。".into());
@@ -340,7 +521,7 @@ pub fn redact_urls(s: &str) -> String {
     // URLs also occur inside JSON and quoted native diagnostics.
     let mut rest = s;
     let mut result = String::new();
-    while let Some(start) = ["https://", "http://", "ssh://"]
+    while let Some(start) = ["https://", "http://", "ssh://", "ws://", "wss://"]
         .iter()
         .filter_map(|scheme| rest.find(scheme))
         .min()

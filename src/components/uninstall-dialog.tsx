@@ -17,6 +17,7 @@ import { ActualCliCommands, CliPreviewHelp, CliPreviewStatus } from "./cli-comma
 interface UninstallDialogProps {
   open: boolean;
   scope: ScopeId;
+  scopeLabel?: string;
   skill: UpdateViewSkill | null;
   onClose: () => void;
 }
@@ -24,6 +25,7 @@ interface UninstallDialogProps {
 export function UninstallDialog({
   open,
   scope,
+  scopeLabel,
   skill,
   onClose,
 }: UninstallDialogProps) {
@@ -144,7 +146,7 @@ export function UninstallDialog({
           </Button>
         </div>
 
-        <div className="modal-body"><AffectedPacks names={[skill.name]} />
+        <div className="modal-body">{scopeLabel && <p className="notice">卸载范围 · {scopeLabel}</p>}<AffectedPacks names={[skill.name]} />
           {showInitial ? <CliPreviewStatus preview={commandPreview} /> : null}
           <ActualCliCommands taskId={taskId} />
           {showInitial ? (

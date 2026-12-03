@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
@@ -97,12 +97,17 @@ export function NativePluginsPage({
   disabled = false,
   scope = "global",
   project,
+  fixedHost,
+  initialPluginId,
 }: {
   disabled?: boolean;
   scope?: ScopeId;
   project?: ProjectEntry;
+  fixedHost?: PluginHost;
+  initialPluginId?: string;
 }) {
-  const [host, setHost] = useState<PluginHost>("codex");
+  const [chosenHost, setHost] = useState<PluginHost>("codex");
+  const host = fixedHost ?? chosenHost;
   const [selection, setSelection] = useState<{
     scope: ScopeId;
     layer: PluginLayer;
@@ -121,7 +126,8 @@ export function NativePluginsPage({
     <NativeHostPage
       key={`${host}:${scope}:${layer}:${rootRevision}`}
       host={host}
-      onHost={setHost}
+      onHost={fixedHost ? undefined : setHost}
+      initialPluginId={initialPluginId}
       context={context}
       rootRevision={rootRevision}
       project={project}
@@ -138,9 +144,11 @@ function NativeHostPage({
   rootRevision,
   project,
   onLayer,
+  initialPluginId,
 }: {
   host: PluginHost;
-  onHost: (host: PluginHost) => void;
+  onHost?: (host: PluginHost) => void;
+  initialPluginId?: string;
   disabled: boolean;
   context: PluginContext;
   rootRevision: string;
@@ -171,6 +179,9 @@ function NativeHostPage({
   });
   const data = query.data?.snapshot;
   const operation = query.data?.operation;
+  useEffect(() => {
+    if (initialPluginId && data) setSelected(data.plugins.find((p) => p.id === initialPluginId) ?? null);
+  }, [initialPluginId, data]);
   const running =
     working !== null ||
     operation?.phase === "writing" ||
@@ -235,6 +246,7 @@ function NativeHostPage({
       await Promise.all([
         client.invalidateQueries({ queryKey: ["native-plugins"] }),
         client.invalidateQueries({ queryKey: ["native-plugin-detail"] }),
+        client.invalidateQueries({ queryKey: ["agent-plugin-components"] }),
       ]);
     }
   }
@@ -307,14 +319,14 @@ function NativeHostPage({
             role="group"
             aria-label="插件宿主"
           >
-            {(["codex", "claude"] as const).map((h) => (
+            {(onHost ? ["codex", "claude"] as const : []).map((h) => (
               <Button
                 key={h}
                 variant={host === h ? "outline" : "ghost"}
                 size="sm"
                 disabled={running}
                 aria-pressed={host === h}
-                onClick={() => onHost(h)}
+                onClick={() => onHost?.(h)}
               >
                 {pluginHostLabels[h]}
               </Button>
