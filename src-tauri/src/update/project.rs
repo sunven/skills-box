@@ -111,42 +111,32 @@ impl ProjectUpdateService {
         let (skills, groups) = collect_targets(&lock, selected.as_ref());
         // Freshness is commit-keyed and the commit is only known after a
         // network lookup, so every group still needs a source-budget slot.
-        let slots = Arc::new(tokio::sync::Semaphore::new(self.config.concurrency.max(1)));
-        let market_check = crate::marketplace::updates::check(
-            market_records,
-            selected.as_ref(),
-            self.config.max_sources.saturating_sub(groups.len()),
-            self.config.concurrency,
-            self.config.deadline_ms,
-            &slots,
-        );
-        let git_check = attempt::run(
+        let report = attempt::run(
             PreparedCheck {
                 checked_at_epoch_ms: now,
                 skills,
                 sources: groups.into_values().map(PreparedSource::Pending).collect(),
+                marketplace: market_records,
+                selected,
             },
             SchedulingLimits {
                 max_sources: self.config.max_sources,
                 concurrency: self.config.concurrency,
                 deadline_ms: self.config.deadline_ms,
             },
-            attempt::SharedSlots {
-                slots: Arc::clone(&slots),
-                executor: ProjectGroupExecutor {
-                    service: self,
-                    archives: SourceArchives::new(
-                        Arc::clone(&self.client),
-                        self.cache.clone(),
-                        Arc::clone(&self.clock),
-                        self.config.cache_ttl_ms,
-                        self.config.limits,
-                    ),
-                },
+            ProjectGroupExecutor {
+                service: self,
+                archives: SourceArchives::new(
+                    Arc::clone(&self.client),
+                    self.cache.clone(),
+                    Arc::clone(&self.clock),
+                    self.config.cache_ttl_ms,
+                    self.config.limits,
+                ),
             },
-        );
-        let (mut report, market_results) = tokio::join!(git_check, market_check);
-        crate::marketplace::updates::merge(&mut report, market_results);
+            crate::marketplace::updates::latest_check(),
+        )
+        .await;
         Ok(report)
     }
 
@@ -1238,6 +1228,81 @@ mod tests {
                 .unwrap_or_default()
                 .contains("超时")
         );
+    }
+
+    #[tokio::test]
+    async fn scoped_preflight_preserves_lock_error_order_before_selection_validation() {
+        let root = project_root();
+        let layout = layout(root.path());
+        let lock = &layout.lock_path;
+        let market = crate::marketplace::records::path(lock);
+        let packs = crate::expert_packs::records::path(lock);
+        for path in [lock, &market, &packs] {
+            fs::write(path, "{broken").unwrap();
+        }
+        let client = FakeArchiveClient::default();
+        let calls = Arc::clone(&client.commit_calls);
+        let (service, _tmp) = service(
+            client,
+            Arc::new(TestClock::new(1_000)),
+            ProjectCheckConfig::default(),
+        );
+        let wrong_scope = Some(vec!["alpha".into()]);
+        assert_eq!(
+            service
+                .check(&layout, wrong_scope.clone())
+                .await
+                .unwrap_err(),
+            ProjectLockFile::read(lock).unwrap_err()
+        );
+
+        write_lock(
+            root.path(),
+            serde_json::json!({
+                "alpha": entry("acme/skills", "github", "alpha/SKILL.md", ALPHA_HASH),
+            }),
+        );
+        assert_eq!(
+            service
+                .check(&layout, wrong_scope.clone())
+                .await
+                .unwrap_err(),
+            crate::marketplace::records::Records::read(lock).unwrap_err()
+        );
+
+        fs::remove_file(&market).unwrap();
+        let mut records = crate::marketplace::records::Records::default();
+        records.skills.insert(
+            "alpha".into(),
+            crate::marketplace::records::Installation::fixture(
+                "alpha",
+                crate::marketplace::Coordinate::from_canonical("@owner/alpha").unwrap(),
+                "1.0.0",
+            ),
+        );
+        records.save(lock).unwrap();
+        assert_eq!(
+            service
+                .check(&layout, wrong_scope.clone())
+                .await
+                .unwrap_err(),
+            AppError::lock_corrupt("Git 与市场记录同名：alpha")
+        );
+
+        fs::remove_file(&market).unwrap();
+        assert_eq!(
+            service
+                .check(&layout, wrong_scope.clone())
+                .await
+                .unwrap_err(),
+            crate::expert_packs::records::Records::read(lock).unwrap_err()
+        );
+        fs::remove_file(&packs).unwrap();
+        assert_eq!(
+            service.check(&layout, wrong_scope).await.unwrap_err().code,
+            crate::error::ErrorCode::PathInvalid
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

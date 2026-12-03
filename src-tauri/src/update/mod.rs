@@ -250,47 +250,32 @@ impl UpdateService {
                 }
             })
             .collect();
-        let slots = Arc::new(tokio::sync::Semaphore::new(self.config.concurrency.max(1)));
-        let market_check = crate::marketplace::updates::check(
-            market_records,
-            selected.as_ref(),
-            self.config.max_sources.saturating_sub(
-                sources
-                    .iter()
-                    .filter(|s| matches!(s, PreparedSource::Pending(_)))
-                    .count(),
-            ),
-            self.config.concurrency,
-            self.config.deadline_ms,
-            &slots,
-        );
-        let git_check = attempt::run(
+        let mut report = attempt::run(
             PreparedCheck {
                 checked_at_epoch_ms: now,
                 skills,
                 sources,
+                marketplace: market_records,
+                selected,
             },
             SchedulingLimits {
                 max_sources: self.config.max_sources,
                 concurrency: self.config.concurrency,
                 deadline_ms: self.config.deadline_ms,
             },
-            attempt::SharedSlots {
-                slots: Arc::clone(&slots),
-                executor: GlobalGroupExecutor {
-                    service: self,
-                    archives: SourceArchives::new(
-                        Arc::clone(&self.archive_client),
-                        self.archive_cache.clone(),
-                        Arc::clone(&self.clock),
-                        self.config.cache_ttl_ms,
-                        ArchiveLimits::default(),
-                    ),
-                },
+            GlobalGroupExecutor {
+                service: self,
+                archives: SourceArchives::new(
+                    Arc::clone(&self.archive_client),
+                    self.archive_cache.clone(),
+                    Arc::clone(&self.clock),
+                    self.config.cache_ttl_ms,
+                    ArchiveLimits::default(),
+                ),
             },
-        );
-        let (mut report, market_results) = tokio::join!(git_check, market_check);
-        crate::marketplace::updates::merge(&mut report, market_results);
+            crate::marketplace::updates::latest_check(),
+        )
+        .await;
         if full_check {
             let state = UpdateCheckState::from_report(&report);
             if let Err(error) = self.state.store(&crate::scope::ScopeId::Global, &state) {
@@ -2030,6 +2015,142 @@ mod tests {
         let report = service.check(None).await.unwrap();
         assert_eq!(state_of(&report, "alpha"), UpdateState::Current);
         assert_eq!(executor.call_count(), 0);
+    }
+
+    #[tokio::test]
+    async fn mixed_full_checks_persist_the_complete_report_and_selection_does_not_advance_state() {
+        use crate::marketplace::{
+            Coordinate, MarketplaceSource,
+            records::{Installation, Records},
+        };
+
+        let fixture = Fixture::new();
+        fixture.write_entries(&[LockSpec::github(
+            "alpha",
+            "acme/skills",
+            Some("main"),
+            "skills/alpha/SKILL.md",
+            ALPHA_TREE,
+        )]);
+        let mut records = Records::default();
+        for (name, source) in [
+            ("hub", MarketplaceSource::Skillhub),
+            ("claw", MarketplaceSource::Clawhub),
+        ] {
+            records.skills.insert(
+                name.into(),
+                Installation::fixture(
+                    name,
+                    Coordinate::from_canonical_for(source, &format!("@owner/{name}")).unwrap(),
+                    "1.0.0",
+                ),
+            );
+        }
+        records.save(&fixture.paths.lock_path()).unwrap();
+        let clock = Arc::new(TestClock::new(1_000));
+        let client =
+            Arc::new(FakeGitHub::default().with_tree("acme/skills", Some("main"), fixture_tree()));
+        let service = fixture.service(
+            client,
+            Arc::clone(&clock),
+            UpdateCheckConfig {
+                max_sources: 1,
+                ..UpdateCheckConfig::default()
+            },
+        );
+
+        let full = service.check(None).await.unwrap();
+        assert_eq!(
+            full.skills
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["alpha", "claw", "hub"]
+        );
+        assert_eq!(full.sources.len(), 3);
+        assert_eq!(full.skipped_source_count, 2);
+        assert!(full.warnings.is_empty());
+        assert_eq!(state_of(&full, "alpha"), UpdateState::Current);
+        let state = service.read_state(&crate::scope::ScopeId::Global).unwrap();
+        assert_eq!(state, UpdateCheckState::from_report(&full));
+        assert_eq!(state.last_outcome, UpdateCheckOutcome::Partial);
+
+        // Expire the Git cache so it still reserves the only source slot.
+        clock.set(1_000 + UPDATE_CHECK_CACHE_TTL_MS + 1);
+        let selected = service
+            .check(Some(vec!["alpha".into(), "hub".into()]))
+            .await
+            .unwrap();
+        assert_eq!(
+            selected
+                .skills
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>(),
+            ["alpha", "hub"]
+        );
+        assert_eq!(selected.skipped_source_count, 1);
+        assert_eq!(
+            service.read_state(&crate::scope::ScopeId::Global),
+            Some(state)
+        );
+    }
+
+    #[tokio::test]
+    async fn scoped_preflight_preserves_lock_error_order_even_for_empty_selection() {
+        let fixture = Fixture::new();
+        let lock = fixture.paths.lock_path();
+        let market = crate::marketplace::records::path(&lock);
+        let packs = crate::expert_packs::records::path(&lock);
+        for path in [&lock, &market, &packs] {
+            std::fs::write(path, "{broken").unwrap();
+        }
+        let client = Arc::new(FakeGitHub::default());
+        let service = fixture.service(
+            Arc::clone(&client),
+            Arc::new(TestClock::new(1_000)),
+            UpdateCheckConfig::default(),
+        );
+        assert_eq!(
+            service.check(Some(vec![])).await.unwrap_err(),
+            LockFile::read(&lock).unwrap_err()
+        );
+
+        fixture.write_entries(&[LockSpec::github(
+            "alpha",
+            "acme/skills",
+            None,
+            "skills/alpha/SKILL.md",
+            ALPHA_TREE,
+        )]);
+        assert_eq!(
+            service.check(Some(vec![])).await.unwrap_err(),
+            crate::marketplace::records::Records::read(&lock).unwrap_err()
+        );
+
+        std::fs::remove_file(&market).unwrap();
+        let mut records = crate::marketplace::records::Records::default();
+        records.skills.insert(
+            "alpha".into(),
+            crate::marketplace::records::Installation::fixture(
+                "alpha",
+                crate::marketplace::Coordinate::from_canonical("@owner/alpha").unwrap(),
+                "1.0.0",
+            ),
+        );
+        records.save(&lock).unwrap();
+        assert_eq!(
+            service.check(Some(vec![])).await.unwrap_err(),
+            AppError::lock_corrupt("Git 与市场记录同名：alpha")
+        );
+
+        std::fs::remove_file(&market).unwrap();
+        assert_eq!(
+            service.check(Some(vec![])).await.unwrap_err(),
+            crate::expert_packs::records::Records::read(&lock).unwrap_err()
+        );
+        assert!(client.calls().is_empty());
+        assert!(service.read_state(&crate::scope::ScopeId::Global).is_none());
     }
 
     #[tokio::test]

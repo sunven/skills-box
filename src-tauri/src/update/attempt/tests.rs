@@ -112,6 +112,8 @@ fn prepared(sources: Vec<PreparedSource<&'static str>>) -> PreparedCheck<&'stati
         checked_at_epoch_ms: 100,
         skills: Vec::new(),
         sources,
+        marketplace: Records::default(),
+        selected: None,
     }
 }
 
@@ -150,6 +152,7 @@ async fn ready_sources_do_not_displace_pending_sources_and_report_phases_are_pre
             ..limits()
         },
         executor,
+        no_marketplace(),
     ));
     assert!(futures::poll!(&mut check).is_pending());
     let started = requests.try_recv().unwrap();
@@ -205,6 +208,7 @@ async fn bounded_work_completes_out_of_order_and_source_failures_are_isolated() 
         ),
         limits(),
         executor,
+        no_marketplace(),
     ));
     assert!(futures::poll!(&mut check).is_pending());
     let a = requests.try_recv().unwrap();
@@ -256,6 +260,7 @@ async fn one_deadline_covers_active_and_queued_work_and_releases_resources() {
             deadline_ms: 400,
         },
         executor,
+        no_marketplace(),
     ));
     assert!(futures::poll!(&mut check).is_pending());
     let a = requests.try_recv().unwrap();
@@ -322,6 +327,7 @@ async fn dropping_an_attempt_releases_active_work_and_its_executor() {
         ),
         limits(),
         executor,
+        no_marketplace(),
     ));
     assert!(futures::poll!(&mut check).is_pending());
     let a = requests.try_recv().unwrap();
@@ -350,6 +356,7 @@ async fn zero_concurrency_and_deadline_still_start_one_group_and_finish() {
             ..limits()
         },
         executor,
+        no_marketplace(),
     ));
     assert!(futures::poll!(&mut check).is_pending());
     let a = requests.try_recv().unwrap();
@@ -381,6 +388,7 @@ fn zero_budget_preserves_ready_results_without_starting_work() {
             ..limits()
         },
         executor,
+        no_marketplace(),
     ));
     assert_eq!(report.cached_source_count, 1);
     assert_eq!(report.skipped_source_count, 1);
@@ -398,7 +406,7 @@ fn empty_or_uncheckable_only_attempts_need_no_runtime() {
         if with_uncheckable {
             input.skills = outcome("unsupported", UpdateSourceStatus::Skipped).skills;
         }
-        let report = futures::executor::block_on(run(input, limits(), executor));
+        let report = futures::executor::block_on(run(input, limits(), executor, no_marketplace()));
         assert_eq!(report.skills.len(), usize::from(with_uncheckable));
         assert!(report.sources.is_empty());
         assert!(report.warnings.is_empty());
@@ -432,6 +440,7 @@ fn report_sorts_sources_by_case_insensitive_name_then_ref_and_keeps_success_time
         ),
         limits(),
         executor,
+        no_marketplace(),
     ));
     assert_eq!(
         report
@@ -460,34 +469,8 @@ fn report_sorts_sources_by_case_insensitive_name_then_ref_and_keeps_success_time
     assert!(resource.is_closed());
 }
 
-#[tokio::test]
-async fn shared_slots_bound_two_source_adapters_under_one_attempt_limit() {
-    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
-    let (git, mut git_requests, _) = executor();
-    let (market, mut market_requests, _) = executor();
-    let mut git_check = Box::pin(run(
-        prepared(vec![PreparedSource::Pending("git")]),
-        limits(),
-        SharedSlots {
-            executor: git,
-            slots: slots.clone(),
-        },
-    ));
-    let mut market_check = Box::pin(run(
-        prepared(vec![PreparedSource::Pending("market")]),
-        limits(),
-        SharedSlots {
-            executor: market,
-            slots,
-        },
-    ));
-    assert!(futures::poll!(&mut git_check).is_pending());
-    assert!(futures::poll!(&mut market_check).is_pending());
-    let git_started = git_requests.try_recv().unwrap();
-    assert!(market_requests.try_recv().is_err());
-    complete(git_started, UpdateSourceStatus::Ok);
-    git_check.await;
-    assert!(futures::poll!(&mut market_check).is_pending());
-    complete(market_requests.try_recv().unwrap(), UpdateSourceStatus::Ok);
-    market_check.await;
+fn no_marketplace() -> LatestCheck {
+    Arc::new(|_| panic!("this attempt has no Marketplace records"))
 }
+
+mod mixed;

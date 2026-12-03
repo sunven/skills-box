@@ -43,6 +43,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_config(ProjectCheckConfig::default())
+    }
+
+    fn with_config(config: ProjectCheckConfig) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let paths = AppPaths::new(tmp.path().join("home"), tmp.path().join("data"));
         fs::create_dir_all(paths.home()).unwrap();
@@ -60,7 +64,7 @@ impl Fixture {
             paths.clone(),
             Arc::new(PausedClient(send)),
             Arc::new(SystemClock),
-            ProjectCheckConfig::default(),
+            config,
         );
         let checks = Arc::new(ProjectUpdateChecks::with_checker(
             paths.clone(),
@@ -117,6 +121,99 @@ impl Fixture {
             Arc::new(UpdateCheckStateStore::new(&self.paths)),
         )
     }
+}
+
+#[tokio::test]
+async fn mixed_full_check_publishes_all_sources_and_selected_marketplace_does_not_advance_state() {
+    use skills_box_lib::marketplace::{
+        Coordinate, MarketplaceSource,
+        records::{Installation, Records},
+    };
+    use skills_box_lib::update::state::UpdateCheckState;
+
+    let mut fixture = Fixture::with_config(ProjectCheckConfig {
+        max_sources: 0,
+        ..ProjectCheckConfig::default()
+    });
+    let mut records = Records::default();
+    for (name, source) in [
+        ("hub", MarketplaceSource::Skillhub),
+        ("claw", MarketplaceSource::Clawhub),
+    ] {
+        records.skills.insert(
+            name.into(),
+            Installation {
+                name: name.into(),
+                coordinate: Coordinate::from_canonical_for(source, &format!("@owner/{name}"))
+                    .unwrap(),
+                version: "1.0.0".into(),
+                content_hash: "hash".into(),
+                installed_at: "now".into(),
+                updated_at: "now".into(),
+                diagnostics: None,
+            },
+        );
+    }
+    records
+        .save(&fixture.root.join("skills-lock.json"))
+        .unwrap();
+    let UpdateCheckResponse::Applied {
+        report,
+        state: Some(state),
+        ..
+    } = fixture.start(None).await.unwrap()
+    else {
+        panic!("a full check must publish its summary");
+    };
+    assert_eq!(
+        report
+            .skills
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>(),
+        ["alpha", "claw", "hub"]
+    );
+    assert_eq!(report.sources.len(), 3);
+    assert_eq!(report.skipped_source_count, 3);
+    assert_eq!(
+        report.warnings,
+        ["本次检查达到来源上限（0 个），有 1 个来源尚未检查。"]
+    );
+    let mut expected = UpdateCheckState::from_report(&report);
+    expected.check_revision = Some(fixture.revision());
+    assert_eq!(state, expected);
+    assert_eq!(
+        fixture.restart().read_state(&fixture.scope),
+        Some(state.clone())
+    );
+
+    for ids in [vec![fixture.scope.skill_id("hub")], vec![]] {
+        let count = ids.len();
+        let UpdateCheckResponse::Applied {
+            report,
+            state: None,
+            ..
+        } = fixture.start(Some(ids)).await.unwrap()
+        else {
+            panic!("a selected check must not publish a summary");
+        };
+        assert_eq!(report.skills.len(), count);
+        assert_eq!(report.sources.len(), count);
+        assert_eq!(report.skipped_source_count, count);
+        if count == 1 {
+            assert_eq!(report.skills[0].name, "hub");
+        }
+        assert!(report.warnings.is_empty());
+        assert_eq!(
+            fixture.checks.read_state(&fixture.scope),
+            Some(state.clone())
+        );
+        assert_eq!(
+            fixture.restart().read_state(&fixture.scope),
+            Some(state.clone())
+        );
+    }
+    assert!(fixture.requests.try_recv().is_err());
 }
 
 #[tokio::test]
