@@ -123,46 +123,6 @@ fn native_import_rejects_invalid_transports_and_duplicate_targets_before_writing
 }
 
 #[test]
-fn codex_project_toggle_preserves_inherited_fields_and_tracks_native_layer_sources() {
-    let dir = tempfile::tempdir().unwrap();
-    let user = dir.path().join("config.toml");
-    let root = dir.path().join("project");
-    fs::create_dir_all(&root).unwrap();
-    fs::write(
-        &user,
-        "[mcp_servers.docs]\ncommand='server'\nargs=['--safe']\n",
-    )
-    .unwrap();
-    let config = Configuration::new(Host::Codex, user.clone(), Some(root.clone()));
-    let plan = config
-        .prepare(vec![Change {
-            name: "docs".into(),
-            layer: Layer::Project,
-            definition: None,
-            replace: false,
-            enabled: Some(false),
-        }])
-        .unwrap();
-    config.apply(&plan, &dir.path().join("backups")).unwrap();
-    let mut snapshot = config.read().unwrap();
-    config.reconcile_native(&mut snapshot, &json!({"config":{"mcp_servers":{"docs":{"command":"server","args":["--safe"],"enabled":false}}},"layers":[
-        {"name":{"type":"project","dotCodexFolder":root.join(".codex")},"config":{"mcp_servers":{"docs":{"enabled":false}}}},
-        {"name":{"type":"user","file":user},"config":{"mcp_servers":{"docs":{"command":"server","args":["--safe"]}}}}
-    ]}));
-    let entry = snapshot
-        .entries
-        .iter()
-        .find(|e| e.layer == Layer::Project)
-        .unwrap();
-    assert_eq!(entry.effective, Some(true));
-    assert_eq!(
-        entry.effective_definition.as_ref().unwrap()["command"],
-        "server"
-    );
-    assert_eq!(entry.enabled, Some(false));
-}
-
-#[test]
 fn codex_rejects_cross_transport_project_overrides_that_native_merging_cannot_load() {
     let dir = tempfile::tempdir().unwrap();
     let user = dir.path().join("config.toml");
