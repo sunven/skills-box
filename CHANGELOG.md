@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.10] - 2026-12-03
+
+### Bug Fixes
+
+- Resolve six code review findings
+- Preserve renamed skill identity and isolate ClawHub updates
+
+### Features
+
+- Add one-click cleanup for missing-source skills
+
+### Refactor
+
+- Consolidate duplicated helpers across Rust and frontend
+
+### Styling
+
+- Reduce whitespace on native plugin page
+- Refine skill source column and interface spacing
+- Unify type scale and chrome across all pages
+
 ## [0.1.9] - 2026-11-23
 
 ### Bug Fixes
