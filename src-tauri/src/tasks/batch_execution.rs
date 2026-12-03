@@ -213,7 +213,7 @@ impl TargetExecutor for BatchExecution {
                     let plan_layout = layout.clone();
                     let name = target.target.name.clone();
                     let prepared = tokio::task::spawn_blocking(move || {
-                        update::plan_updates(&plan_paths, &plan_layout, &[name])
+                        update::plan_updates(&plan_paths, &plan_layout, &[name])?.into_execution()
                     })
                     .await
                     .map_err(|e| AppError::task_internal("批量更新计划", e))

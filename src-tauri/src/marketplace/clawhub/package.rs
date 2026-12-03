@@ -759,15 +759,25 @@ mod tests {
 
     #[tokio::test]
     async fn clawhub_update_preview_does_not_probe_skillhub() {
-        check_update_without_cli(false).await;
+        check_update_without_cli(false, false).await;
     }
 
     #[tokio::test]
     async fn clawhub_update_survives_missing_git_runtime_in_a_mixed_batch() {
-        check_update_without_cli(true).await;
+        check_update_without_cli(true, false).await;
     }
 
-    async fn check_update_without_cli(include_git: bool) {
+    #[tokio::test]
+    async fn single_update_stage_failure_returns_original_error_before_registration() {
+        check_update_without_cli(false, true).await;
+    }
+
+    #[tokio::test]
+    async fn multiple_update_stage_failure_invalidates_entire_confirmation() {
+        check_update_without_cli(true, true).await;
+    }
+
+    async fn check_update_without_cli(include_git: bool, broken_archive: bool) {
         use crate::{
             cli::{CliRuntime, CliRuntimeProvider, preview::CliCommandRequest},
             marketplace::records::{Installation, Records},
@@ -807,7 +817,11 @@ mod tests {
             ),
             (
                 "/api/v1/download",
-                Reply::bytes(zip(&[("SKILL.md", MARKDOWN), ("_meta.json", META)])),
+                Reply::bytes(if broken_archive {
+                    b"invalid ZIP".to_vec()
+                } else {
+                    zip(&[("SKILL.md", MARKDOWN), ("_meta.json", META)])
+                }),
             ),
         ]);
         let tmp = tempfile::tempdir().unwrap();
@@ -875,7 +889,7 @@ mod tests {
             executor.calls()
         );
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        manager
+        let started = manager
             .start_update_with_preview(
                 ScopeId::Global,
                 names,
@@ -884,8 +898,25 @@ mod tests {
                     let _ = tx.send(event);
                 }),
             )
-            .await
-            .unwrap();
+            .await;
+        if broken_archive {
+            let error = started.unwrap_err();
+            if include_git {
+                assert_eq!(error.code, crate::error::ErrorCode::CliCommandChanged);
+            } else {
+                assert_eq!(error.code, crate::error::ErrorCode::VerifyFailed);
+            }
+            assert!(rx.try_recv().is_err(), "no task events before confirmation");
+            assert!(manager.active_mutation().is_none());
+            assert_eq!(fs::read_dir(paths.backups_dir()).unwrap().count(), 0);
+            assert_eq!(
+                fs::read_to_string(canonical.join("SKILL.md")).unwrap(),
+                "---\nname: weather\n---\nOld weather\n"
+            );
+            assert!(executor.calls().is_empty());
+            return;
+        }
+        started.unwrap();
         let result = loop {
             let event = rx.recv().await.unwrap();
             if event.phase.is_final() {

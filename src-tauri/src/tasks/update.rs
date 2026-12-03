@@ -12,6 +12,11 @@
 //! presence and lock source resolution; anything else is skipped and reported
 //! per skill instead of being written.
 
+mod commands;
+mod preparation;
+
+pub(crate) use preparation::Updates;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -38,9 +43,7 @@ use super::session::{
 pub struct UpdateItem {
     pub name: String,
     pub source_skill_name: String,
-    pub marketplace_record: Option<crate::marketplace::records::Installation>,
-    pub marketplace_plan: Option<super::marketplace::Plan>,
-    pub clawhub_plan: Option<crate::tasks::marketplace::clawhub::Plan>,
+    origin: Origin,
     /// Normalized source, with `#ref` appended only when the lock pinned
     /// a non-default branch/tag/commit.
     pub source: String,
@@ -57,7 +60,67 @@ pub struct UpdateItem {
     pub copy_agents: Vec<String>,
 }
 
+// Candidate and prepared sources cannot be combined independently. Only the
+// preparation module may bind a marketplace candidate to its confirmed target.
+#[derive(Debug, Clone)]
+enum Origin {
+    Git,
+    Marketplace(Box<crate::marketplace::records::Installation>),
+    SkillHub(Box<super::marketplace::Plan>),
+    ClawHub(Box<super::marketplace::clawhub::Plan>),
+}
+
 impl UpdateItem {
+    fn is_git(&self) -> bool {
+        matches!(self.origin, Origin::Git)
+    }
+
+    pub(crate) fn marketplace_record(&self) -> Option<&crate::marketplace::records::Installation> {
+        match &self.origin {
+            Origin::Git => None,
+            Origin::Marketplace(record) => Some(record),
+            Origin::SkillHub(plan) => plan.publication.previous.as_ref(),
+            Origin::ClawHub(plan) => plan.publication.previous.as_ref(),
+        }
+    }
+
+    fn skillhub(&self) -> Option<&super::marketplace::Plan> {
+        match &self.origin {
+            Origin::SkillHub(plan) => Some(plan),
+            _ => None,
+        }
+    }
+
+    fn clawhub(&self) -> Option<&super::marketplace::clawhub::Plan> {
+        match &self.origin {
+            Origin::ClawHub(plan) => Some(plan),
+            _ => None,
+        }
+    }
+
+    fn check_source(
+        &self,
+        paths: &AppPaths,
+        layout: &crate::scope_layout::ScopeLayout,
+    ) -> Result<(), AppError> {
+        match &self.origin {
+            Origin::Git => Ok(()),
+            Origin::Marketplace(_) => Err(AppError::cli_command_changed()),
+            Origin::SkillHub(plan) => plan.check(paths, layout),
+            Origin::ClawHub(plan) => plan.check(paths, layout),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_skillhub(mut self, plan: super::marketplace::Plan) -> Self {
+        assert_eq!(
+            self.marketplace_record(),
+            plan.publication.previous.as_ref()
+        );
+        self.origin = Origin::SkillHub(Box::new(plan));
+        self
+    }
+
     pub(crate) fn command(
         &self,
         layout: &crate::scope_layout::ScopeLayout,
@@ -100,12 +163,37 @@ pub struct UpdatePlan {
 }
 
 impl UpdatePlan {
+    /// Only a bound source may enter Mutation session. Batch uses this same
+    /// conversion for its Git-only plans without the marketplace preview cache.
+    pub(crate) fn into_execution(self) -> Result<ExecutionPlan, AppError> {
+        for item in &self.items {
+            match &item.origin {
+                Origin::Marketplace(_) => return Err(AppError::cli_command_changed()),
+                Origin::ClawHub(plan) if plan.staged.is_none() => {
+                    return Err(AppError::cli_command_changed());
+                }
+                _ => {}
+            }
+        }
+        Ok(ExecutionPlan(self))
+    }
+
     pub fn total(&self) -> u32 {
         (self.items.len() + self.skipped.len()) as u32
     }
 }
 
-/// Resolve the selected names into executable items plus per-skill skips.
+/// A source-bound plan; construction verifies that native packages are staged.
+#[derive(Debug, Clone)]
+pub(crate) struct ExecutionPlan(UpdatePlan);
+
+impl ExecutionPlan {
+    pub(crate) fn skill_names(&self) -> Vec<String> {
+        self.0.items.iter().map(|item| item.name.clone()).collect()
+    }
+}
+
+/// Resolve the selected names into candidate items plus per-skill skips.
 /// A corrupt/non-v3 lock fails the whole plan; per-skill problems only skip
 /// that name so update-all can continue. Project scope reads its own v1 lock,
 /// canonical store and agent directories from the resolved layout.
@@ -243,9 +331,9 @@ pub fn plan_updates(
         plan.items.push(UpdateItem {
             name: name.clone(),
             source_skill_name,
-            marketplace_record,
-            marketplace_plan: None,
-            clawhub_plan: None,
+            origin: marketplace_record
+                .map(|record| Origin::Marketplace(Box::new(record)))
+                .unwrap_or(Origin::Git),
             source,
             canonical,
             lock_hash: entry.skill_folder_hash.clone(),
@@ -423,19 +511,19 @@ impl UpdateAction {
 }
 
 impl MutationAction for UpdateAction {
-    type Plan = UpdatePlan;
+    type Plan = ExecutionPlan;
     type Unit = UpdateItem;
 
     fn uses_cli(&self, plan: &Self::Plan) -> bool {
-        plan.items.iter().any(|i| i.marketplace_record.is_none())
+        plan.0.items.iter().any(UpdateItem::is_git)
     }
 
     fn independent_command(&self, item: &Self::Unit, _: &Reporter) -> Option<CommandSpec> {
-        item.marketplace_plan.as_ref().map(|p| p.command())
+        item.skillhub().map(|p| p.command())
     }
 
     fn uses_native(&self, item: &Self::Unit) -> bool {
-        item.clawhub_plan.is_some()
+        item.clawhub().is_some()
     }
 
     fn execute_native(
@@ -445,8 +533,7 @@ impl MutationAction for UpdateAction {
         reporter: &Reporter,
     ) -> Result<UnitOutcome, AppError> {
         let plan = item
-            .clawhub_plan
-            .as_ref()
+            .clawhub()
             .ok_or_else(|| AppError::task_internal("更新", "缺少 ClawHub 原生更新计划"))?;
         crate::tasks::marketplace::clawhub::publish_plan(
             &self.paths,
@@ -461,12 +548,7 @@ impl MutationAction for UpdateAction {
 
     fn before_write(&self, item: &Self::Unit) -> Result<(), AppError> {
         self.layout.ensure_mutation_ready()?;
-        if let Some(plan) = &item.marketplace_plan {
-            plan.check(&self.paths, &self.layout)?;
-        }
-        if let Some(plan) = &item.clawhub_plan {
-            plan.check(&self.paths, &self.layout)?;
-        }
+        item.check_source(&self.paths, &self.layout)?;
         Ok(())
     }
 
@@ -475,7 +557,7 @@ impl MutationAction for UpdateAction {
             action: TaskAction::Update,
             initial_message: "正在准备更新…".to_string(),
             success_status: TaskSkillStatus::Updated,
-            total: plan.total(),
+            total: plan.0.total(),
             cancellation: CancellationPolicy::BetweenUnits,
         }
     }
@@ -483,7 +565,7 @@ impl MutationAction for UpdateAction {
     fn begin(&self, plan: &Self::Plan) -> Result<StartOutcome<Self::Unit>, AppError> {
         let log = OperationLog::for_scope(&self.paths, &self.layout.scope);
         let mut initial_rows = Vec::new();
-        for skip in &plan.skipped {
+        for skip in &plan.0.skipped {
             let _ = log.append(&OperationEntry::new(
                 "update",
                 &skip.name,
@@ -500,7 +582,7 @@ impl MutationAction for UpdateAction {
             });
         }
         Ok(StartOutcome {
-            units: plan.items.clone(),
+            units: plan.0.items.clone(),
             initial_rows,
             log_path: Some(self.paths.display(log.path())),
         })
@@ -513,12 +595,7 @@ impl MutationAction for UpdateAction {
             format!("正在备份 {}…", item.name),
             Some(item.name.as_str()),
         );
-        if let Some(plan) = &item.marketplace_plan {
-            plan.check(&self.paths, &self.layout)?;
-        }
-        if let Some(plan) = &item.clawhub_plan {
-            plan.check(&self.paths, &self.layout)?;
-        }
+        item.check_source(&self.paths, &self.layout)?;
         let mut warnings = Vec::new();
         if item.local_modification != LocalModification::Clean {
             let detail = item
@@ -570,7 +647,7 @@ impl MutationAction for UpdateAction {
             format!("正在校验 {} 的 canonical、挂载与 lock…", item.name),
             Some(item.name.as_str()),
         );
-        let verification = if let Some(plan) = &item.marketplace_plan {
+        let verification = if let Some(plan) = item.skillhub() {
             let outcome = super::marketplace::publish(&self.paths, plan, &output);
             UpdateVerification {
                 result: outcome.result,
@@ -588,7 +665,7 @@ impl MutationAction for UpdateAction {
             Err(error) => (TaskSkillStatus::Failed, Some(error)),
         };
         if status == TaskSkillStatus::Updated
-            && item.marketplace_plan.is_none()
+            && item.is_git()
             && let Err(error) = BaselineStore::for_scope(&self.paths, &self.layout.scope)
                 .record_from_dir(&item.name, &item.canonical, true)
         {
@@ -1303,7 +1380,8 @@ mod tests {
         let layout = global_layout(&fixture.paths, &fixture.agents);
         let plan = super::plan_updates(&fixture.paths, &layout, &["alpha".into()]).unwrap();
         let runtime = FakeRuntime.cli_runtime().await.unwrap();
-        let preview = crate::cli::preview::update_preview(&layout, Some(&runtime), &plan);
+        let preview =
+            crate::cli::preview::CommandPlan::command_preview(&plan, &layout, Some(&runtime));
         let command = preview.entries[0].command.as_ref().unwrap();
         assert!(command.contains("-s original-alpha"), "{command}");
         assert!(command.contains("--rename alpha"), "{command}");
@@ -1361,7 +1439,8 @@ mod tests {
             fs::write(&layout.lock_path, lock.to_string()).unwrap();
             let plan = super::plan_updates(paths, &layout, &["alpha".into()]).unwrap();
             let runtime = FakeRuntime.cli_runtime().await.unwrap();
-            let preview = crate::cli::preview::update_preview(&layout, Some(&runtime), &plan);
+            let preview =
+                crate::cli::preview::CommandPlan::command_preview(&plan, &layout, Some(&runtime));
             assert!(
                 preview.entries[0]
                     .command

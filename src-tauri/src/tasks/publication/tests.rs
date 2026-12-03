@@ -696,7 +696,7 @@ fn marketplace_update_replaces_universal_copies_with_verified_attachments() {
         .unwrap();
         fixture.plan.publication.previous_fingerprint =
             Some(fingerprint_folder(&update.canonical).unwrap().content_hash);
-        fixture.plan.publication.previous = update.marketplace_record;
+        fixture.plan.publication.previous = update.marketplace_record().cloned();
         fixture.plan.publication.previous_paths = Some(
             crate::tasks::uninstall::plan_uninstall(
                 &fixture.paths,

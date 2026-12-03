@@ -369,11 +369,15 @@ impl TaskManager {
                         layout,
                         std::slice::from_ref(&target.target.name),
                     )?;
-                    crate::cli::preview::update_preview(layout, runtime.as_ref(), &update)
-                        .entries
-                        .into_iter()
-                        .next()
-                        .and_then(|e| e.command)
+                    crate::cli::preview::CommandPlan::command_preview(
+                        &update,
+                        layout,
+                        runtime.as_ref(),
+                    )
+                    .entries
+                    .into_iter()
+                    .next()
+                    .and_then(|e| e.command)
                 }
                 BatchAction::Uninstall
                     if target.lock_entry.as_ref().is_some_and(|e| {

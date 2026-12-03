@@ -268,7 +268,7 @@ async fn publication_baseline_and_attachment_failures_preserve_results_and_backu
                             &[name.into()],
                         )
                         .unwrap();
-                        update.items[0].marketplace_plan = Some(plan.clone());
+                        update.items[0] = update.items[0].clone().with_skillhub(plan.clone());
                         update
                     });
                     let baselines =
@@ -304,7 +304,7 @@ async fn publication_baseline_and_attachment_failures_preserve_results_and_backu
                                 f.plan.publication.layout.clone(),
                                 Duration::from_secs(5),
                             ),
-                            update_plan,
+                            update_plan.into_execution().unwrap(),
                         )
                         .await
                     } else {
@@ -515,7 +515,7 @@ async fn marketplace_update_uses_pinned_command_and_uninstalls_natively_with_rec
         &["original-name".into()],
     )
     .unwrap();
-    plan.items[0].marketplace_plan = Some(update.clone());
+    plan.items[0] = plan.items[0].clone().with_skillhub(update.clone());
     let result = session::run(
         ctx(&update, f.downloaded(&update), TaskAction::Update),
         crate::tasks::update::UpdateAction::new(
@@ -523,7 +523,7 @@ async fn marketplace_update_uses_pinned_command_and_uninstalls_natively_with_rec
             f.plan.publication.layout.clone(),
             Duration::from_secs(5),
         ),
-        plan,
+        plan.into_execution().unwrap(),
     )
     .await;
     let FinishOutcome::Completed(result, _) = result else {

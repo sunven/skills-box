@@ -2,7 +2,7 @@ use super::TaskManager;
 use crate::cli::preview::{self, CliCommandPreview, CliCommandRequest, CommandPlan};
 use crate::error::AppError;
 use crate::scope::ScopeId;
-use crate::tasks::{install, uninstall, update};
+use crate::tasks::{install, uninstall};
 
 impl TaskManager {
     pub async fn preview_cli_commands(
@@ -11,7 +11,11 @@ impl TaskManager {
         request: CliCommandRequest,
     ) -> Result<CliCommandPreview, AppError> {
         if let CliCommandRequest::Update { skills } = &request {
-            return self.preview_update_commands(scope, skills.clone()).await;
+            return self
+                .inner
+                .updates
+                .preview(self.scope_layout(&scope)?, skills.clone())
+                .await;
         }
         let layout = self.scope_layout(&scope)?;
         if let CliCommandRequest::Preview { source } = &request {
@@ -40,11 +44,7 @@ impl TaskManager {
                         }
                         Box::new(plan)
                     }
-                    CliCommandRequest::Update { skills } => Box::new(update::plan_updates(
-                        &paths,
-                        &layout,
-                        &install::validate_skill_names(&skills)?,
-                    )?),
+                    CliCommandRequest::Update { .. } => unreachable!(),
                     CliCommandRequest::Uninstall { skill } => {
                         Box::new(uninstall::plan_uninstall(&paths, &layout, &skill)?)
                     }

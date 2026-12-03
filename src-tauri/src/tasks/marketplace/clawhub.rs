@@ -50,6 +50,13 @@ impl Plan {
         self.staged = Some(staged);
     }
 
+    pub(crate) fn target(&self) -> clawhub::InstallTarget {
+        match &self.github {
+            Some(reference) => clawhub::InstallTarget::Github(reference.clone()),
+            None => clawhub::InstallTarget::Archive(self.version.clone()),
+        }
+    }
+
     pub(crate) fn reference_label(&self) -> String {
         match &self.github {
             Some(reference) => reference.label(),
@@ -234,25 +241,28 @@ pub(crate) async fn prepare_plan(
 /// Re-resolve the target and stage the exact confirmed reference. Archive and
 /// GitHub-backed entries never switch classes after confirmation.
 pub(crate) async fn stage_for_start(plan: &Plan) -> Result<clawhub::StagedPackage, AppError> {
-    match (
-        &plan.github,
-        clawhub::resolve_install_target(&plan.publication.coordinate).await?,
-    ) {
-        (Some(expected), clawhub::InstallTarget::Github(current)) => {
-            if current != *expected {
-                return Err(AppError::cli_command_changed());
-            }
-            clawhub::ensure_installable_at(&plan.publication.coordinate, None).await?;
-            clawhub::github::stage(&current).await
+    let current = clawhub::resolve_install_target(&plan.publication.coordinate).await?;
+    if current != plan.target() {
+        return Err(AppError::cli_command_changed());
+    }
+    stage_target(&plan.publication.coordinate, &current).await
+}
+
+/// Download only after the caller has checked the resolved target against the
+/// confirmation. Both standalone install and Update use this source adapter.
+pub(crate) async fn stage_target(
+    coordinate: &Coordinate,
+    target: &clawhub::InstallTarget,
+) -> Result<clawhub::StagedPackage, AppError> {
+    match target {
+        clawhub::InstallTarget::Github(reference) => {
+            clawhub::ensure_installable_at(coordinate, None).await?;
+            clawhub::github::stage(reference).await
         }
-        (None, clawhub::InstallTarget::Archive(version)) => {
-            if version != plan.version {
-                return Err(AppError::cli_command_changed());
-            }
-            clawhub::ensure_installable(&plan.publication.coordinate, &version).await?;
-            clawhub::stage_archive(&plan.publication.coordinate, &version).await
+        clawhub::InstallTarget::Archive(version) => {
+            clawhub::ensure_installable(coordinate, version).await?;
+            clawhub::stage_archive(coordinate, version).await
         }
-        _ => Err(AppError::cli_command_changed()),
     }
 }
 

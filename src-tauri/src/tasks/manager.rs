@@ -296,7 +296,7 @@ struct Inner {
     pack_previews: Mutex<HashMap<String, super::expert_packs::Plan>>,
     marketplace_previews: Mutex<HashMap<String, super::marketplace::Plan>>,
     clawhub_previews: Mutex<HashMap<String, super::marketplace::clawhub::Plan>>,
-    update_previews: Mutex<HashMap<String, (crate::scope::ScopeId, super::update::UpdatePlan)>>,
+    updates: update_task::Updates,
     shutting_down: AtomicBool,
     finished_notify: Notify,
 }
@@ -429,6 +429,11 @@ impl TaskManager {
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
+                updates: update_task::Updates::new(
+                    paths.clone(),
+                    runtime.clone(),
+                    executor.clone(),
+                ),
                 runtime,
                 executor,
                 conflicts,
@@ -444,7 +449,6 @@ impl TaskManager {
                 pack_previews: Mutex::new(HashMap::new()),
                 marketplace_previews: Mutex::new(HashMap::new()),
                 clawhub_previews: Mutex::new(HashMap::new()),
-                update_previews: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
                 finished_notify: Notify::new(),
             }),
@@ -978,47 +982,17 @@ impl TaskManager {
         on_event: EventSink,
     ) -> Result<TaskId, AppError> {
         self.ensure_not_shutting_down()?;
-        let names = install::validate_skill_names(&skill_ids)?;
-        let single = names.len() == 1;
-        let pinned = self.pinned_updates(&preview_id);
-        self.validate_pinned_updates(&pinned).await?;
-        let mut staged_clawhub = HashMap::new();
-        let mut failed_clawhub = HashMap::new();
-        if let Some((_, preview)) = &pinned {
-            for item in &preview.items {
-                if let Some(plan) = &item.clawhub_plan {
-                    match crate::tasks::marketplace::clawhub::stage_for_start(plan).await {
-                        Ok(staged) => {
-                            staged_clawhub.insert(item.name.clone(), Arc::new(staged));
-                        }
-                        Err(error) if single => return Err(error),
-                        Err(error) => {
-                            failed_clawhub.insert(item.name.clone(), error);
-                        }
-                    }
-                }
-            }
-        }
+        let prepared = self
+            .inner
+            .updates
+            .prepare_start(&skill_ids, &preview_id)
+            .await?;
         let planned = self
             .plan_scoped_mutation(scope, MutationKind::Update, move |paths, layout| {
-                let mut plan = update_task::plan_updates(paths, layout, &names)?;
-                marketplace::apply_pinned_updates(
-                    paths,
-                    layout,
-                    &mut plan,
-                    pinned,
-                    &staged_clawhub,
-                    &failed_clawhub,
-                )?;
-                Ok(plan)
+                prepared.bind(paths, layout)
             })
             .await?;
-        let skills = planned
-            .plan()
-            .items
-            .iter()
-            .map(|item| item.name.clone())
-            .collect();
+        let skills = planned.plan().skill_names();
         let planned = planned.with_command_preview(preview_id.clone()).await?;
         let result = planned.start(skills, on_event, |layout, _| {
             update_task::UpdateAction::new(
@@ -1027,16 +1001,7 @@ impl TaskManager {
                 self.inner.config.install_timeout,
             )
         });
-        if result.is_ok() {
-            if let Some(id) = preview_id {
-                self.inner
-                    .update_previews
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(&id);
-            }
-        }
-        result
+        self.inner.updates.registered(preview_id.as_deref(), result)
     }
 
     /// Validate an uninstall target synchronously, acquire the single-writer
