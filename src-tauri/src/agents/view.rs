@@ -39,7 +39,11 @@ pub fn list(paths: &AppPaths) -> Vec<AgentView> {
                 attachment_ids.push("codex-legacy".into());
             }
             let configured_project = projects.iter().filter(|p| p.available).any(|p| {
-                (!a.skills_dir.is_empty() && p.project.root.join(&a.skills_dir).exists())
+                // The canonical store is shared by many tools and cannot
+                // establish that any particular Agent is configured.
+                (!a.skills_dir.is_empty()
+                    && a.skills_dir != ".agents/skills"
+                    && p.project.root.join(&a.skills_dir).is_dir())
                     || (a.id == "codex" && p.project.root.join(".codex/config.toml").exists())
                     || (a.id == "claude-code" && p.project.root.join(".mcp.json").exists())
             });
@@ -72,4 +76,50 @@ pub async fn list_agent_views(
     tokio::task::spawn_blocking(move || list(&paths))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn shared_project_skills_do_not_detect_unconfigured_agents() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(fixture.path().join("home"), fixture.path().join("app"));
+        let project = fixture.path().join("project");
+        fs::create_dir_all(project.join(".agents/skills")).unwrap();
+        crate::projects::ProjectRegistry::new(paths.clone())
+            .add(project.to_str().unwrap())
+            .unwrap();
+
+        let views = list(&paths);
+        for id in ["antigravity", "cline", "deepagents", "dexto", "firebender", "fx"] {
+            assert!(
+                !views.iter().find(|agent| agent.id == id).unwrap().detected,
+                "shared project skills must not detect {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn agent_specific_configuration_still_detects_agents_with_shared_skills() {
+        let fixture = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(fixture.path().join("home"), fixture.path().join("app"));
+        let project = fixture.path().join("project");
+        fs::create_dir_all(paths.home().join(".cline")).unwrap();
+        fs::create_dir_all(project.join(".agents/skills")).unwrap();
+        fs::create_dir_all(project.join(".qoder/skills")).unwrap();
+        crate::projects::ProjectRegistry::new(paths.clone())
+            .add(project.to_str().unwrap())
+            .unwrap();
+
+        let views = list(&paths);
+        for id in ["cline", "qoder"] {
+            assert!(
+                views.iter().find(|agent| agent.id == id).unwrap().detected,
+                "Agent-specific configuration must detect {id}"
+            );
+        }
+    }
 }
