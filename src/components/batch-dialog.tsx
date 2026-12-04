@@ -5,6 +5,11 @@ import { Button } from "./ui/button";
 import { ActualCliCommands, CliCommandPreviewList } from "./cli-command-display";
 import { CommandHelp } from "./ui/command-help";
 import { AgentLogo } from "./agent-logo";
+import {
+  hidesLegacyMountTargets,
+  withoutLegacyIds,
+  withoutLegacyTargets,
+} from "../lib/agents";
 import { MutationProgress } from "./mutation/mutation-progress";
 import { MutationResult } from "./mutation/mutation-result";
 import { MutationError } from "./mutation/mutation-error";
@@ -71,14 +76,28 @@ export function BatchDialog({
   const isRestore = action === "restore";
   const isClean = action === "clean_records";
   const hasAgents = action === "attach" || action === "detach" || isCopy || isAgentRemoval || isRestore;
+  // New mounts must not write into the pre-canonical Codex directory. Removal
+  // actions keep it so existing links stay detachable and in uninstall cleanup.
+  const hideLegacy = hidesLegacyMountTargets(action);
+  const mountSourceAgents = useMemo(
+    () => hideLegacy ? withoutLegacyTargets(sourceAgents) : sourceAgents,
+    [hideLegacy, sourceAgents],
+  );
   const [selectedAgents, setSelectedAgents] = useState<Set<string>>(
-    () => new Set(initialAgentIds),
+    () => new Set(hideLegacy ? withoutLegacyIds(initialAgentIds) : initialAgentIds),
+  );
+  // Guard the hook's "removed agents stay explicit retry targets" path: a
+  // hidden legacy id must never reappear in the submitted agentIds.
+  const mountSelectedAgents = useMemo(
+    () => hideLegacy ? new Set(withoutLegacyIds([...selectedAgents])) : selectedAgents,
+    [hideLegacy, selectedAgents],
   );
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const skillIds = useMemo(() => selection.skills.map((skill) => skill.id), [selection]);
   const operation = useBatchOperation({
-    scope, action, skillIds, selectedAgents, sourceAgents, projectRoot,
+    scope, action, skillIds, selectedAgents: mountSelectedAgents,
+    sourceAgents: mountSourceAgents, projectRoot,
     disabled: disabled || picking, onRunningChange, onCompleted,
   });
   const {
@@ -87,6 +106,12 @@ export function BatchDialog({
     candidates, skipped, submitDisabled, viewingResult, retrying,
     hasHistory, successfulTargets, canRetry, result: combinedResult,
   } = operation;
+  // Project-copy targets come from the backend preview, so filter the rendered
+  // list too instead of relying only on the filtered sourceAgents above.
+  const visibleAgents = useMemo(
+    () => hideLegacy ? withoutLegacyTargets(agents) : agents,
+    [hideLegacy, agents],
+  );
   const { running, phase, message, completed, total, taskId, cancelling, result, startError, error } = operation.task;
 
   useModalFocus({
@@ -216,7 +241,7 @@ export function BatchDialog({
               {hasAgents ? (
                 <fieldset className="batch-agents">
                   <legend className="field-label">选择 Agent</legend>
-                  {agents.map((agent) => {
+                  {visibleAgents.map((agent) => {
                     const unavailable =
                       agent.shared || (!isAgentRemoval && agent.universal) || !agent.detected;
                     const count = agentCounts.get(agent.id) ?? 0;
@@ -255,7 +280,7 @@ export function BatchDialog({
                       </label>
                     );
                   })}
-                  {agents.length === 0 ? (
+                  {visibleAgents.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
                       没有可用 Agent。
                     </p>

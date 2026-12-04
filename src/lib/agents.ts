@@ -4,6 +4,35 @@ import type {
   PluginContext,
   ResolvedPluginContext,
 } from "./native-plugins";
+import type { BatchAction } from "./batch";
+
+/**
+ * Builtin compatibility entry for skills in the pre-canonical Codex directory
+ * (~/.codex/skills). Modern Codex reads ~/.agents/skills, so new mounts must
+ * not target this directory. It stays in the inventory and in removal flows so
+ * existing links remain visible, detachable and covered by uninstall cleanup.
+ */
+export const LEGACY_COMPAT_AGENT_ID = "codex-legacy";
+
+/** Actions that create new mounts. Removal actions keep the legacy target. */
+export function hidesLegacyMountTargets(action: BatchAction): boolean {
+  return (
+    action === "attach" ||
+    action === "restore" ||
+    action === "copy_to_project"
+  );
+}
+
+export function withoutLegacyTargets<T extends { id: string }>(
+  targets: readonly T[],
+): T[] {
+  return targets.filter((target) => target.id !== LEGACY_COMPAT_AGENT_ID);
+}
+
+export function withoutLegacyIds(ids: readonly string[]): string[] {
+  return ids.filter((id) => id !== LEGACY_COMPAT_AGENT_ID);
+}
+
 export interface AgentView {
   id: string;
   displayName: string;

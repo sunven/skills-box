@@ -9,6 +9,7 @@ import {
   selectUpdateDialog,
 } from "../lib/update-view";
 import type { AgentView } from "../lib/agents";
+import { hidesLegacyMountTargets, withoutLegacyIds } from "../lib/agents";
 import type { ScopeId, ProjectEntry, UpdateViewSkill } from "../lib/types";
 import { Button } from "./ui/button";
 import { BatchDialog, type BatchSelection } from "./batch-dialog";
@@ -74,6 +75,12 @@ function SkillScope({
   const visible = skills.filter((s) => showAvailable || belongs(s));
   const detail = skills.find((s) => s.id === detailId);
   const agents = inventory.data?.installTargets ?? inventory.data?.agents ?? [];
+  // Idempotent guard at the call site; dialogs also filter internally. Removal
+  // actions keep the legacy id so existing links remain selected by default.
+  const initialAgentIds = (action?: BatchSelection["action"]) =>
+    action && !hidesLegacyMountTargets(action)
+      ? agent.attachmentIds
+      : withoutLegacyIds(agent.attachmentIds);
   const scopeLabel =
     scope === "global" ? "全局" : `项目 · ${project?.displayName}`;
   const blocked = disabled || running || inventory.isError;
@@ -255,7 +262,7 @@ function SkillScope({
           scopeLabel={scopeLabel}
           agents={agents}
           projects={projects}
-          initialAgentIds={agent.attachmentIds}
+          initialAgentIds={initialAgentIds(batch?.action)}
           initialProjectRoot={inherited ? project?.root : undefined}
           disabled={disabled}
           onRunningChange={setRunning}
@@ -294,7 +301,7 @@ function SkillScope({
         inventorySkills={inventory.data?.skills ?? []}
         agents={agents}
         installTargets={agents}
-        initialAgentIds={agent.attachmentIds}
+        initialAgentIds={initialAgentIds()}
         onClose={() => setInstall(false)}
       />
     </section>

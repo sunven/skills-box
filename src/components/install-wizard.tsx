@@ -29,6 +29,7 @@ import type {
   TaskEvent,
 } from "../lib/types";
 import { GLOBAL_SCOPE } from "../lib/types";
+import { withoutLegacyTargets } from "../lib/agents";
 import { projectCanonicalPath, projectScope } from "../lib/scope";
 import { taskEventDriver, useMutation } from "../lib/mutation";
 import { readInstallSourceHistory, rememberInstallSource } from "../lib/install-source-history";
@@ -259,8 +260,10 @@ export function InstallWizard({
     : "~/.agents/skills";
   // The project target set comes from the scoped snapshot and includes
   // configured extras whose project directory does not exist yet.
+  // Installing is always a new mount: never offer the pre-canonical Codex
+  // directory, even when it still holds links that remain visible elsewhere.
   const targetAgents = useMemo<WizardAgent[]>(
-    () =>
+    () => withoutLegacyTargets(
       projectMode
         ? installTargets.map((agent) => ({
             id: agent.id,
@@ -276,6 +279,7 @@ export function InstallWizard({
             shared: false,
             globalSkillsDir: agent.globalSkillsDir,
           })),
+    ),
     [agents, installTargets, projectMode],
   );
   const targetScopeLabel = projectMode
