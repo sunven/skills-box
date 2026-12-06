@@ -92,11 +92,10 @@ export function UpdateDialog({
   const commandPreview = useCliCommandPreview(scope, open && !running && !result && executionNames.length > 0 ? { action: "update", skills: executionNames } : null);
   const basePreviewId = commandPreview.data?.id;
   const changesMatchBase = changePreview !== null && changeBaseId === basePreviewId;
-  const changesOutdated = changePreview !== null && !changesMatchBase;
   const activeChanges = changesMatchBase && !changesStale ? changePreview : null;
   const pinnedPreview = activeChanges?.commandPreview ?? null;
   const effectivePreviewId = pinnedPreview?.id ?? basePreviewId;
-  const mustRepreview = changesStale || changesOutdated;
+  const mustRepreview = changesStale || (changePreview !== null && !changesMatchBase);
   const canStart =
     !running &&
     executionNames.length > 0 &&
@@ -148,8 +147,8 @@ export function UpdateDialog({
 
   const openChanges = useCallback(() => {
     setShowChanges(true);
-    if (!changesMatchBase || changesStale) void prepareChanges();
-  }, [changesMatchBase, changesStale, prepareChanges]);
+    if (!activeChanges) void prepareChanges();
+  }, [activeChanges, prepareChanges]);
 
   const cancelChanges = useCallback(() => {
     changesRequest.current += 1;

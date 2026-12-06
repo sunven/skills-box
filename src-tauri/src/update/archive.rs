@@ -94,9 +94,9 @@ pub struct SourceArchive {
 
 /// One folder entry ready for extraction. `content` is a regular file body;
 /// `symlink` is a link target. Both sides never appear together.
-pub(crate) struct FolderEntry {
+pub(crate) struct FolderEntry<'a> {
     pub relative: String,
-    pub content: Option<Vec<u8>>,
+    pub content: Option<&'a [u8]>,
     pub symlink: Option<String>,
     pub executable: bool,
 }
@@ -180,7 +180,7 @@ impl SourceArchive {
     }
 
     /// Raw folder entries for extraction. Paths stay relative to `folder`.
-    pub(crate) fn folder_entries(&self, folder: &str) -> Vec<FolderEntry> {
+    pub(crate) fn folder_entries(&self, folder: &str) -> Vec<FolderEntry<'_>> {
         let prefix = if folder.is_empty() {
             String::new()
         } else {
@@ -198,7 +198,7 @@ impl SourceArchive {
             if let Some(relative) = relative(path) {
                 entries.push(FolderEntry {
                     relative,
-                    content: Some(content.clone()),
+                    content: Some(content.as_slice()),
                     symlink: None,
                     executable: self.modes.get(path).is_some_and(|mode| mode & 0o111 != 0),
                 });

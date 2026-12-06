@@ -21,9 +21,12 @@ use crate::scope::ScopeId;
 use crate::tasks::install::InstallTarget;
 use crate::update::archive::SourceArchive;
 
+use super::UpdateItem;
+
 /// Matches the Marketplace preview validity window.
 pub(crate) const CHANGES_TTL_MS: u64 = 900_000;
 
+const TEXT_PROBE_BYTES: usize = 8192;
 const MAX_DIFF_FILE_BYTES: u64 = 256 * 1024;
 const MAX_DIFF_LINES_PER_FILE: usize = 2_000;
 const MAX_DIFF_LINES_TOTAL: usize = 20_000;
@@ -49,12 +52,31 @@ pub(crate) struct ChangesRecord {
     pub command_preview_id: String,
     pub created_at: u64,
     pub local_fingerprint: String,
-    pub lock_hash: String,
-    pub source: String,
-    pub source_skill_name: String,
-    pub targets: Vec<InstallTarget>,
-    pub attachments: Vec<BackupAttachment>,
-    pub marketplace_record: Option<Installation>,
+    pub identity: ItemIdentity,
+}
+
+/// Item fields a later start must still match, compared as one value.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ItemIdentity {
+    source: String,
+    source_skill_name: String,
+    lock_hash: String,
+    targets: Vec<InstallTarget>,
+    attachments: Vec<BackupAttachment>,
+    marketplace_record: Option<Installation>,
+}
+
+impl ItemIdentity {
+    pub(crate) fn of(item: &UpdateItem) -> Self {
+        Self {
+            source: item.source.clone(),
+            source_skill_name: item.source_skill_name.clone(),
+            lock_hash: item.lock_hash.clone(),
+            targets: item.targets.clone(),
+            attachments: item.attachments.clone(),
+            marketplace_record: item.marketplace_record().cloned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -198,10 +220,10 @@ struct PendingFile {
     change: ChangeKind,
     binary: bool,
     metadata: Vec<String>,
-    /// Local content path; absent for added files.
-    old: Option<PathBuf>,
-    /// Target content path; absent for removed files.
-    new: Option<PathBuf>,
+    /// Loaded local content; absent for added files and skipped text.
+    old: Option<Vec<u8>>,
+    /// Loaded target content; absent for removed files and skipped text.
+    new: Option<Vec<u8>>,
     note: Option<String>,
     skip_lines: bool,
 }
@@ -249,48 +271,18 @@ fn classify(
     target_root: &Path,
 ) -> Result<Option<PendingFile>, AppError> {
     match (local, target) {
-        (None, Some(target)) => {
-            let mut metadata = Vec::new();
-            let mut skip_lines = false;
-            if let Some(link) = &target.symlink {
-                metadata.push(format!("符号链接 → {link}"));
-                skip_lines = true;
-            }
-            let new = target_root.join(path);
-            let binary = !skip_lines && !is_text_file(&new)?;
-            let oversize = target.size > MAX_DIFF_FILE_BYTES;
-            Ok(Some(PendingFile {
-                path: path.into(),
-                change: ChangeKind::Added,
-                binary,
-                metadata,
-                old: None,
-                new: Some(new),
-                note: oversize.then(|| "文件较大，未展示逐行差异。".into()),
-                skip_lines: skip_lines || oversize,
-            }))
-        }
-        (Some(local), None) => {
-            let mut metadata = Vec::new();
-            let mut skip_lines = false;
-            if let Some(link) = &local.symlink {
-                metadata.push(format!("符号链接 → {link}"));
-                skip_lines = true;
-            }
-            let old = local_root.join(path);
-            let binary = !skip_lines && !is_text_file(&old)?;
-            let oversize = local.size > MAX_DIFF_FILE_BYTES;
-            Ok(Some(PendingFile {
-                path: path.into(),
-                change: ChangeKind::Removed,
-                binary,
-                metadata,
-                old: Some(old),
-                new: None,
-                note: oversize.then(|| "文件较大，未展示逐行差异。".into()),
-                skip_lines: skip_lines || oversize,
-            }))
-        }
+        (None, Some(target)) => Ok(Some(one_sided(
+            path,
+            target,
+            target_root,
+            ChangeKind::Added,
+        )?)),
+        (Some(local), None) => Ok(Some(one_sided(
+            path,
+            local,
+            local_root,
+            ChangeKind::Removed,
+        )?)),
         (Some(local), Some(target)) => {
             let mut metadata = Vec::new();
             if local.executable != target.executable {
@@ -329,24 +321,84 @@ fn classify(
             }
             let old = local_root.join(path);
             let new = target_root.join(path);
-            if !files_differ(&old, &new)? && metadata.is_empty() {
+            if local.size > MAX_DIFF_FILE_BYTES || target.size > MAX_DIFF_FILE_BYTES {
+                if !files_differ(&old, &new)? && metadata.is_empty() {
+                    return Ok(None);
+                }
+                let binary = !is_text_file(&old)? || !is_text_file(&new)?;
+                return Ok(Some(PendingFile {
+                    path: path.into(),
+                    change: ChangeKind::Modified,
+                    binary,
+                    metadata,
+                    old: None,
+                    new: None,
+                    note: Some("文件较大，未展示逐行差异。".into()),
+                    skip_lines: true,
+                }));
+            }
+            // Load each side once: equality, binary detection and the line
+            // diff all read this buffer.
+            let old_bytes = read_file(&old, "本地文件")?;
+            let new_bytes = read_file(&new, "目标文件")?;
+            if old_bytes == new_bytes && metadata.is_empty() {
                 return Ok(None);
             }
-            let binary = !is_text_file(&old)? || !is_text_file(&new)?;
-            let oversize = local.size > MAX_DIFF_FILE_BYTES || target.size > MAX_DIFF_FILE_BYTES;
+            let binary = !text_probe(&old_bytes) || !text_probe(&new_bytes);
             Ok(Some(PendingFile {
                 path: path.into(),
                 change: ChangeKind::Modified,
                 binary,
                 metadata,
-                old: Some(old),
-                new: Some(new),
-                note: oversize.then(|| "文件较大，未展示逐行差异。".into()),
-                skip_lines: oversize,
+                old: Some(old_bytes),
+                new: Some(new_bytes),
+                note: None,
+                skip_lines: false,
             }))
         }
         (None, None) => Ok(None),
     }
+}
+
+/// Added or removed file with content present on one side only.
+fn one_sided(
+    path: &str,
+    meta: &FileMeta,
+    root: &Path,
+    change: ChangeKind,
+) -> Result<PendingFile, AppError> {
+    let mut metadata = Vec::new();
+    let mut symlink = false;
+    if let Some(link) = &meta.symlink {
+        metadata.push(format!("符号链接 → {link}"));
+        symlink = true;
+    }
+    let file = root.join(path);
+    let oversize = meta.size > MAX_DIFF_FILE_BYTES;
+    let (binary, content) = if symlink {
+        (false, None)
+    } else if oversize {
+        (!is_text_file(&file)?, None)
+    } else {
+        let bytes = read_file(&file, "待比较文件")?;
+        let binary = !text_probe(&bytes);
+        (binary, Some(bytes))
+    };
+    let (old, new) = match change {
+        ChangeKind::Added => (None, content),
+        ChangeKind::Removed => (content, None),
+        ChangeKind::Modified => (None, None),
+    };
+    Ok(PendingFile {
+        path: path.into(),
+        change,
+        binary,
+        metadata,
+        old,
+        new,
+        note: oversize.then(|| "文件较大，未展示逐行差异。".into()),
+        skip_lines: symlink || oversize,
+    })
 }
 
 fn collect_tree(root: &Path) -> Result<BTreeMap<String, FileMeta>, AppError> {
@@ -401,14 +453,23 @@ fn walk(dir: &Path, relative: &Path, out: &mut BTreeMap<String, FileMeta>) -> Re
     Ok(())
 }
 
+fn read_file(path: &Path, context: &str) -> Result<Vec<u8>, AppError> {
+    fs::read(path).map_err(|error| AppError::skill_read_failed_context(context, error))
+}
+
 fn is_text_file(path: &Path) -> Result<bool, AppError> {
     let mut file = fs::File::open(path)
         .map_err(|error| AppError::skill_read_failed_context("待比较文件", error))?;
-    let mut buffer = [0u8; 8192];
+    let mut buffer = [0u8; TEXT_PROBE_BYTES];
     let read = file
         .read(&mut buffer)
         .map_err(|error| AppError::skill_read_failed(error.to_string()))?;
-    Ok(!buffer[..read].contains(&0) && std::str::from_utf8(&buffer[..read]).is_ok())
+    Ok(text_probe(&buffer[..read]))
+}
+
+fn text_probe(bytes: &[u8]) -> bool {
+    let probe = &bytes[..bytes.len().min(TEXT_PROBE_BYTES)];
+    !probe.contains(&0) && std::str::from_utf8(probe).is_ok()
 }
 
 fn files_differ(left: &Path, right: &Path) -> Result<bool, AppError> {
@@ -439,11 +500,7 @@ fn files_differ(left: &Path, right: &Path) -> Result<bool, AppError> {
 
 type TextDiff = Result<Option<(Vec<DiffLine>, Option<String>)>, String>;
 
-fn text_diff(
-    old: Option<&Path>,
-    new: Option<&Path>,
-    budget: &mut DiffBudget,
-) -> TextDiff {
+fn text_diff(old: Option<&[u8]>, new: Option<&[u8]>, budget: &mut DiffBudget) -> TextDiff {
     let old_text = old.map(read_text).transpose()?.unwrap_or_default();
     let new_text = new.map(read_text).transpose()?.unwrap_or_default();
     if old_text == new_text {
@@ -466,12 +523,13 @@ fn text_diff(
     Ok(Some((lines, note)))
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|error| format!("无法读取文件内容：{error}"))?;
+fn read_text(bytes: &[u8]) -> Result<String, String> {
     if bytes.contains(&0) {
         return Err("二进制文件，未展示逐行差异。".into());
     }
-    String::from_utf8(bytes).map_err(|_| "文件不是 UTF-8 文本，未展示逐行差异。".into())
+    std::str::from_utf8(bytes)
+        .map(str::to_owned)
+        .map_err(|_| "文件不是 UTF-8 文本，未展示逐行差异。".into())
 }
 
 fn split_lines(text: &str) -> Vec<&str> {

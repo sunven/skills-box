@@ -2,7 +2,7 @@
 
 use super::archive::SourceArchive;
 use super::content_hash::{self, FolderHashError};
-use super::parent_path;
+use super::skill_folder;
 use crate::inventory::UpdateState;
 
 #[derive(Debug, Clone)]
@@ -20,11 +20,7 @@ pub(crate) struct Evaluation {
 }
 
 pub(crate) fn evaluate_target(target: &ContentTarget, archive: &SourceArchive) -> Evaluation {
-    let folder = if archive.contains_file(&target.skill_path) {
-        parent_path(&target.skill_path)
-    } else if archive.contains_folder(&target.skill_path) {
-        target.skill_path.clone()
-    } else {
+    let Some(folder) = skill_folder(archive, &target.skill_path) else {
         return Evaluation {
             state: UpdateState::PathMissing,
             remote_hash: None,

@@ -27,7 +27,8 @@ use crate::inventory::UpdateState;
 use crate::lock::{LockEntry, LockFile};
 use crate::paths::AppPaths;
 use archive::{
-    ArchiveClient, ArchiveLimits, CommitArchiveCache, SourceArchiveClient, SourceArchives,
+    ArchiveClient, ArchiveLimits, CommitArchiveCache, SourceArchive, SourceArchiveClient,
+    SourceArchives,
 };
 use attempt::{GroupExecutor, GroupOutcome, PreparedCheck, PreparedSource, SchedulingLimits};
 use cache::{CachedSourceTree, UpdateCache, is_fresh};
@@ -815,6 +816,18 @@ pub(crate) fn parent_path(path: &str) -> String {
     path.rsplit_once('/')
         .map(|(parent, _)| parent.to_string())
         .unwrap_or_default()
+}
+
+/// Resolve the skill folder for a lock `skillPath`: a file path points at its
+/// parent folder, a folder path is itself.
+pub(crate) fn skill_folder(archive: &SourceArchive, skill_path: &str) -> Option<String> {
+    if archive.contains_file(skill_path) {
+        Some(parent_path(skill_path))
+    } else if archive.contains_folder(skill_path) {
+        Some(skill_path.to_string())
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]

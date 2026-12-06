@@ -1,3 +1,5 @@
+import type { CliCommandPreview } from "./cli-commands";
+
 export type PathSource =
   | "override"
   | "volta"
@@ -443,12 +445,7 @@ export interface UpdateChangeEvidence {
  */
 export interface UpdateChangePreview {
   id: string;
-  commandPreview: {
-    id: string;
-    entries: Array<{ name: string; command: string | null; reason: string | null }>;
-    marketplaceVersions?: Record<string, string>;
-    marketplaceCliRequired?: boolean;
-  };
+  commandPreview: CliCommandPreview;
   skill: string;
   scope: ScopeId;
   source: string;

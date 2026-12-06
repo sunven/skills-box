@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { FileWarning, Loader2 } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { shortHash } from "../lib/inventory-view";
 import type { AppError } from "../lib/types";
 import type {
   ChangeKind,
@@ -28,6 +29,33 @@ function selectDefault(files: UpdateChangeFile[]): string | null {
     null
   );
 }
+
+// The file list can hold thousands of rows; selection must only repaint the
+// two affected entries.
+const ChangeFileRow = memo(function ChangeFileRow({
+  entry,
+  selected,
+  onSelect,
+}: {
+  entry: UpdateChangeFile;
+  selected: boolean;
+  onSelect: (path: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="update-change-file"
+      data-selected={selected ? "true" : "false"}
+      title={entry.path}
+      onClick={() => onSelect(entry.path)}
+    >
+      <Badge variant={CHANGE_VARIANTS[entry.change]}>
+        {CHANGE_LABELS[entry.change]}
+      </Badge>
+      <span className="update-change-path">{entry.path}</span>
+    </button>
+  );
+});
 
 export function UpdateChangesView({
   preview,
@@ -125,7 +153,7 @@ export function UpdateChangesView({
         <div className="kv-row">
           <span className="text-muted-foreground">目标内容指纹</span>
           <strong className="font-mono" title={preview.targetFingerprint}>
-            {preview.targetFingerprint.slice(0, 16)}…
+            {shortHash(preview.targetFingerprint, 16)}
           </strong>
         </div>
         <div className="kv-row">
@@ -176,19 +204,12 @@ export function UpdateChangesView({
         <div className="update-changes-body">
           <nav className="update-change-files" aria-label="变更文件">
             {preview.files.map((entry) => (
-              <button
+              <ChangeFileRow
                 key={entry.path}
-                type="button"
-                className="update-change-file"
-                data-selected={entry.path === selected ? "true" : "false"}
-                title={entry.path}
-                onClick={() => setSelected(entry.path)}
-              >
-                <Badge variant={CHANGE_VARIANTS[entry.change]}>
-                  {CHANGE_LABELS[entry.change]}
-                </Badge>
-                <span className="update-change-path">{entry.path}</span>
-              </button>
+                entry={entry}
+                selected={entry.path === selected}
+                onSelect={setSelected}
+              />
             ))}
           </nav>
           <div

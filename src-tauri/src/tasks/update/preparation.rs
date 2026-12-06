@@ -1,7 +1,8 @@
 //! Update confirmation owns preview targets and temporary resources. TaskManager
 //! supplies a permit-held layout to bind(), and reports registration success.
 use super::changes::{
-    self, CHANGES_TTL_MS, ChangeEvidence, ChangesRecord, TargetBinding, UpdateChangePreview,
+    self, CHANGES_TTL_MS, ChangeEvidence, ChangesRecord, ItemIdentity, TargetBinding,
+    UpdateChangePreview,
 };
 use super::{ExecutionPlan, Origin, UpdateItem, UpdatePlan, plan_updates};
 use crate::{
@@ -23,8 +24,11 @@ use crate::{
     scope::ScopeId,
     scope_layout::ScopeLayout,
     tasks::marketplace::{Plan, StagingDirectory},
-    update::archive::{
-        ARCHIVE_MAX_BYTES, ArchiveClient, ArchiveLimits, CommitArchiveCache, SourceArchive,
+    update::{
+        archive::{
+            ARCHIVE_MAX_BYTES, ArchiveClient, ArchiveLimits, CommitArchiveCache, SourceArchive,
+        },
+        skill_folder,
     },
 };
 use std::{
@@ -291,15 +295,12 @@ impl Updates {
         let now = self.sources.now_ms();
         let local_fingerprint = changes::local_fingerprint(&item.canonical)?;
         let prepared = match &item.origin {
-            Origin::Git => self.prepare_git_changes(&layout, &item, now).await?,
+            Origin::Git => self.prepare_git_changes(&layout, &item).await?,
             Origin::SkillHub(plan) => {
                 self.prepare_skillhub_changes(&layout, &item, plan, now)
                     .await?
             }
-            Origin::ClawHub(plan) => {
-                self.prepare_clawhub_changes(&layout, &item, plan, now)
-                    .await?
-            }
+            Origin::ClawHub(plan) => self.prepare_clawhub_changes(&item, plan, now).await?,
             Origin::Marketplace(_) => return Err(AppError::cli_command_changed()),
         };
         let diff = {
@@ -360,12 +361,7 @@ impl Updates {
                     command_preview_id: pinned_preview.id.clone(),
                     created_at: now,
                     local_fingerprint: local_fingerprint.clone(),
-                    lock_hash: item.lock_hash.clone(),
-                    source: item.source.clone(),
-                    source_skill_name: item.source_skill_name.clone(),
-                    targets: item.targets.clone(),
-                    attachments: item.attachments.clone(),
-                    marketplace_record: item.marketplace_record().cloned(),
+                    identity: ItemIdentity::of(&item),
                 }),
             );
         }
@@ -392,7 +388,6 @@ impl Updates {
         &self,
         layout: &ScopeLayout,
         item: &UpdateItem,
-        _now: u64,
     ) -> Result<PreparedChanges, AppError> {
         let entry = layout
             .lock()?
@@ -496,7 +491,6 @@ impl Updates {
 
     async fn prepare_clawhub_changes(
         &self,
-        _layout: &ScopeLayout,
         item: &UpdateItem,
         plan: &crate::tasks::marketplace::clawhub::Plan,
         now: u64,
@@ -769,7 +763,7 @@ impl Updates {
         };
         for item in &plan.items {
             if let Some(plan) = item.skillhub() {
-                if self.sources.now_ms().saturating_sub(plan.created_at) > 900_000 {
+                if self.sources.now_ms().saturating_sub(plan.created_at) > CHANGES_TTL_MS {
                     return Err(AppError::cli_command_changed());
                 }
                 // Pre-staged content replaces both the runtime and release
@@ -793,7 +787,7 @@ impl Updates {
                 }
             }
             if let Some(plan) = item.clawhub()
-                && self.sources.now_ms().saturating_sub(plan.created_at) > 900_000
+                && self.sources.now_ms().saturating_sub(plan.created_at) > CHANGES_TTL_MS
             {
                 return Err(AppError::cli_command_changed());
             }
@@ -812,16 +806,6 @@ struct PreparedChanges {
     staging_command: Option<String>,
     target_root: std::path::PathBuf,
     _target_guard: Option<tempfile::TempDir>,
-}
-
-fn skill_folder(archive: &SourceArchive, skill_path: &str) -> Option<String> {
-    if archive.contains_file(skill_path) {
-        Some(crate::update::parent_path(skill_path))
-    } else if archive.contains_folder(skill_path) {
-        Some(skill_path.to_string())
-    } else {
-        None
-    }
 }
 
 /// Owns all pre-permit preparation until the blocking planner takes it over.
@@ -920,12 +904,7 @@ fn verify_change_binding(
         || record.root != layout.root
         || record.check_revision.as_deref() != revision
         || record.skill != fresh.name
-        || record.source != fresh.source
-        || record.source_skill_name != fresh.source_skill_name
-        || record.lock_hash != fresh.lock_hash
-        || record.marketplace_record.as_ref() != fresh.marketplace_record()
-        || record.targets != fresh.targets
-        || record.attachments != fresh.attachments
+        || record.identity != ItemIdentity::of(fresh)
         || changes::local_fingerprint(&fresh.canonical)? != record.local_fingerprint
     {
         return Err(AppError::cli_command_changed());

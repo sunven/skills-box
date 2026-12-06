@@ -157,12 +157,7 @@ impl UpdateItem {
 
 /// Shared with native ClawHub publication so both writers verify the same
 /// preview binding.
-pub(crate) fn verify_written_target(
-    canonical: &std::path::Path,
-    expected: &str,
-) -> Result<(), AppError> {
-    changes::verify_target_fingerprint(canonical, expected)
-}
+pub(crate) use changes::verify_target_fingerprint as verify_written_target;
 
 #[derive(Debug, Clone)]
 pub struct UpdateSkip {
@@ -692,24 +687,18 @@ impl MutationAction for UpdateAction {
             }
             Err(error) => (TaskSkillStatus::Failed, Some(error)),
         };
+        Self::verify_binding(item, &mut status, &mut error);
         if status == TaskSkillStatus::Updated
             && let Some(binding) = &item.binding
+            && let Some(reference) = &binding.restore_reference
+            && let Err(restore) = crate::lock::restore_reference(
+                &self.layout.lock_path,
+                &item.name,
+                reference.as_deref(),
+            )
         {
-            if let Err(mismatch) =
-                changes::verify_target_fingerprint(&item.canonical, &binding.target_fingerprint)
-            {
-                status = TaskSkillStatus::Failed;
-                error = Some(mismatch);
-            } else if let Some(reference) = &binding.restore_reference
-                && let Err(restore) = crate::lock::restore_reference(
-                    &self.layout.lock_path,
-                    &item.name,
-                    reference.as_deref(),
-                )
-            {
-                status = TaskSkillStatus::Failed;
-                error = Some(restore);
-            }
+            status = TaskSkillStatus::Failed;
+            error = Some(restore);
         }
         if status == TaskSkillStatus::Updated
             && item.is_git()
@@ -719,31 +708,7 @@ impl MutationAction for UpdateAction {
             warnings.push(write_warning(error));
         }
 
-        let backup_display = self.paths.display(&preflight.snapshot);
-        let log = OperationLog::for_scope(&self.paths, &self.layout.scope);
-        let _ = log.append(&OperationEntry::new(
-            "update",
-            &item.name,
-            item.agent_ids.clone(),
-            status_label(status),
-            Some(backup_display.clone()),
-            error.clone(),
-        ));
-        Ok(UnitOutcome {
-            rows: vec![TaskSkillResult {
-                name: item.name.clone(),
-                status,
-                error,
-                backup_path: Some(backup_display.clone()),
-            }],
-            warnings,
-            backup_path: Some(backup_display),
-            final_progress: Some(FinalProgress {
-                phase: TaskPhase::Verifying,
-                message: format!("已处理 {}", item.name),
-                skill: Some(item.name.clone()),
-            }),
-        })
+        Ok(self.unit_outcome(item, status, error, warnings, preflight))
     }
 
     fn on_infrastructure_failure(
@@ -787,25 +752,36 @@ impl MutationAction for UpdateAction {
 }
 
 impl UpdateAction {
-    fn finish_marketplace(
+    /// Flip a reported success to failed when the written folder no longer
+    /// matches the confirmed preview target.
+    fn verify_binding(
+        item: &UpdateItem,
+        status: &mut TaskSkillStatus,
+        error: &mut Option<AppError>,
+    ) {
+        if *status != TaskSkillStatus::Updated {
+            return;
+        }
+        let Some(binding) = &item.binding else {
+            return;
+        };
+        if let Err(mismatch) =
+            changes::verify_target_fingerprint(&item.canonical, &binding.target_fingerprint)
+        {
+            *status = TaskSkillStatus::Failed;
+            *error = Some(mismatch);
+        }
+    }
+
+    /// Shared result tail: operation log plus the per-unit outcome.
+    fn unit_outcome(
         &self,
         item: &UpdateItem,
-        outcome: crate::tasks::publication::Outcome,
+        status: TaskSkillStatus,
+        error: Option<AppError>,
+        warnings: Vec<AppError>,
         preflight: &Preflight,
     ) -> UnitOutcome {
-        let warnings = outcome.warnings;
-        let (mut status, mut error) = match outcome.result {
-            Ok(()) => (TaskSkillStatus::Updated, None),
-            Err(error) => (TaskSkillStatus::Failed, Some(error)),
-        };
-        if status == TaskSkillStatus::Updated
-            && let Some(binding) = &item.binding
-            && let Err(mismatch) =
-                changes::verify_target_fingerprint(&item.canonical, &binding.target_fingerprint)
-        {
-            status = TaskSkillStatus::Failed;
-            error = Some(mismatch);
-        }
         let backup_display = self.paths.display(&preflight.snapshot);
         let _ =
             OperationLog::for_scope(&self.paths, &self.layout.scope).append(&OperationEntry::new(
@@ -831,6 +807,21 @@ impl UpdateAction {
                 skill: Some(item.name.clone()),
             }),
         }
+    }
+
+    fn finish_marketplace(
+        &self,
+        item: &UpdateItem,
+        outcome: crate::tasks::publication::Outcome,
+        preflight: &Preflight,
+    ) -> UnitOutcome {
+        let warnings = outcome.warnings;
+        let (mut status, mut error) = match outcome.result {
+            Ok(()) => (TaskSkillStatus::Updated, None),
+            Err(error) => (TaskSkillStatus::Failed, Some(error)),
+        };
+        Self::verify_binding(item, &mut status, &mut error);
+        self.unit_outcome(item, status, error, warnings, preflight)
     }
 }
 
