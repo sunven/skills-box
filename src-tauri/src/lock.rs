@@ -232,6 +232,47 @@ impl ScopedLock {
     }
 }
 
+/// Restore one entry's tracking ref after a commit-pinned Git update. The CLI
+/// remains the installer; this only rewrites `ref` so later checks follow the
+/// original branch/tag instead of the commit reserved for that one execution.
+/// Every other field written by the CLI is preserved verbatim.
+pub(crate) fn restore_reference(
+    lock_path: &Path,
+    name: &str,
+    reference: Option<&str>,
+) -> Result<(), AppError> {
+    if std::fs::symlink_metadata(lock_path).is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        return Err(AppError::lock_corrupt("lock 不能是符号链接"));
+    }
+    let raw = std::fs::read_to_string(lock_path)
+        .map_err(|error| AppError::lock_read_failed(error.to_string()))?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|error| AppError::lock_corrupt(error.to_string()))?;
+    let entry = value
+        .get_mut("skills")
+        .and_then(|skills| skills.get_mut(name))
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| {
+            AppError::lock_corrupt(format!("缺少 skills.{name} 记录，无法恢复跟踪 ref。"))
+        })?;
+    match reference {
+        Some(reference) => {
+            entry.insert(
+                "ref".into(),
+                serde_json::Value::String(reference.to_string()),
+            );
+        }
+        None => {
+            entry.remove("ref");
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(&value)
+        .map_err(|error| AppError::lock_corrupt(error.to_string()))?;
+    crate::fsutil::write_atomic(lock_path, &bytes)
+        .map_err(|error| AppError::lock_read_failed(error.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

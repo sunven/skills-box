@@ -434,7 +434,7 @@ fn read_sorted(dir: &Path) -> io::Result<Vec<fs::DirEntry>> {
 
 /// Entries that must not contribute to fingerprints: installer exclusions,
 /// VCS/generated directories, and Finder noise.
-fn ignored_entry(name: &str, is_dir: bool) -> bool {
+pub(crate) fn ignored_entry(name: &str, is_dir: bool) -> bool {
     if is_dir {
         matches!(
             name,

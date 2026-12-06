@@ -88,6 +88,17 @@ impl From<GitHubFetchError> for ArchiveError {
 pub struct SourceArchive {
     pub files: BTreeMap<String, Vec<u8>>,
     symlinks: BTreeMap<String, String>,
+    /// Permission bits from the archive; only the executable bit is consumed.
+    modes: BTreeMap<String, u32>,
+}
+
+/// One folder entry ready for extraction. `content` is a regular file body;
+/// `symlink` is a link target. Both sides never appear together.
+pub(crate) struct FolderEntry {
+    pub relative: String,
+    pub content: Option<Vec<u8>>,
+    pub symlink: Option<String>,
+    pub executable: bool,
 }
 
 #[derive(Default)]
@@ -105,6 +116,7 @@ impl SourceArchive {
         let mut archive = tar::Archive::new(&mut decoder);
         let mut files = BTreeMap::new();
         let mut symlinks = BTreeMap::new();
+        let mut modes = BTreeMap::new();
         let mut total: u64 = 0;
         for entry in archive.entries().map_err(|error| ArchiveError::Invalid {
             detail: error.to_string(),
@@ -150,15 +162,60 @@ impl SourceArchive {
                     detail: format!("解压后超过 {} 字节", limits.max_uncompressed_bytes),
                 });
             }
+            let mode = entry.header().mode().unwrap_or(0o644);
             let mut content = Vec::with_capacity(size as usize);
             entry
                 .read_to_end(&mut content)
                 .map_err(|error| ArchiveError::Invalid {
                     detail: error.to_string(),
                 })?;
-            files.insert(relative, content);
+            files.insert(relative.clone(), content);
+            modes.insert(relative, mode);
         }
-        Ok(Self { files, symlinks })
+        Ok(Self {
+            files,
+            symlinks,
+            modes,
+        })
+    }
+
+    /// Raw folder entries for extraction. Paths stay relative to `folder`.
+    pub(crate) fn folder_entries(&self, folder: &str) -> Vec<FolderEntry> {
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        let relative = |path: &str| {
+            if folder.is_empty() {
+                Some(path.to_string())
+            } else {
+                path.strip_prefix(&prefix).map(str::to_string)
+            }
+        };
+        let mut entries = Vec::new();
+        for (path, content) in &self.files {
+            if let Some(relative) = relative(path) {
+                entries.push(FolderEntry {
+                    relative,
+                    content: Some(content.clone()),
+                    symlink: None,
+                    executable: self.modes.get(path).is_some_and(|mode| mode & 0o111 != 0),
+                });
+            }
+        }
+        for (path, target) in &self.symlinks {
+            if let Some(relative) = relative(path) {
+                entries.push(FolderEntry {
+                    relative,
+                    content: None,
+                    symlink: Some(target.clone()),
+                    executable: false,
+                });
+            }
+        }
+        entries.sort_by(|left, right| left.relative.cmp(&right.relative));
+        entries
     }
 
     /// Files below `folder` with the folder prefix removed, ready for

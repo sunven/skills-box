@@ -12,7 +12,7 @@ import { MutationError } from "./mutation/mutation-error";
 import { MutationProgress } from "./mutation/mutation-progress";
 import { MutationResult } from "./mutation/mutation-result";
 import { useModalFocus } from "../hooks/use-modal-focus";
-import { startUpdate } from "../lib/api";
+import { asAppError, previewUpdateChanges, startUpdate } from "../lib/api";
 import {
   UPDATE_REASON_ORDER,
   type UpdateDialogView,
@@ -22,9 +22,11 @@ import {
   shortHash,
 } from "../lib/inventory-view";
 import { taskEventDriver, useMutation } from "../lib/mutation";
-import type { ScopeId } from "../lib/types";
+import type { AppError, ScopeId, UpdateChangePreview } from "../lib/types";
 import { useCliCommandPreview } from "../hooks/use-cli-commands";
-import { ActualCliCommands, CliPreviewHelp, CliPreviewStatus, CliRetryControl } from "./cli-command-display";
+import { ActualCliCommands, CliCommandPreviewList, CliPreviewHelp, CliPreviewStatus, CliRetryControl } from "./cli-command-display";
+import { CommandHelp } from "./ui/command-help";
+import { UpdateChangesView } from "./update-changes";
 
 interface UpdateDialogProps {
   open: boolean;
@@ -46,6 +48,14 @@ export function UpdateDialog({
 
   const [confirmed, setConfirmed] = useState(false);
   const [attemptNames, setAttemptNames] = useState<string[] | null>(null);
+  const [showChanges, setShowChanges] = useState(false);
+  const [changePreview, setChangePreview] = useState<UpdateChangePreview | null>(null);
+  const [changeBaseId, setChangeBaseId] = useState<string | null>(null);
+  const [changesLoading, setChangesLoading] = useState(false);
+  const [changesError, setChangesError] = useState<AppError | null>(null);
+  const [changesStale, setChangesStale] = useState(false);
+  const changesRequest = useRef(0);
+  const lastCommandChanged = useRef<AppError | null>(null);
 
   const mutation = useMutation({
     action: "update",
@@ -80,35 +90,99 @@ export function UpdateDialog({
   } = view;
   const executionNames = attemptNames ?? initialNames;
   const commandPreview = useCliCommandPreview(scope, open && !running && !result && executionNames.length > 0 ? { action: "update", skills: executionNames } : null);
+  const basePreviewId = commandPreview.data?.id;
+  const changesMatchBase = changePreview !== null && changeBaseId === basePreviewId;
+  const changesOutdated = changePreview !== null && !changesMatchBase;
+  const activeChanges = changesMatchBase && !changesStale ? changePreview : null;
+  const pinnedPreview = activeChanges?.commandPreview ?? null;
+  const effectivePreviewId = pinnedPreview?.id ?? basePreviewId;
+  const mustRepreview = changesStale || changesOutdated;
   const canStart =
     !running &&
     executionNames.length > 0 &&
-    (!singleNeedsConfirmation || confirmed) && !!commandPreview.data && !commandPreview.isFetching && !commandPreview.isError;
+    (!singleNeedsConfirmation || confirmed) &&
+    !!effectivePreviewId &&
+    !commandPreview.isFetching &&
+    !commandPreview.isError &&
+    !changesLoading &&
+    !mustRepreview;
 
   const launch = useCallback(
-    (names: string[], previewId = commandPreview.data?.id) => {
+    (names: string[], previewId = basePreviewId, changeId?: string) => {
       if (names.length === 0 || !previewId || mutation.stateRef.current.running) return;
       setAttemptNames(names);
       void mutation.start(
         taskEventDriver({
           total: names.length,
           message: "正在准备更新…",
-          launch: (onEvent) => startUpdate(names, onEvent, scope, previewId),
+          launch: (onEvent) => startUpdate(names, onEvent, scope, previewId, changeId),
         }),
       );
     },
-    [mutation.start, mutation.stateRef, commandPreview.data?.id, scope],
+    [mutation.start, mutation.stateRef, basePreviewId, scope],
   );
+
+  const prepareChanges = useCallback(async () => {
+    const baseId = commandPreview.data?.id;
+    const name = singleSkill?.name;
+    if (!baseId || !name) return;
+    const request = ++changesRequest.current;
+    setChangesLoading(true);
+    setChangesError(null);
+    setChangeBaseId(baseId);
+    try {
+      const preview = await previewUpdateChanges(scope, name, baseId);
+      if (changesRequest.current !== request) return;
+      setChangePreview(preview);
+      setChangesStale(false);
+    } catch (raw) {
+      if (changesRequest.current !== request) return;
+      setChangePreview(null);
+      setChangesError(
+        asAppError(raw) ?? { message: "无法准备变更预览。", retryable: true },
+      );
+    } finally {
+      if (changesRequest.current === request) setChangesLoading(false);
+    }
+  }, [commandPreview.data?.id, scope, singleSkill?.name]);
+
+  const openChanges = useCallback(() => {
+    setShowChanges(true);
+    if (!changesMatchBase || changesStale) void prepareChanges();
+  }, [changesMatchBase, changesStale, prepareChanges]);
+
+  const cancelChanges = useCallback(() => {
+    changesRequest.current += 1;
+    setChangesLoading(false);
+    setChangesError(null);
+    setShowChanges(false);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     mutation.reset();
     setConfirmed(false);
     setAttemptNames(null);
+    setShowChanges(false);
+    setChangePreview(null);
+    setChangeBaseId(null);
+    setChangesLoading(false);
+    setChangesError(null);
+    setChangesStale(false);
+    lastCommandChanged.current = null;
+    changesRequest.current += 1;
   }, [open, mode, mutation.reset]);
   useEffect(() => {
-    if ((startError ?? error)?.code === "cli.command_changed") void commandPreview.refetch();
-  }, [startError, error]);
+    const failure = startError ?? error;
+    if (failure?.code !== "cli.command_changed") return;
+    if (lastCommandChanged.current === failure) return;
+    lastCommandChanged.current = failure;
+    if (changePreview) {
+      setChangesStale(true);
+      setShowChanges(false);
+    }
+    void commandPreview.refetch();
+  }, [startError, error, changePreview, commandPreview.refetch]);
 
   const closeDialog = useCallback(() => {
     if (mutation.requestClose()) onCloseRef.current();
@@ -128,9 +202,11 @@ export function UpdateDialog({
   if (!open) return null;
 
   const title =
-    mode === "single" && singleSkill
-      ? `更新 skill · ${singleSkill.name}`
-      : "更新全部";
+    showChanges && singleSkill
+      ? `更新变更 · ${singleSkill.name}`
+      : mode === "single" && singleSkill
+        ? `更新 skill · ${singleSkill.name}`
+        : "更新全部";
   const showInitial = !running && !result;
   const closeDisabled = !mutation.canClose();
 
@@ -148,7 +224,7 @@ export function UpdateDialog({
         aria-labelledby="update-dialog-title"
         data-testid="update-dialog"
         data-mode={mode}
-        className="modal-panel max-w-2xl"
+        className={`modal-panel ${showChanges ? "max-w-4xl" : "max-w-2xl"}`}
       >
         <div className="modal-head">
           <div>
@@ -160,7 +236,9 @@ export function UpdateDialog({
               {title}
             </h2>
             <p className="modal-sub">
-              更新前强制备份；按 skill 逐个更新。
+              {showChanges
+                ? "确认目标内容；查看过程不会写入已安装的 skill。"
+                : "更新前强制备份；按 skill 逐个更新。"}
             </p>
           </div>
           <Button
@@ -178,8 +256,18 @@ export function UpdateDialog({
         </div>
 
         <div className="modal-body">
-          {showInitial && mode === "all" && commandPreview.data?.marketplaceVersions ? <div className="panel-well space-y-2"><p className="font-medium">确认的 SkillHub 目标版本</p>{Object.entries(commandPreview.data.marketplaceVersions).map(([name, version]) => <p key={name}>{name} · {version}</p>)}</div> : null}
-          {showInitial && mode === "single" ? (
+          {showChanges && showInitial && singleSkill ? (
+            <UpdateChangesView
+              preview={activeChanges ?? changePreview}
+              loading={changesLoading}
+              error={changesError}
+              onRetry={() => void prepareChanges()}
+              onBack={() => setShowChanges(false)}
+              onCancelPreparation={cancelChanges}
+            />
+          ) : null}
+          {!showChanges && showInitial && mode === "all" && commandPreview.data?.marketplaceVersions ? <div className="panel-well space-y-2"><p className="font-medium">确认的 SkillHub 目标版本</p>{Object.entries(commandPreview.data.marketplaceVersions).map(([name, version]) => <p key={name}>{name} · {version}</p>)}</div> : null}
+          {!showChanges && showInitial && mode === "single" ? (
             <div data-testid="update-single-confirm">
               {!singleSkill || !singleEligible ? (
                 <div className="notice" data-tone="warning">
@@ -299,12 +387,36 @@ export function UpdateDialog({
                     />
                     更新当前已挂载的 agent；已断开的 agent 不会被重挂，无挂载时仅更新共享目录。
                   </div>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-testid="update-view-changes"
+                      disabled={!commandPreview.data || commandPreview.isFetching || changesLoading}
+                      onClick={openChanges}
+                    >
+                      {changesLoading ? "正在准备变更…" : "查看变更"}
+                    </Button>
+                    {activeChanges ? (
+                      <span className="text-[12px] text-muted-foreground" data-testid="update-changes-ready">
+                        已准备 {activeChanges.evidence.label} · 新增 {activeChanges.stats.added} · 修改{" "}
+                        {activeChanges.stats.modified} · 删除 {activeChanges.stats.removed}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {mustRepreview ? (
+                    <div className="notice mt-3" data-tone="warning" data-testid="update-changes-stale">
+                      本地内容或目标已变化；请重新查看变更并确认后再更新。
+                    </div>
+                  ) : null}
                 </>
               )}
             </div>
           ) : null}
 
-          {showInitial && mode === "all" ? (
+          {!showChanges && showInitial && mode === "all" ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <section
                 data-testid="update-candidates"
@@ -414,7 +526,12 @@ export function UpdateDialog({
             </div>
           ) : null}
 
-          {showInitial ? <CliPreviewStatus preview={commandPreview} /> : null}
+          {!showChanges && showInitial && pinnedPreview ? (
+            <div className="mt-2" data-testid="update-pinned-command">
+              <CliCommandPreviewList entries={pinnedPreview.entries} />
+            </div>
+          ) : null}
+          {!showChanges && showInitial ? <CliPreviewStatus preview={commandPreview} /> : null}
           <ActualCliCommands taskId={taskId} />
           {running ? (
             <>
@@ -446,8 +563,8 @@ export function UpdateDialog({
               copy="不自动回滚；失败项可单独重试。备份与日志保留在应用数据目录。"
               showReveal
               retryMode="failed"
-              onRetry={(names) => launch(names)}
-              onRetryRow={(name) => launch([name])}
+              onRetry={(names) => void launch(names)}
+              onRetryRow={(name) => void launch([name])}
               warningsTestId="update-warnings"
               disabled={running}
               renderRetry={(names, label) => <CliRetryControl scope={scope} request={{ action: "update", skills: names }} label={label} disabled={running} onExecute={(id) => launch(names, id)} />}
@@ -457,12 +574,29 @@ export function UpdateDialog({
 
         <div className="modal-foot">
           <div className="modal-foot-note">
-            {running
-              ? "更新进行中；当前 skill 写入期间不可取消"
-              : "更新前自动备份 · 不调用 skills update / check"}
+            {showChanges
+              ? "查看变更不会写入已安装内容"
+              : running
+                ? "更新进行中；当前 skill 写入期间不可取消"
+                : "更新前自动备份 · 不调用 skills update / check"}
           </div>
           <div className="flex items-center gap-2">
-            {!running && !result ? (
+            {showChanges && !running && !result ? (
+              !changesLoading && !changesError ? (
+                <>
+                  <Button variant="ghost" size="sm" onClick={() => setShowChanges(false)}>
+                    返回确认
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => void prepareChanges()}>
+                    重新准备
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={closeDialog} disabled={closeDisabled}>
+                    取消
+                  </Button>
+                </>
+              ) : null
+            ) : null}
+            {!showChanges && !running && !result ? (
               <>
                 <Button
                   variant="ghost"
@@ -474,19 +608,29 @@ export function UpdateDialog({
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => void launch(executionNames)}
+                  onClick={() =>
+                    void launch(executionNames, effectivePreviewId, activeChanges?.id)
+                  }
                   disabled={!canStart}
                   title={
-                    singleNeedsConfirmation && !confirmed
-                      ? "请先勾选确认本地改动"
-                      : undefined
+                    mustRepreview
+                      ? "请先重新查看变更并确认"
+                      : singleNeedsConfirmation && !confirmed
+                        ? "请先勾选确认本地改动"
+                        : undefined
                   }
                 >
                   开始更新
                   {mode === "all" && executionNames.length > 0
                     ? ` (${executionNames.length})`
                     : ""}                </Button>
-                <CliPreviewHelp preview={commandPreview} />
+                {pinnedPreview ? (
+                  <CommandHelp label="查看将执行的命令">
+                    <CliCommandPreviewList entries={pinnedPreview.entries} />
+                  </CommandHelp>
+                ) : (
+                  <CliPreviewHelp preview={commandPreview} />
+                )}
               </>
             ) : null}
             {running ? (

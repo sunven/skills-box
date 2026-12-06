@@ -405,6 +405,66 @@ export interface UpdateViewSkill extends InventorySkill {
   updateResult?: UpdateSkillResult;
 }
 
+export type ChangeKind = "added" | "modified" | "removed";
+export type DiffLineKind = "context" | "add" | "remove" | "skip";
+
+export interface UpdateDiffLine {
+  kind: DiffLineKind;
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+}
+
+export interface UpdateChangeFile {
+  path: string;
+  change: ChangeKind;
+  binary: boolean;
+  /** Executable-bit, symlink or file-type changes that are not text lines. */
+  metadata: string[];
+  lines: UpdateDiffLine[] | null;
+  note: string | null;
+}
+
+export interface UpdateChangeStats {
+  added: number;
+  modified: number;
+  removed: number;
+}
+
+export interface UpdateChangeEvidence {
+  kind: "git" | "skillhub" | "clawhub";
+  label: string;
+}
+
+/**
+ * Confirmed target content for one Skill. `commandPreview` replaces the base
+ * update command preview: Git shows the reserved commit and SkillHub shows a
+ * commandless preview because the verified staging already ran.
+ */
+export interface UpdateChangePreview {
+  id: string;
+  commandPreview: {
+    id: string;
+    entries: Array<{ name: string; command: string | null; reason: string | null }>;
+    marketplaceVersions?: Record<string, string>;
+    marketplaceCliRequired?: boolean;
+  };
+  skill: string;
+  scope: ScopeId;
+  source: string;
+  reference: string | null;
+  evidence: UpdateChangeEvidence;
+  generatedAt: number;
+  localFingerprint: string;
+  targetFingerprint: string;
+  stats: UpdateChangeStats;
+  files: UpdateChangeFile[];
+  truncated: boolean;
+  truncatedNote: string | null;
+  /** CLI staging command already executed during the preview (SkillHub). */
+  stagingCommand: string | null;
+}
+
 export interface UpdateSourceResult {
   source: string;
   ref: string | null;

@@ -77,6 +77,7 @@ impl Fixture {
             },
             stage: StagingDirectory::new().unwrap(),
             created_at: crate::time::now_ms(),
+            prestaged: false,
         };
         Self {
             _tmp: tmp,

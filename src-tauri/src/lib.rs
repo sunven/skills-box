@@ -94,13 +94,17 @@ impl AppState {
         let check_states = Arc::new(UpdateCheckStateStore::new(&paths));
         let settings = Arc::new(settings::SettingsService::from_process(paths.clone()));
         let github_api = update::api::GitHubApiClient::new(Arc::clone(&settings));
-        let tasks = TaskManager::with_projects(
+        let tasks = TaskManager::with_projects_and_archive(
             runtime.clone(),
             executor.clone(),
             Arc::new(InventoryConflictProvider::new(paths.clone())),
             paths.clone(),
             Arc::clone(&projects),
             TaskManagerConfig::default(),
+            Arc::new(update::archive::SourceArchiveClient::with_api(
+                paths.clone(),
+                github_api.clone(),
+            )),
         );
         let read_model = Arc::new(ReadModel::with_projects(
             paths.clone(),
@@ -303,6 +307,7 @@ pub fn run() {
             commands::start_preview,
             commands::start_install,
             commands::start_update,
+            commands::preview_update_changes,
             commands::list_stale_records,
             commands::preview_batch,
             commands::refresh_batch_preview,

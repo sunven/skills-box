@@ -682,6 +682,13 @@ impl AppError {
         .retryable(true)
     }
 
+    pub fn update_preview_failed(detail: impl Into<String>) -> Self {
+        Self::new(ErrorCode::VerifyFailed, "无法准备更新差异预览。")
+            .detail(detail)
+            .hint("请检查网络和本地目录后重试。")
+            .retryable(true)
+    }
+
     pub fn task_busy() -> Self {
         Self::new(
             ErrorCode::TaskBusy,

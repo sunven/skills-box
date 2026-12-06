@@ -56,6 +56,7 @@ struct Observations {
     releases: Mutex<Vec<String>>,
     probes: AtomicUsize,
     staged_paths: Mutex<Vec<PathBuf>>,
+    stage_runs: AtomicUsize,
     pause_stage: AtomicBool,
     stage_entered: Notify,
     stage_release: Notify,
@@ -74,6 +75,7 @@ impl Observations {
             releases: Mutex::new(Vec::new()),
             probes: AtomicUsize::new(0),
             staged_paths: Mutex::new(Vec::new()),
+            stage_runs: AtomicUsize::new(0),
             pause_stage: AtomicBool::new(false),
             stage_entered: Notify::new(),
             stage_release: Notify::new(),
@@ -154,6 +156,7 @@ impl Sources for Observations {
         _: &Coordinate,
         _: &InstallTarget,
     ) -> Result<StagedPackage, AppError> {
+        self.stage_runs.fetch_add(1, Ordering::SeqCst);
         let folder = tempfile::tempdir().unwrap();
         fs::write(folder.path().join("SKILL.md"), RELEASE).unwrap();
         let staged = StagedPackage::from_folder(folder.path())?;
@@ -163,6 +166,27 @@ impl Sources for Observations {
             self.stage_release.notified().await;
         }
         Ok(staged)
+    }
+    async fn run_stage(&self, spec: CommandSpec) -> Result<ExecOutput, AppError> {
+        self.stage_runs.fetch_add(1, Ordering::SeqCst);
+        let stage =
+            PathBuf::from(&spec.args[spec.args.iter().position(|arg| arg == "--dir").unwrap() + 1]);
+        let root = stage.join("@owner/sample");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("SKILL.md"), RELEASE).unwrap();
+        fs::write(
+            stage.join(".skills_store_lock.json"),
+            serde_json::json!({"skills":{"@owner/sample":{"zip_url":"https://api.skillhub.cn/api/v1/download?slug=sample&namespace=owner&version=2.0.0"}}}).to_string(),
+        )
+        .unwrap();
+        Ok(ExecOutput {
+            code: Some(0),
+            signal: None,
+            stdout: serde_json::json!({"success":true,"slug":"@owner/sample","targetDir":root})
+                .to_string(),
+            stderr: String::new(),
+            duration: Duration::ZERO,
+        })
     }
 }
 
@@ -228,6 +252,7 @@ impl Fixture {
             runtime: git.clone(),
             sources: sources.clone(),
             previews: Mutex::new(HashMap::new()),
+            changes: Mutex::new(HashMap::new()),
         });
         Self {
             _tmp: tmp,
@@ -247,7 +272,7 @@ impl Fixture {
     async fn bind(&self, preview: &CliCommandPreview) -> Result<ExecutionPlan, AppError> {
         let prepared = self
             .updates
-            .prepare_start(&["sample".into()], &Some(preview.id.clone()))
+            .prepare_start(&["sample".into()], &Some(preview.id.clone()), &None)
             .await?;
         let plan = prepared.bind(&self.paths, &self.layout)?;
         plan.command_preview(&self.layout, None)
@@ -276,7 +301,9 @@ impl Fixture {
             .command_preview(&self.layout, None)
             .validate(&preview.id)
             .unwrap();
-        self.updates.registered(Some(&preview.id), Ok(())).unwrap();
+        self.updates
+            .registered(Some(&preview.id), None, Ok(()))
+            .unwrap();
         let cancel = CancelToken::new();
         if cancelled {
             cancel.cancel();
@@ -467,14 +494,18 @@ async fn registration_failure_retains_cache_success_transfers_ownership_to_execu
     let preview = f.preview().await;
     let stage = stage_path(&preview);
     let bound = f.bind(&preview).await.unwrap();
-    let failed: Result<(), _> = f
-        .updates
-        .registered(Some(&preview.id), Err(AppError::cli_command_changed()));
+    let failed: Result<(), _> = f.updates.registered(
+        Some(&preview.id),
+        None,
+        Err(AppError::cli_command_changed()),
+    );
     assert!(failed.is_err());
     drop(bound);
     assert!(stage.is_dir());
     let bound = f.bind(&preview).await.unwrap();
-    f.updates.registered(Some(&preview.id), Ok(())).unwrap();
+    f.updates
+        .registered(Some(&preview.id), None, Ok(()))
+        .unwrap();
     assert!(stage.is_dir(), "execution still owns the staging directory");
     assert_eq!(
         f.bind(&preview).await.unwrap_err().code,
@@ -491,7 +522,7 @@ async fn cache_capacity_releases_only_directories_without_other_owners() {
     let first = f.preview().await;
     let held = f
         .updates
-        .prepare_start(&["sample".into()], &Some(first.id.clone()))
+        .prepare_start(&["sample".into()], &Some(first.id.clone()), &None)
         .await
         .unwrap();
     let mut stages = vec![stage_path(&first)];
@@ -518,8 +549,11 @@ async fn dropping_start_future_releases_in_progress_native_stage() {
     f.sources.pause_stage.store(true, Ordering::SeqCst);
     let updates = f.updates.clone();
     let id = preview.id.clone();
-    let request =
-        tokio::spawn(async move { updates.prepare_start(&["sample".into()], &Some(id)).await });
+    let request = tokio::spawn(async move {
+        updates
+            .prepare_start(&["sample".into()], &Some(id), &None)
+            .await
+    });
     tokio::time::timeout(Duration::from_secs(3), f.sources.stage_entered.notified())
         .await
         .unwrap();
@@ -630,10 +664,12 @@ async fn missing_marketplace_preview_cannot_resolve_a_new_target() {
     for source in [MarketplaceSource::Skillhub, MarketplaceSource::Clawhub] {
         let f = Fixture::new(source);
         let preview = f.preview().await;
-        f.updates.registered(Some(&preview.id), Ok(())).unwrap();
+        f.updates
+            .registered(Some(&preview.id), None, Ok(()))
+            .unwrap();
         let prepared = f
             .updates
-            .prepare_start(&["sample".into()], &None)
+            .prepare_start(&["sample".into()], &None, &None)
             .await
             .unwrap();
         assert_eq!(
@@ -683,7 +719,7 @@ async fn git_confirmed_skip_is_not_reauthorized_when_runtime_recovers() {
     f.git.available.store(true, Ordering::SeqCst);
     let prepared = f
         .updates
-        .prepare_start(&names, &Some(preview.id.clone()))
+        .prepare_start(&names, &Some(preview.id.clone()), &None)
         .await
         .unwrap();
     let bound = prepared.bind(&f.paths, &f.layout).unwrap();
@@ -703,10 +739,12 @@ async fn git_missing_cache_still_confirms_commands_and_rejects_changed_lock_sour
         .preview(f.layout.clone(), names.clone())
         .await
         .unwrap();
-    f.updates.registered(Some(&preview.id), Ok(())).unwrap();
+    f.updates
+        .registered(Some(&preview.id), None, Ok(()))
+        .unwrap();
     let prepared = f
         .updates
-        .prepare_start(&names, &Some(preview.id.clone()))
+        .prepare_start(&names, &Some(preview.id.clone()), &None)
         .await
         .unwrap();
     let bound = prepared.bind(&f.paths, &f.layout).unwrap();
@@ -722,7 +760,7 @@ async fn git_missing_cache_still_confirms_commands_and_rejects_changed_lock_sour
     fs::write(&f.layout.lock_path, lock.to_string()).unwrap();
     let prepared = f
         .updates
-        .prepare_start(&names, &Some(preview.id.clone()))
+        .prepare_start(&names, &Some(preview.id.clone()), &None)
         .await
         .unwrap();
     let bound = prepared.bind(&f.paths, &f.layout).unwrap();
@@ -749,7 +787,7 @@ async fn changed_installation_or_scope_rejects_confirmed_update() {
         f.unchanged();
         let prepared = f
             .updates
-            .prepare_start(&["sample".into()], &Some(preview.id.clone()))
+            .prepare_start(&["sample".into()], &Some(preview.id.clone()), &None)
             .await
             .unwrap();
         let project_root = f.paths.home().join("project");
@@ -781,7 +819,7 @@ async fn native_stage_lives_with_preparation_then_execution_and_is_not_owned_by_
     let preview = f.preview().await;
     let prepared = f
         .updates
-        .prepare_start(&["sample".into()], &Some(preview.id.clone()))
+        .prepare_start(&["sample".into()], &Some(preview.id.clone()), &None)
         .await
         .unwrap();
     let stage = f.sources.staged_paths.lock().unwrap()[0].clone();
@@ -791,9 +829,11 @@ async fn native_stage_lives_with_preparation_then_execution_and_is_not_owned_by_
     let bound = f.bind(&preview).await.unwrap();
     let stage = f.sources.staged_paths.lock().unwrap()[1].clone();
     assert!(stage.is_dir());
-    let failed: Result<(), _> = f
-        .updates
-        .registered(Some(&preview.id), Err(AppError::cli_command_changed()));
+    let failed: Result<(), _> = f.updates.registered(
+        Some(&preview.id),
+        None,
+        Err(AppError::cli_command_changed()),
+    );
     assert!(failed.is_err());
     drop(bound);
     assert!(
@@ -802,4 +842,122 @@ async fn native_stage_lives_with_preparation_then_execution_and_is_not_owned_by_
     );
     drop(f.bind(&preview).await.unwrap());
     f.unchanged();
+}
+
+#[tokio::test]
+async fn skillhub_change_preview_stages_once_and_pinned_start_publishes_without_cli() {
+    let f = Fixture::new(MarketplaceSource::Skillhub);
+    let base = f.preview().await;
+    let changes = f
+        .updates
+        .preview_changes(f.layout.clone(), "sample", &base.id)
+        .await
+        .unwrap();
+    assert_eq!(f.sources.stage_runs.load(Ordering::SeqCst), 1);
+    assert!(
+        changes
+            .staging_command
+            .as_deref()
+            .unwrap()
+            .contains("--dir")
+    );
+    assert_eq!(changes.evidence.kind, "skillhub");
+    assert!(changes.evidence.label.contains("2.0.0"));
+    assert_eq!(changes.stats.modified, 1);
+    assert!(changes.command_preview.entries[0].command.is_none());
+    assert!(
+        changes.command_preview.entries[0]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("暂存")
+    );
+    assert_ne!(
+        changes.command_preview.id, base.id,
+        "pre-staged execution has no CLI command"
+    );
+
+    let probes_before = f.sources.probes.load(Ordering::SeqCst);
+    *f.sources.runtime.lock().unwrap() = Err(AppError::env_node_missing("runtime disappeared"));
+    let prepared = f
+        .updates
+        .prepare_start(
+            &["sample".into()],
+            &Some(changes.command_preview.id.clone()),
+            &Some(changes.id.clone()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(f.sources.probes.load(Ordering::SeqCst), probes_before);
+    assert_eq!(
+        f.sources.releases.lock().unwrap().len(),
+        0,
+        "pre-staged content is not re-observed"
+    );
+    let bound = prepared.bind(&f.paths, &f.layout).unwrap();
+    bound
+        .command_preview(&f.layout, None)
+        .validate(&changes.command_preview.id)
+        .unwrap();
+    let item = &bound.0.items[0];
+    let plan = item.skillhub().unwrap();
+    assert!(plan.prestaged);
+    let outcome = crate::tasks::marketplace::publish_prestaged(&f.paths, plan);
+    assert!(outcome.result.is_ok(), "{:?}", outcome.result);
+    assert_eq!(
+        fs::read_to_string(f.paths.canonical_skills_dir().join("sample/SKILL.md")).unwrap(),
+        RELEASE
+    );
+    let record = Records::read(&f.paths.lock_path()).unwrap();
+    assert_eq!(record.skills.get("sample").unwrap().version, "2.0.0");
+    let fingerprint =
+        crate::baseline::fingerprint_folder(&f.paths.canonical_skills_dir().join("sample"))
+            .unwrap()
+            .content_hash;
+    assert_eq!(fingerprint, changes.target_fingerprint);
+}
+
+#[tokio::test]
+async fn clawhub_change_preview_reuses_the_verified_stage_at_start() {
+    let f = Fixture::new(MarketplaceSource::Clawhub);
+    let base = f.preview().await;
+    let changes = f
+        .updates
+        .preview_changes(f.layout.clone(), "sample", &base.id)
+        .await
+        .unwrap();
+    assert_eq!(changes.evidence.kind, "clawhub");
+    assert_eq!(f.sources.stage_runs.load(Ordering::SeqCst), 1);
+    assert_eq!(changes.stats.modified, 1);
+    assert_eq!(f.sources.staged_paths.lock().unwrap().len(), 1);
+    let stage = f.sources.staged_paths.lock().unwrap()[0].clone();
+    assert!(stage.is_dir());
+
+    let prepared = f
+        .updates
+        .prepare_start(
+            &["sample".into()],
+            &Some(changes.command_preview.id.clone()),
+            &Some(changes.id.clone()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        f.sources.stage_runs.load(Ordering::SeqCst),
+        1,
+        "the start must consume the preview stage, not re-download"
+    );
+    let bound = prepared.bind(&f.paths, &f.layout).unwrap();
+    bound
+        .command_preview(&f.layout, None)
+        .validate(&changes.command_preview.id)
+        .unwrap();
+    let item = &bound.0.items[0];
+    let plan = item.clawhub().unwrap();
+    assert!(plan.staged.is_some());
+    assert_eq!(
+        item.binding.as_ref().unwrap().target_fingerprint,
+        changes.target_fingerprint
+    );
+    assert!(stage.is_dir());
 }

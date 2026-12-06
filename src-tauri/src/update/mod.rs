@@ -811,7 +811,7 @@ fn success_result(
     }
 }
 
-fn parent_path(path: &str) -> String {
+pub(crate) fn parent_path(path: &str) -> String {
     path.rsplit_once('/')
         .map(|(parent, _)| parent.to_string())
         .unwrap_or_default()

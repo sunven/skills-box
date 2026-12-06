@@ -248,3 +248,19 @@ Batch operation 术语。本轮尚未产生新的领域概念，也未改变 ADR
 Scope 漂移；请求丢弃、注册失败、注册成功、session 失败/取消后的资源寿命。
 整个验证使用本地 adapter 与真实临时目录；现有 HTTP/ZIP fixture 继续验证
 实际 ClawHub 下载及验包。
+
+## 后续行为扩展
+
+2026-12-06，用户在[Skill 更新差异预览](../update-diff-preview/spec.md)中选择方案 A：
+单项 Skill Update 入口的预览必须与随后安装的目标内容一致。该决定扩展本文的
+“必须保留的行为”：
+
+- Git 单项更新需固定本次目标内容，并单独保留原始跟踪 ref，不再停留在
+  “原 source/ref、不固定本次上游 commit”。
+- SkillHub 需将完整 CLI 暂存与验证提前到预览阶段，执行消费同一内容。
+- ClawHub archive 需将指定版本的全部文件集与摘要绑定到预览；GitHub-backed
+  路径沿用现有固定 reference，并将实际暂存文件用于比较与执行。
+
+扩展仅限单项 Update 入口；“更新全部”和 Batch 保持本文语义。扩展已于 2026-12-06
+按新规格实现（Git 固定 commit 并在成功后恢复原 ref、SkillHub 预览时暂存、
+ClawHub 复用预览暂存）；真实 CLI 行为仍按 opt-in 规则验证。

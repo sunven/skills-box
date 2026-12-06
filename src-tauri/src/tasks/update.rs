@@ -12,9 +12,11 @@
 //! presence and lock source resolution; anything else is skipped and reported
 //! per skill instead of being written.
 
+mod changes;
 mod commands;
 mod preparation;
 
+pub use changes::UpdateChangePreview;
 pub(crate) use preparation::Updates;
 
 use std::collections::HashMap;
@@ -45,7 +47,8 @@ pub struct UpdateItem {
     pub source_skill_name: String,
     origin: Origin,
     /// Normalized source, with `#ref` appended only when the lock pinned
-    /// a non-default branch/tag/commit.
+    /// a non-default branch/tag/commit. A change-preview start replaces this
+    /// with the reserved commit for this execution.
     pub source: String,
     pub canonical: PathBuf,
     pub lock_hash: String,
@@ -58,6 +61,8 @@ pub struct UpdateItem {
     pub attachments: Vec<BackupAttachment>,
     /// Display names of copy attachments that will become symlinks.
     pub copy_agents: Vec<String>,
+    /// Content expectation bound by the confirmed change preview.
+    pub(crate) binding: Option<changes::TargetBinding>,
 }
 
 // Candidate and prepared sources cannot be combined independently. Only the
@@ -148,6 +153,15 @@ impl UpdateItem {
             retry: false,
         }
     }
+}
+
+/// Shared with native ClawHub publication so both writers verify the same
+/// preview binding.
+pub(crate) fn verify_written_target(
+    canonical: &std::path::Path,
+    expected: &str,
+) -> Result<(), AppError> {
+    changes::verify_target_fingerprint(canonical, expected)
 }
 
 #[derive(Debug, Clone)]
@@ -346,6 +360,7 @@ pub fn plan_updates(
                 .into_iter()
                 .map(|(_, display_name)| display_name)
                 .collect(),
+            binding: None,
         });
     }
     Ok(plan)
@@ -523,7 +538,7 @@ impl MutationAction for UpdateAction {
     }
 
     fn uses_native(&self, item: &Self::Unit) -> bool {
-        item.clawhub().is_some()
+        item.clawhub().is_some() || item.skillhub().is_some_and(|plan| plan.prestaged)
     }
 
     fn execute_native(
@@ -532,18 +547,31 @@ impl MutationAction for UpdateAction {
         preflight: &Preflight,
         reporter: &Reporter,
     ) -> Result<UnitOutcome, AppError> {
+        if let Some(plan) = item.clawhub() {
+            return crate::tasks::marketplace::clawhub::publish_plan(
+                &self.paths,
+                &self.layout.scope,
+                plan,
+                preflight,
+                reporter,
+                "update",
+                TaskSkillStatus::Updated,
+                item.binding
+                    .as_ref()
+                    .map(|binding| binding.target_fingerprint.as_str()),
+            );
+        }
         let plan = item
-            .clawhub()
-            .ok_or_else(|| AppError::task_internal("更新", "缺少 ClawHub 原生更新计划"))?;
-        crate::tasks::marketplace::clawhub::publish_plan(
-            &self.paths,
-            &self.layout.scope,
-            plan,
-            preflight,
-            reporter,
-            "update",
-            TaskSkillStatus::Updated,
-        )
+            .skillhub()
+            .filter(|plan| plan.prestaged)
+            .ok_or_else(|| AppError::task_internal("更新", "缺少暂存的 SkillHub 内容"))?;
+        reporter.progress(
+            TaskPhase::Verifying,
+            "正在从已预览的暂存内容发布…",
+            Some(item.name.as_str()),
+        );
+        let outcome = crate::tasks::marketplace::publish_prestaged(&self.paths, plan);
+        Ok(self.finish_marketplace(item, outcome, preflight))
     }
 
     fn before_write(&self, item: &Self::Unit) -> Result<(), AppError> {
@@ -657,13 +685,32 @@ impl MutationAction for UpdateAction {
             verify_update(&self.layout, item, &output)
         };
         let mut warnings = verification.warnings;
-        let (status, error) = match verification.result {
+        let (mut status, mut error) = match verification.result {
             Ok(()) => (TaskSkillStatus::Updated, None),
             Err(error) if error.code == ErrorCode::SkillNotInSource => {
                 (TaskSkillStatus::Skipped, Some(error))
             }
             Err(error) => (TaskSkillStatus::Failed, Some(error)),
         };
+        if status == TaskSkillStatus::Updated
+            && let Some(binding) = &item.binding
+        {
+            if let Err(mismatch) =
+                changes::verify_target_fingerprint(&item.canonical, &binding.target_fingerprint)
+            {
+                status = TaskSkillStatus::Failed;
+                error = Some(mismatch);
+            } else if let Some(reference) = &binding.restore_reference
+                && let Err(restore) = crate::lock::restore_reference(
+                    &self.layout.lock_path,
+                    &item.name,
+                    reference.as_deref(),
+                )
+            {
+                status = TaskSkillStatus::Failed;
+                error = Some(restore);
+            }
+        }
         if status == TaskSkillStatus::Updated
             && item.is_git()
             && let Err(error) = BaselineStore::for_scope(&self.paths, &self.layout.scope)
@@ -736,6 +783,54 @@ impl MutationAction for UpdateAction {
             &preflight.snapshot,
             error,
         );
+    }
+}
+
+impl UpdateAction {
+    fn finish_marketplace(
+        &self,
+        item: &UpdateItem,
+        outcome: crate::tasks::publication::Outcome,
+        preflight: &Preflight,
+    ) -> UnitOutcome {
+        let warnings = outcome.warnings;
+        let (mut status, mut error) = match outcome.result {
+            Ok(()) => (TaskSkillStatus::Updated, None),
+            Err(error) => (TaskSkillStatus::Failed, Some(error)),
+        };
+        if status == TaskSkillStatus::Updated
+            && let Some(binding) = &item.binding
+            && let Err(mismatch) =
+                changes::verify_target_fingerprint(&item.canonical, &binding.target_fingerprint)
+        {
+            status = TaskSkillStatus::Failed;
+            error = Some(mismatch);
+        }
+        let backup_display = self.paths.display(&preflight.snapshot);
+        let _ =
+            OperationLog::for_scope(&self.paths, &self.layout.scope).append(&OperationEntry::new(
+                "update",
+                &item.name,
+                item.agent_ids.clone(),
+                status_label(status),
+                Some(backup_display.clone()),
+                error.clone(),
+            ));
+        UnitOutcome {
+            rows: vec![TaskSkillResult {
+                name: item.name.clone(),
+                status,
+                error,
+                backup_path: Some(backup_display.clone()),
+            }],
+            warnings,
+            backup_path: Some(backup_display),
+            final_progress: Some(FinalProgress {
+                phase: TaskPhase::Verifying,
+                message: format!("已处理 {}", item.name),
+                skill: Some(item.name.clone()),
+            }),
+        }
     }
 }
 

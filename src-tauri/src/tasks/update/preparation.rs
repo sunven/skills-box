@@ -1,9 +1,13 @@
 //! Update confirmation owns preview targets and temporary resources. TaskManager
 //! supplies a permit-held layout to bind(), and reports registration success.
+use super::changes::{
+    self, CHANGES_TTL_MS, ChangeEvidence, ChangesRecord, TargetBinding, UpdateChangePreview,
+};
 use super::{ExecutionPlan, Origin, UpdateItem, UpdatePlan, plan_updates};
 use crate::{
     cli::{
         CliRuntimeProvider,
+        commands::display_command,
         preview::{CliCommandPreview, CommandPlan},
     },
     error::AppError,
@@ -15,10 +19,13 @@ use crate::{
         runtime,
     },
     paths::AppPaths,
-    process::ProcessExecutor,
+    process::{CancelToken, CommandSpec, ExecOutput, ProcessExecutor},
     scope::ScopeId,
     scope_layout::ScopeLayout,
     tasks::marketplace::{Plan, StagingDirectory},
+    update::archive::{
+        ARCHIVE_MAX_BYTES, ArchiveClient, ArchiveLimits, CommitArchiveCache, SourceArchive,
+    },
 };
 use std::{
     collections::HashMap,
@@ -52,11 +59,28 @@ trait Sources: Send + Sync {
         coordinate: &Coordinate,
         target: &InstallTarget,
     ) -> Result<StagedPackage, AppError>;
+    async fn git_commit(&self, source: &str, reference: Option<&str>) -> Result<String, AppError> {
+        Err(AppError::update_preview_failed(format!(
+            "测试适配器未实现 Git commit 解析：{source}#{reference:?}"
+        )))
+    }
+    async fn git_archive(&self, source: &str, commit: &str) -> Result<SourceArchive, AppError> {
+        Err(AppError::update_preview_failed(format!(
+            "测试适配器未实现 Git 归档读取：{source}#{commit}"
+        )))
+    }
+    async fn run_stage(&self, spec: CommandSpec) -> Result<ExecOutput, AppError> {
+        Err(AppError::update_preview_failed(format!(
+            "测试适配器未实现暂存命令：{}",
+            display_command(&spec)
+        )))
+    }
 }
 
 struct LiveSources {
     paths: AppPaths,
     executor: Arc<dyn ProcessExecutor>,
+    archive: Arc<dyn ArchiveClient>,
 }
 
 #[async_trait::async_trait]
@@ -105,6 +129,39 @@ impl Sources for LiveSources {
     ) -> Result<StagedPackage, AppError> {
         crate::tasks::marketplace::clawhub::stage_target(coordinate, target).await
     }
+    async fn git_commit(&self, source: &str, reference: Option<&str>) -> Result<String, AppError> {
+        self.archive
+            .latest_commit(source, reference)
+            .await
+            .map_err(|error| error.to_app_error())
+    }
+    async fn git_archive(&self, source: &str, commit: &str) -> Result<SourceArchive, AppError> {
+        let cache =
+            CommitArchiveCache::new(&self.paths).namespaced(self.archive.cache_namespace(source));
+        if let Some(cached) = cache.load(commit, ArchiveLimits::default()) {
+            return Ok(cached.archive);
+        }
+        let raw = self
+            .archive
+            .download_archive(source, commit)
+            .await
+            .map_err(|error| error.to_app_error())?;
+        if raw.len() as u64 > ARCHIVE_MAX_BYTES {
+            return Err(AppError::update_preview_failed("来源归档超过大小上限。"));
+        }
+        let archive = SourceArchive::from_tar_gz(&raw, ArchiveLimits::default())
+            .map_err(|error| error.to_app_error())?;
+        let _ = cache.store(commit, &raw, self.now_ms());
+        Ok(archive)
+    }
+    async fn run_stage(&self, spec: CommandSpec) -> Result<ExecOutput, AppError> {
+        self.executor
+            .run(spec, CancelToken::new())
+            .await
+            .map_err(|error| {
+                crate::error::cli::classify_exec_error(crate::error::cli::CliAction::Install, error)
+            })
+    }
 }
 
 pub(crate) struct Updates {
@@ -112,6 +169,7 @@ pub(crate) struct Updates {
     runtime: Arc<dyn CliRuntimeProvider>,
     sources: Arc<dyn Sources>,
     previews: Mutex<HashMap<String, (ScopeId, UpdatePlan)>>,
+    changes: Mutex<HashMap<String, Arc<ChangesRecord>>>,
 }
 
 impl Updates {
@@ -119,15 +177,18 @@ impl Updates {
         paths: AppPaths,
         runtime: Arc<dyn CliRuntimeProvider>,
         executor: Arc<dyn ProcessExecutor>,
+        archive: Arc<dyn ArchiveClient>,
     ) -> Self {
         Self {
             sources: Arc::new(LiveSources {
                 paths: paths.clone(),
                 executor,
+                archive,
             }),
             paths,
             runtime,
             previews: Mutex::new(HashMap::new()),
+            changes: Mutex::new(HashMap::new()),
         }
     }
 
@@ -137,19 +198,47 @@ impl Updates {
         &self,
         skills: &[String],
         preview_id: &Option<String>,
+        change_preview_id: &Option<String>,
     ) -> Result<PreparedUpdate, AppError> {
         let names = crate::tasks::install::validate_skill_names(skills)?;
+        let change = match change_preview_id {
+            Some(id) => Some(
+                self.changes
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(AppError::cli_command_changed)?,
+            ),
+            None => None,
+        };
+        if let Some(record) = &change
+            && (names.len() != 1
+                || record.skill != names[0]
+                || preview_id.as_deref() != Some(record.command_preview_id.as_str())
+                || self.sources.now_ms().saturating_sub(record.created_at) > CHANGES_TTL_MS)
+        {
+            return Err(AppError::cli_command_changed());
+        }
         let pinned = self.pinned_updates(preview_id);
+        if pinned.is_none() && change.is_some() {
+            return Err(AppError::cli_command_changed());
+        }
         self.validate_pinned_updates(&pinned).await?;
         let mut prepared = PreparedUpdate {
             names,
             pinned,
             staged: HashMap::new(),
             failed: HashMap::new(),
+            change,
         };
         if let Some((_, preview)) = &prepared.pinned {
             for item in &preview.items {
                 if let Some(plan) = item.clawhub() {
+                    if plan.staged.is_some() {
+                        // Already verified and staged by the change preview.
+                        continue;
+                    }
                     let stage = async {
                         let current = self
                             .sources
@@ -178,20 +267,300 @@ impl Updates {
         Ok(prepared)
     }
 
+    /// Prepare target content for the single-Skill Update entry. The returned
+    /// preview owns its staged copy; a later start must consume it instead of
+    /// re-observing the source.
+    pub(crate) async fn preview_changes(
+        &self,
+        layout: ScopeLayout,
+        skill: &str,
+        command_preview_id: &str,
+    ) -> Result<UpdateChangePreview, AppError> {
+        let names =
+            crate::tasks::install::validate_skill_names(std::slice::from_ref(&skill.to_string()))?;
+        let Some((scope, plan)) = self.pinned_updates(&Some(command_preview_id.to_string())) else {
+            return Err(AppError::cli_command_changed());
+        };
+        if scope != layout.scope
+            || plan.skipped.len() + plan.items.len() != 1
+            || plan.items.first().is_none_or(|item| item.name != names[0])
+        {
+            return Err(AppError::cli_command_changed());
+        }
+        let item = plan.items[0].clone();
+        let now = self.sources.now_ms();
+        let local_fingerprint = changes::local_fingerprint(&item.canonical)?;
+        let prepared = match &item.origin {
+            Origin::Git => self.prepare_git_changes(&layout, &item, now).await?,
+            Origin::SkillHub(plan) => {
+                self.prepare_skillhub_changes(&layout, &item, plan, now)
+                    .await?
+            }
+            Origin::ClawHub(plan) => {
+                self.prepare_clawhub_changes(&layout, &item, plan, now)
+                    .await?
+            }
+            Origin::Marketplace(_) => return Err(AppError::cli_command_changed()),
+        };
+        let diff = {
+            let local = item.canonical.clone();
+            let target = prepared.target_root.clone();
+            tokio::task::spawn_blocking(move || changes::diff_folders(&local, &target))
+                .await
+                .map_err(|error| AppError::task_internal("更新变更预览", error))??
+        };
+        let runtime = if prepared.item.is_git() {
+            Some(self.runtime.cli_runtime().await?)
+        } else {
+            None
+        };
+        let mut pinned_plan = plan.clone();
+        pinned_plan.items = vec![prepared.item.clone()];
+        let pinned_preview = pinned_plan.command_preview(&layout, runtime.as_ref());
+        {
+            let mut cache = self
+                .previews
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            if cache.len() >= 32 {
+                cache.clear();
+            }
+            cache.insert(
+                pinned_preview.id.clone(),
+                (layout.scope.clone(), pinned_plan),
+            );
+        }
+        let binding = prepared
+            .item
+            .binding
+            .clone()
+            .expect("change preview prepared a binding");
+        let id = uuid::Uuid::new_v4().to_string();
+        {
+            let mut cache = self
+                .changes
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            cache.retain(|_, existing| {
+                !(existing.scope == layout.scope && existing.skill == item.name)
+            });
+            if cache.len() >= 32 {
+                cache.clear();
+            }
+            cache.insert(
+                id.clone(),
+                Arc::new(ChangesRecord {
+                    scope: layout.scope.clone(),
+                    root: layout.root.clone(),
+                    check_revision: layout
+                        .project
+                        .as_ref()
+                        .map(|project| project.check_revision.clone()),
+                    skill: item.name.clone(),
+                    command_preview_id: pinned_preview.id.clone(),
+                    created_at: now,
+                    local_fingerprint: local_fingerprint.clone(),
+                    lock_hash: item.lock_hash.clone(),
+                    source: item.source.clone(),
+                    source_skill_name: item.source_skill_name.clone(),
+                    targets: item.targets.clone(),
+                    attachments: item.attachments.clone(),
+                    marketplace_record: item.marketplace_record().cloned(),
+                }),
+            );
+        }
+        Ok(UpdateChangePreview {
+            id,
+            command_preview: pinned_preview,
+            skill: item.name.clone(),
+            scope: layout.scope,
+            source: item.source.clone(),
+            reference: prepared.reference,
+            evidence: prepared.evidence,
+            generated_at: now,
+            local_fingerprint,
+            target_fingerprint: binding.target_fingerprint,
+            stats: diff.stats,
+            files: diff.files,
+            truncated: diff.truncated,
+            truncated_note: diff.truncated_note,
+            staging_command: prepared.staging_command,
+        })
+    }
+
+    async fn prepare_git_changes(
+        &self,
+        layout: &ScopeLayout,
+        item: &UpdateItem,
+        _now: u64,
+    ) -> Result<PreparedChanges, AppError> {
+        let entry = layout
+            .lock()?
+            .get(&item.name)
+            .cloned()
+            .ok_or_else(AppError::cli_command_changed)?;
+        let target = crate::update_target::resolve(&entry)
+            .map_err(|error| AppError::skill_source_unresolvable(&item.name, error.detail()))?;
+        if target.cli_source() != item.source || entry.skill_folder_hash != item.lock_hash {
+            return Err(AppError::cli_command_changed());
+        }
+        let skill_path = entry
+            .skill_path
+            .as_deref()
+            .and_then(crate::update::github::normalize_tree_path)
+            .ok_or_else(|| {
+                AppError::update_preview_failed(
+                    "lock 未记录有效的 skillPath，无法准备完整目标内容。",
+                )
+            })?;
+        let commit = self
+            .sources
+            .git_commit(&target.source, target.reference.as_deref())
+            .await?;
+        let archive = self.sources.git_archive(&target.source, &commit).await?;
+        let folder = skill_folder(&archive, &skill_path).ok_or_else(|| {
+            AppError::update_preview_failed("来源中已找不到记录的 skillPath，无法准备更新预览。")
+        })?;
+        let target_guard = changes::extract_folder(&archive, &folder)?;
+        let target_fingerprint = changes::local_fingerprint(target_guard.path())?;
+        let mut pinned = item.clone();
+        pinned.source = format!("{}#{commit}", target.source);
+        pinned.binding = Some(TargetBinding {
+            target_fingerprint,
+            restore_reference: Some(target.reference.clone()),
+        });
+        let reference = target.reference.clone();
+        let evidence = ChangeEvidence {
+            kind: "git".into(),
+            label: format!(
+                "commit {} · {}",
+                &commit[..commit.len().min(12)],
+                reference.as_deref().unwrap_or("默认分支")
+            ),
+        };
+        Ok(PreparedChanges {
+            target_root: target_guard.path().to_path_buf(),
+            _target_guard: Some(target_guard),
+            item: pinned,
+            reference,
+            evidence,
+            staging_command: None,
+        })
+    }
+
+    async fn prepare_skillhub_changes(
+        &self,
+        layout: &ScopeLayout,
+        item: &UpdateItem,
+        plan: &Plan,
+        now: u64,
+    ) -> Result<PreparedChanges, AppError> {
+        if now.saturating_sub(plan.created_at) > CHANGES_TTL_MS {
+            return Err(AppError::cli_command_changed());
+        }
+        plan.check(&self.paths, layout)?;
+        let mut spec = plan.command();
+        let staging_command = display_command(&spec);
+        spec.cli_context = Some(crate::cli::commands::CliCommandContext::background(
+            "update-preview",
+            Some(plan.publication.coordinate.canonical()),
+        ));
+        let output = self.sources.run_stage(spec).await?;
+        let root = crate::tasks::marketplace::validate_staged(plan, &output)?;
+        let target_fingerprint = changes::local_fingerprint(&root)?;
+        let mut pinned_plan = plan.clone();
+        pinned_plan.prestaged = true;
+        let mut pinned = item.clone();
+        pinned.origin = Origin::SkillHub(Box::new(pinned_plan));
+        pinned.binding = Some(TargetBinding {
+            target_fingerprint,
+            restore_reference: None,
+        });
+        let evidence = ChangeEvidence {
+            kind: "skillhub".into(),
+            label: format!(
+                "SkillHub {} · {}",
+                plan.publication.coordinate.canonical(),
+                plan.detail.summary.version
+            ),
+        };
+        Ok(PreparedChanges {
+            target_root: root,
+            _target_guard: None,
+            item: pinned,
+            reference: None,
+            evidence,
+            staging_command: Some(staging_command),
+        })
+    }
+
+    async fn prepare_clawhub_changes(
+        &self,
+        _layout: &ScopeLayout,
+        item: &UpdateItem,
+        plan: &crate::tasks::marketplace::clawhub::Plan,
+        now: u64,
+    ) -> Result<PreparedChanges, AppError> {
+        if now.saturating_sub(plan.created_at) > CHANGES_TTL_MS {
+            return Err(AppError::cli_command_changed());
+        }
+        let target = self
+            .sources
+            .clawhub_target(&plan.publication.coordinate)
+            .await?;
+        if target != plan.target() {
+            return Err(AppError::cli_command_changed());
+        }
+        let staged = Arc::new(
+            self.sources
+                .stage_clawhub(&plan.publication.coordinate, &target)
+                .await?,
+        );
+        let target_fingerprint = staged.content_hash.clone();
+        let target_root = staged.path().to_path_buf();
+        let mut pinned_plan = plan.clone();
+        pinned_plan.attach_staged_shared(staged);
+        let mut pinned = item.clone();
+        pinned.origin = Origin::ClawHub(Box::new(pinned_plan));
+        pinned.binding = Some(TargetBinding {
+            target_fingerprint,
+            restore_reference: None,
+        });
+        let evidence = ChangeEvidence {
+            kind: "clawhub".into(),
+            label: format!("ClawHub {}", plan.reference_label()),
+        };
+        Ok(PreparedChanges {
+            target_root,
+            _target_guard: None,
+            item: pinned,
+            reference: None,
+            evidence,
+            staging_command: None,
+        })
+    }
+
     /// Consume confirmation only after successful registration, even if the
     /// registered session subsequently fails or is cancelled.
     pub(crate) fn registered<T>(
         &self,
         preview_id: Option<&str>,
+        change_preview_id: Option<&str>,
         result: Result<T, AppError>,
     ) -> Result<T, AppError> {
-        if result.is_ok()
-            && let Some(id) = preview_id
-        {
-            self.previews
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(id);
+        if result.is_ok() {
+            if let Some(id) = preview_id {
+                self.previews
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(id);
+            }
+            if let Some(id) = change_preview_id {
+                self.changes
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(id);
+            }
         }
         result
     }
@@ -295,6 +664,7 @@ impl Updates {
                         runtime,
                         stage: StagingDirectory::new()?,
                         created_at: sources.now_ms(),
+                        prestaged: false,
                     };
                     prepared.check(&paths, &layout)?;
                     Ok::<_, AppError>(prepared)
@@ -388,7 +758,10 @@ impl Updates {
         }) else {
             return Ok(());
         };
-        let needs_cli = plan.items.iter().any(|item| item.skillhub().is_some());
+        let needs_cli = plan
+            .items
+            .iter()
+            .any(|item| item.skillhub().is_some_and(|plan| !plan.prestaged));
         let runtime = if needs_cli {
             Some(self.sources.skillhub_runtime().await?)
         } else {
@@ -396,12 +769,18 @@ impl Updates {
         };
         for item in &plan.items {
             if let Some(plan) = item.skillhub() {
+                if self.sources.now_ms().saturating_sub(plan.created_at) > 900_000 {
+                    return Err(AppError::cli_command_changed());
+                }
+                // Pre-staged content replaces both the runtime and release
+                // re-observation: execution consumes the verified folder.
+                if plan.prestaged {
+                    continue;
+                }
                 let runtime = runtime
                     .as_ref()
                     .expect("SkillHub plan requires a detected CLI runtime");
-                if self.sources.now_ms().saturating_sub(plan.created_at) > 900_000
-                    || runtime.program != plan.runtime.program
-                {
+                if runtime.program != plan.runtime.program {
                     return Err(AppError::cli_command_changed());
                 }
                 if self
@@ -423,12 +802,35 @@ impl Updates {
     }
 }
 
+/// Target content prepared for one change preview. Git keeps the extracted
+/// folder alive only until the diff is computed; Marketplace plans already own
+/// their staging directory.
+struct PreparedChanges {
+    item: UpdateItem,
+    reference: Option<String>,
+    evidence: ChangeEvidence,
+    staging_command: Option<String>,
+    target_root: std::path::PathBuf,
+    _target_guard: Option<tempfile::TempDir>,
+}
+
+fn skill_folder(archive: &SourceArchive, skill_path: &str) -> Option<String> {
+    if archive.contains_file(skill_path) {
+        Some(crate::update::parent_path(skill_path))
+    } else if archive.contains_folder(skill_path) {
+        Some(skill_path.to_string())
+    } else {
+        None
+    }
+}
+
 /// Owns all pre-permit preparation until the blocking planner takes it over.
 pub(crate) struct PreparedUpdate {
     names: Vec<String>,
     pinned: Option<(ScopeId, UpdatePlan)>,
     staged: HashMap<String, Arc<StagedPackage>>,
     failed: HashMap<String, AppError>,
+    change: Option<Arc<ChangesRecord>>,
 }
 
 impl PreparedUpdate {
@@ -456,7 +858,20 @@ impl PreparedUpdate {
             }
         }
         for item in &mut plan.items {
+            if let Some(change) = &self.change {
+                verify_change_binding(change, item, layout)?;
+            }
             if item.is_git() {
+                if let Some(change) = &self.change {
+                    // The pinned item carries the reserved commit and binding;
+                    // local state was just verified against the preview.
+                    let previous = self
+                        .pinned
+                        .as_ref()
+                        .and_then(|(_, plan)| plan.items.iter().find(|i| i.name == change.skill))
+                        .ok_or_else(AppError::cli_command_changed)?;
+                    *item = previous.clone();
+                }
                 continue;
             }
             let previous = self
@@ -472,15 +887,16 @@ impl PreparedUpdate {
             {
                 return Err(AppError::cli_command_changed());
             }
+            item.binding = previous.binding.clone();
             item.origin = match &previous.origin {
                 Origin::SkillHub(plan) => Origin::SkillHub(plan.clone()),
                 Origin::ClawHub(plan) => {
                     let mut plan = plan.clone();
-                    let staged = self
+                    let staged = plan
                         .staged
-                        .get(&item.name)
-                        .cloned()
-                        .ok_or_else(AppError::cli_command_changed)?;
+                        .clone()
+                        .or_else(|| self.staged.get(&item.name).cloned());
+                    let staged = staged.ok_or_else(AppError::cli_command_changed)?;
                     plan.attach_staged_shared(staged);
                     Origin::ClawHub(plan)
                 }
@@ -489,6 +905,32 @@ impl PreparedUpdate {
         }
         plan.into_execution()
     }
+}
+
+fn verify_change_binding(
+    record: &ChangesRecord,
+    fresh: &UpdateItem,
+    layout: &ScopeLayout,
+) -> Result<(), AppError> {
+    let revision = layout
+        .project
+        .as_ref()
+        .map(|project| project.check_revision.as_str());
+    if record.scope != layout.scope
+        || record.root != layout.root
+        || record.check_revision.as_deref() != revision
+        || record.skill != fresh.name
+        || record.source != fresh.source
+        || record.source_skill_name != fresh.source_skill_name
+        || record.lock_hash != fresh.lock_hash
+        || record.marketplace_record.as_ref() != fresh.marketplace_record()
+        || record.targets != fresh.targets
+        || record.attachments != fresh.attachments
+        || changes::local_fingerprint(&fresh.canonical)? != record.local_fingerprint
+    {
+        return Err(AppError::cli_command_changed());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

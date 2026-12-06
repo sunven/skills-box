@@ -38,14 +38,14 @@ const labels = {
   failed: "执行失败的命令",
   cancelled: "已取消的命令",
 } as const;
-export function ActualCliCommands({ taskId, origin, source }: { taskId?: string | null; origin?: "environment" | "discovery"; source?: string }) {
+export function ActualCliCommands({ taskId, origin, source }: { taskId?: string | null; origin?: "environment" | "discovery" | "update-preview"; source?: string }) {
   const records = useCliCommandRecords().data ?? [];
   const matching = records.filter((record) => taskId ? record.context.taskId === taskId :
     origin && record.context.origin === origin && (source === undefined || record.context.source === source));
   if (!taskId && !origin) return null;
   return (
     <div className="cli-command-records">
-      <span>{origin === "environment" ? "CLI 调用记录" : origin === "discovery" ? "来源调用记录" : "调用记录"}</span>
+      <span>{origin === "environment" ? "CLI 调用记录" : origin === "discovery" ? "来源调用记录" : origin === "update-preview" ? "预览准备记录" : "调用记录"}</span>
       <CommandHelp label={source ? `查看 ${source} 的实际调用命令` : origin === "environment" ? "查看环境检测的实际调用命令" : "查看实际调用命令"}>
         {matching.length === 0 ? <p className="text-xs text-muted-foreground">尚无实际 CLI 调用。</p> : null}
         {matching.map((record) => (

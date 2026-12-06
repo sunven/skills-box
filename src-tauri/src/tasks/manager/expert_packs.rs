@@ -189,6 +189,7 @@ impl TaskManager {
                         runtime: runtime.clone().unwrap(),
                         stage: StagingDirectory::new()?,
                         created_at: crate::time::now_ms(),
+                        prestaged: false,
                     })
                 })
                 .collect::<Result<Vec<_>, AppError>>()?;

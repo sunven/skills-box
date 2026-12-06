@@ -508,6 +508,7 @@ async fn pack_holds_one_registered_task_and_write_permit_until_cancelled_downloa
         },
         stage: StagingDirectory::new().unwrap(),
         created_at: crate::time::now_ms(),
+        prestaged: false,
     };
     let snapshot = Snapshot {
         slug: "pack".into(),

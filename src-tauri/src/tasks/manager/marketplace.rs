@@ -52,6 +52,7 @@ impl TaskManager {
                 runtime,
                 stage,
                 created_at: crate::time::now_ms(),
+                prestaged: false,
             };
             plan.check(&paths, &plan.publication.layout)?;
             Ok::<_, AppError>(plan)

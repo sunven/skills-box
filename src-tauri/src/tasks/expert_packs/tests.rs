@@ -105,6 +105,7 @@ impl Fixture {
                 },
                 stage: marketplace::StagingDirectory::new().unwrap(),
                 created_at: crate::time::now_ms(),
+                prestaged: false,
             })
             .collect();
         let plan = Plan::build(&paths, layout, snapshot, None, downloads).unwrap();

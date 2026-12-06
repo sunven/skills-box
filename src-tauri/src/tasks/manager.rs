@@ -427,12 +427,30 @@ impl TaskManager {
         projects: Arc<crate::projects::ProjectRegistry>,
         config: TaskManagerConfig,
     ) -> Self {
+        let archive: Arc<dyn crate::update::archive::ArchiveClient> = Arc::new(
+            crate::update::archive::SourceArchiveClient::new(paths.clone()),
+        );
+        Self::with_projects_and_archive(
+            runtime, executor, conflicts, paths, projects, config, archive,
+        )
+    }
+
+    pub fn with_projects_and_archive(
+        runtime: Arc<dyn CliRuntimeProvider>,
+        executor: Arc<dyn ProcessExecutor>,
+        conflicts: Arc<dyn ConflictProvider>,
+        paths: AppPaths,
+        projects: Arc<crate::projects::ProjectRegistry>,
+        config: TaskManagerConfig,
+        archive: Arc<dyn crate::update::archive::ArchiveClient>,
+    ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 updates: update_task::Updates::new(
                     paths.clone(),
                     runtime.clone(),
                     executor.clone(),
+                    archive,
                 ),
                 runtime,
                 executor,
@@ -981,11 +999,25 @@ impl TaskManager {
         preview_id: Option<String>,
         on_event: EventSink,
     ) -> Result<TaskId, AppError> {
+        self.start_update_with_changes(scope, skill_ids, preview_id, None, on_event)
+            .await
+    }
+
+    /// Start an update that consumes a confirmed change preview. The preview
+    /// binds the local state and target content that the session must install.
+    pub async fn start_update_with_changes(
+        &self,
+        scope: crate::scope::ScopeId,
+        skill_ids: Vec<String>,
+        preview_id: Option<String>,
+        change_preview_id: Option<String>,
+        on_event: EventSink,
+    ) -> Result<TaskId, AppError> {
         self.ensure_not_shutting_down()?;
         let prepared = self
             .inner
             .updates
-            .prepare_start(&skill_ids, &preview_id)
+            .prepare_start(&skill_ids, &preview_id, &change_preview_id)
             .await?;
         let planned = self
             .plan_scoped_mutation(scope, MutationKind::Update, move |paths, layout| {
@@ -1001,7 +1033,23 @@ impl TaskManager {
                 self.inner.config.install_timeout,
             )
         });
-        self.inner.updates.registered(preview_id.as_deref(), result)
+        self.inner
+            .updates
+            .registered(preview_id.as_deref(), change_preview_id.as_deref(), result)
+    }
+
+    /// Read-only preparation of the target content for one update candidate.
+    pub async fn preview_update_changes(
+        &self,
+        scope: crate::scope::ScopeId,
+        skill_id: String,
+        command_preview_id: String,
+    ) -> Result<update_task::UpdateChangePreview, AppError> {
+        let layout = self.scope_layout(&scope)?;
+        self.inner
+            .updates
+            .preview_changes(layout, &skill_id, &command_preview_id)
+            .await
     }
 
     /// Validate an uninstall target synchronously, acquire the single-writer
@@ -1460,6 +1508,7 @@ impl Clone for TaskManager {
 mod tests {
     mod marketplace;
     mod scoped_cli;
+    mod update_changes;
 
     use super::*;
     use crate::baseline::BaselineStore;

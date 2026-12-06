@@ -33,7 +33,76 @@ const marketplaceMarkdown = params.has("marketplaceLong")
   : marketplaceSkill.markdown;
 
 createFakeBackend({
-  commands: params.has("marketplaceLong") ? {
+  commands: params.has("updateChanges") ? {
+    preview_update_changes: async ({ scope, skillId }, fake) => {
+      const base = await fake.dispatch("preview_cli_commands", {
+        scope,
+        request: { action: "update", skills: [skillId] },
+      });
+      return {
+        id: `changes-${skillId}`,
+        commandPreview: {
+          id: `pinned-${skillId}`,
+          entries: base.entries.map((entry) =>
+            entry.command
+              ? { ...entry, command: entry.command.replace(/#[A-Za-z0-9._/-]+/, "#0123456789abcdef0123456789abcdef01234567") }
+              : entry,
+          ),
+          marketplaceVersions: base.marketplaceVersions,
+        },
+        skill: skillId,
+        scope,
+        source: "vercel-labs/agent-browser",
+        reference: "main",
+        evidence: { kind: "git" as const, label: "commit 0123456789ab · main" },
+        generatedAt: Date.now(),
+        localFingerprint: "a".repeat(64),
+        targetFingerprint: "b".repeat(64),
+        stats: { added: 1, modified: 1, removed: 1 },
+        files: [
+          {
+            path: "SKILL.md",
+            change: "modified" as const,
+            binary: false,
+            metadata: [],
+            lines: [
+              { kind: "context" as const, oldLine: 1, newLine: 1, text: "---" },
+              { kind: "context" as const, oldLine: 2, newLine: 2, text: "name: agent-browser" },
+              { kind: "remove" as const, oldLine: 3, newLine: null, text: "description: 浏览器自动化" },
+              { kind: "add" as const, oldLine: null, newLine: 3, text: "description: 浏览器自动化与截图" },
+              { kind: "skip" as const, oldLine: null, newLine: null, text: "⋯" },
+              { kind: "context" as const, oldLine: 40, newLine: 41, text: "## 用法" },
+              { kind: "remove" as const, oldLine: 41, newLine: null, text: "旧的命令示例" },
+              { kind: "add" as const, oldLine: null, newLine: 42, text: "新的命令示例" },
+            ],
+            note: null,
+          },
+          {
+            path: "scripts/capture.sh",
+            change: "added" as const,
+            binary: false,
+            metadata: ["执行权限已添加"],
+            lines: [
+              { kind: "add" as const, oldLine: null, newLine: 1, text: "#!/bin/sh" },
+              { kind: "add" as const, oldLine: null, newLine: 2, text: "screenshot --full-page" },
+            ],
+            note: null,
+          },
+          {
+            path: "references/legacy.md",
+            change: "removed" as const,
+            binary: false,
+            metadata: [],
+            lines: [{ kind: "remove" as const, oldLine: 1, newLine: null, text: "# 旧文档" }],
+            note: null,
+          },
+        ],
+        truncated: false,
+        truncatedNote: null,
+        stagingCommand: null,
+      };
+    },
+  } : params.has("marketplaceLong") ? {
     get_marketplace_skill: ({ coordinate }) => ({ ...marketplaceSkill, coordinate, markdown: marketplaceMarkdown }),
     prepare_marketplace_install: async (args, fake) => {
       const preview = await fake.dispatch("prepare_marketplace_install", args);
@@ -124,6 +193,15 @@ async function driveUpdate() {
   clickButton("开始更新");
 }
 
+async function driveUpdateChanges() {
+  document.querySelector<HTMLElement>('[data-testid="skill-row"]')?.click();
+  await pause(250);
+  document.querySelector<HTMLButtonElement>('button[aria-label="更新"]')?.click();
+  await pause(350);
+  document.querySelector<HTMLButtonElement>('[data-testid="update-view-changes"]')?.click();
+  await pause(600);
+}
+
 async function selectDetailTab(label: "内容" | "操作") {
   const tab = [
     ...document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
@@ -204,6 +282,9 @@ window.setTimeout(async () => {
   }
   if (params.has("update")) {
     void driveUpdate();
+  }
+  if (params.has("updateChanges")) {
+    void driveUpdateChanges();
   }
   if (params.has("filters")) {
     document

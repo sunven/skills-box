@@ -538,12 +538,34 @@ pub async fn start_update(
     scope: ScopeId,
     skill_ids: Vec<String>,
     command_preview_id: Option<String>,
+    change_preview_id: Option<String>,
     on_event: Channel<TaskEvent>,
 ) -> Result<TaskId, AppError> {
     let sink = task_event_sink(on_event);
     state
         .tasks
-        .start_update_with_preview(scope, skill_ids, command_preview_id, sink)
+        .start_update_with_changes(
+            scope,
+            skill_ids,
+            command_preview_id,
+            change_preview_id,
+            sink,
+        )
+        .await
+}
+
+/// Prepare the confirmed target content for the single-Skill update entry and
+/// return a local→target diff. Read-only toward installed skills.
+#[tauri::command]
+pub async fn preview_update_changes(
+    state: State<'_, AppState>,
+    scope: ScopeId,
+    skill_id: String,
+    command_preview_id: String,
+) -> Result<crate::tasks::update::UpdateChangePreview, AppError> {
+    state
+        .tasks
+        .preview_update_changes(scope, skill_id, command_preview_id)
         .await
 }
 

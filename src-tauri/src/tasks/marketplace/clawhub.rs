@@ -366,6 +366,7 @@ pub(crate) fn publish_plan(
     reporter: &Reporter,
     operation: &str,
     success_status: TaskSkillStatus,
+    expected_fingerprint: Option<&str>,
 ) -> Result<UnitOutcome, AppError> {
     reporter.progress(
         TaskPhase::Verifying,
@@ -384,10 +385,20 @@ pub(crate) fn publish_plan(
         },
     );
     let warnings = result.warnings;
-    let (status, error) = match result.result {
+    let (mut status, mut error) = match result.result {
         Ok(()) => (success_status, None),
         Err(error) => (TaskSkillStatus::Failed, Some(error)),
     };
+    if status == success_status
+        && let Some(expected) = expected_fingerprint
+        && let Err(mismatch) = crate::tasks::update::verify_written_target(
+            &plan.publication.layout.canonical_dir.join(plan.name()),
+            expected,
+        )
+    {
+        status = TaskSkillStatus::Failed;
+        error = Some(mismatch);
+    }
     let backup = paths.display(&preflight.snapshot);
     let _ = OperationLog::for_scope(paths, scope).append(&OperationEntry::new(
         operation,
@@ -503,6 +514,7 @@ impl MutationAction for Action {
             reporter,
             "install",
             TaskSkillStatus::Installed,
+            None,
         )
     }
 

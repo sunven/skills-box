@@ -26,6 +26,16 @@ fn update_preview(
                     )),
                 };
             }
+            if let Some(plan) = item.skillhub().filter(|plan| plan.prestaged) {
+                return CliCommandEntry {
+                    name: item.name.clone(),
+                    command: None,
+                    reason: Some(format!(
+                        "SkillHub {} 的暂存内容已在预览时下载并校验；开始更新时直接发布，不再执行 CLI 命令。",
+                        plan.detail.summary.version
+                    )),
+                };
+            }
             CliCommandEntry {
                 name: item.name.clone(),
                 command: Some(display_command(

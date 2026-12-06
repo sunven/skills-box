@@ -61,6 +61,7 @@ import type {
   TaskResult,
   UpdateCheckReport,
   UpdateCheckResponse,
+  UpdateChangePreview,
   UpdateCheckState,
   AppDataReport,
   DataPreferences,
@@ -120,6 +121,10 @@ export interface FakeCommandContract {
   list_stale_records: { args: { scope: ScopeId }; result: StaleRecord[] };
   get_cli_commands: { args: Record<string, never>; result: CliCommandRecord[] };
   preview_cli_commands: { args: { scope: ScopeId; request: CliCommandRequest }; result: CliCommandPreview };
+  preview_update_changes: {
+    args: { scope: ScopeId; skillId: string; commandPreviewId: string };
+    result: UpdateChangePreview;
+  };
   preview_batch: {
     args: { scope: ScopeId; request: BatchRequest };
     result: BatchPreview;
@@ -233,7 +238,7 @@ export interface FakeCommandContract {
     result: Record<string, UpdateCheckState>;
   };
   start_update: {
-    args: { skillIds: string[]; scope: ScopeId; onEvent: Channel<TaskEvent>; commandPreviewId?: string };
+    args: { skillIds: string[]; scope: ScopeId; onEvent: Channel<TaskEvent>; commandPreviewId?: string; changePreviewId?: string };
     result: string;
   };
   detach_agent: {
@@ -1929,6 +1934,13 @@ export function createFakeBackend(
     ...agentFake(snapshotFor, () => projectList.projects),
     get_cli_commands: () => cliRecords,
     preview_cli_commands: ({ scope, request }) => cliPreview(scope, request),
+    preview_update_changes: ({ scope, skillId }) => {
+      throw {
+        code: "verify.failed",
+        message: `fake backend: 未配置更新变更预览（${scope} · ${skillId}）。`,
+        retryable: true,
+      } satisfies AppError;
+    },
     get_environment: ({ refresh }) => {
       const report = factoryValue(data.environment);
       if (report.cli.status !== "not_checked" && (refresh || !cliRecords.some((record) => record.context.origin === "environment"))) publishCommand({ id: `env-${Date.now()}`, command: commandFor(GLOBAL_SCOPE, ["--version"]), context: { origin: "environment", scope: GLOBAL_SCOPE, taskId: null, source: null }, status: report.cli.available ? "succeeded" : "failed", startedAt: Date.now() });
@@ -2038,8 +2050,9 @@ export function createFakeBackend(
     },
     get_update_check_state: ({ scope }) => checkStateFor(scope),
     get_update_check_states: () => allCheckStates(),
-    start_update: ({ skillIds, scope, onEvent, commandPreviewId }) => {
-      const commands = prepareTaskCommands(scope, { action: "update", skills: skillIds }, commandPreviewId);
+    start_update: ({ skillIds, scope, onEvent, commandPreviewId, changePreviewId }) => {
+      // A change preview replaces the base command (reserved commit / staged content).
+      const commands = prepareTaskCommands(scope, { action: "update", skills: skillIds }, changePreviewId ? undefined : commandPreviewId);
       const task = makeTask("start_update", onEvent);
       taskCommands.set(task.taskId, commands);
       scheduleAutoTask(task, "update", skillIds, scope);

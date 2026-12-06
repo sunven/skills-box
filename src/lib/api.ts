@@ -37,6 +37,7 @@ import type {
   TaskEvent,
   UpdateCheckResponse,
   UpdateCheckState,
+  UpdateChangePreview,
   AppError,
 } from "./types";
 import { GLOBAL_SCOPE } from "./types";
@@ -117,6 +118,7 @@ export const API_COMMANDS = {
   getUpdateCheckState: "get_update_check_state",
   getUpdateCheckStates: "get_update_check_states",
   startUpdate: "start_update",
+  previewUpdateChanges: "preview_update_changes",
   listStaleRecords: "list_stale_records",
   previewBatch: "preview_batch",
   refreshBatchPreview: "refresh_batch_preview",
@@ -393,14 +395,32 @@ export function startUpdate(
   onEvent: (event: TaskEvent) => void,
   scope: ScopeId,
   commandPreviewId?: string,
+  changePreviewId?: string,
 ): Promise<string> {
   const channel = new Channel<TaskEvent>();
   channel.onmessage = onEvent;
   return invoke<string>(API_COMMANDS.startUpdate, {
     skillIds,
     commandPreviewId,
+    changePreviewId,
     scope,
     onEvent: channel,
+  });
+}
+
+/**
+ * Prepare the confirmed target content for the single-Skill update entry and
+ * return a local→target diff. Never writes to the installed skill.
+ */
+export function previewUpdateChanges(
+  scope: ScopeId,
+  skillId: string,
+  commandPreviewId: string,
+): Promise<UpdateChangePreview> {
+  return invoke<UpdateChangePreview>(API_COMMANDS.previewUpdateChanges, {
+    scope,
+    skillId,
+    commandPreviewId,
   });
 }
 

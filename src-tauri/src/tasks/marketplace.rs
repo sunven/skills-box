@@ -59,6 +59,9 @@ pub struct Plan {
     pub runtime: Runtime,
     pub stage: Arc<StagingDirectory>,
     pub created_at: u64,
+    /// Content was downloaded and validated by a change preview; execution
+    /// publishes the staged folder without running the CLI again.
+    pub(crate) prestaged: bool,
 }
 impl Plan {
     pub fn name(&self) -> &str {
@@ -154,12 +157,7 @@ pub(crate) fn validate_staged(
     }
     let result: serde_json::Value = serde_json::from_str(output.stdout.trim())
         .map_err(|e| AppError::cli_invalid_json(e.to_string()))?;
-    let root = fs::canonicalize(plan.stage.path())
-        .map_err(|e| AppError::verify_failed(e.to_string()))?
-        .join(plan.publication.coordinate.canonical());
-    if fs::canonicalize(&root).map_err(|e| AppError::verify_failed(e.to_string()))? != root {
-        return Err(AppError::verify_failed("CLI 暂存目录包含间接路径。"));
-    }
+    let root = staged_root(plan)?;
     if result["success"] != true
         || result["slug"] != plan.publication.coordinate.canonical()
         || result["targetDir"].as_str() != root.to_str()
@@ -189,6 +187,19 @@ pub(crate) fn validate_staged(
             "CLI 下载来源、坐标或请求版本与确认内容不一致。",
         ));
     }
+    Ok(root)
+}
+
+/// Re-check a folder staged by a change preview. Version and download URL were
+/// validated when the preview ran the CLI; execution still verifies the
+/// staged bytes against the confirmed release.
+fn staged_root(plan: &Plan) -> Result<std::path::PathBuf, AppError> {
+    let root = fs::canonicalize(plan.stage.path())
+        .map_err(|e| AppError::verify_failed(e.to_string()))?
+        .join(plan.publication.coordinate.canonical());
+    if fs::canonicalize(&root).map_err(|e| AppError::verify_failed(e.to_string()))? != root {
+        return Err(AppError::verify_failed("CLI 暂存目录包含间接路径。"));
+    }
     // Never trust CLI JSON version or _meta.json: both can report latest even
     // when the explicit release was downloaded. Validate the selected content.
     for item in walkdir::WalkDir::new(&root).follow_links(false) {
@@ -209,6 +220,15 @@ pub(crate) fn validate_staged(
         ));
     }
     Ok(root)
+}
+
+/// Publish a SkillHub plan whose CLI download already ran during the change
+/// preview. The staged folder is re-validated immediately before publication.
+pub(super) fn publish_prestaged(paths: &AppPaths, plan: &Plan) -> publication::Outcome {
+    match plan.stage.check().and_then(|()| staged_root(plan)) {
+        Ok(root) => publication::publish(paths, Publication::Marketplace { plan, root: &root }),
+        Err(error) => Err(error).into(),
+    }
 }
 
 pub(crate) struct Action {

@@ -10,7 +10,7 @@ export interface CliCommandPreview { id: string; entries: CliCommandEntry[]; mar
 export interface CliCommandRecord {
   id: string; command: string; status: "running" | "succeeded" | "failed" | "cancelled";
   startedAt: number;
-  context: { origin: "task" | "environment" | "discovery"; scope: ScopeId; taskId: string | null; source: string | null };
+  context: { origin: "task" | "environment" | "discovery" | "update-preview"; scope: ScopeId; taskId: string | null; source: string | null };
 }
 export const cliCommandsQueryKey = ["cli-commands"] as const;
 export function mergeCommandRecord(records: CliCommandRecord[], record: CliCommandRecord): CliCommandRecord[] {
