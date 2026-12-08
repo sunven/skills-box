@@ -25,7 +25,7 @@ function setup(options: FakeBackendOptions = {}, selected = records) {
 }
 async function openRecords() {
   fireEvent.click(await screen.findByRole("button", { name: /异常提示：异常/ }));
-  fireEvent.click(screen.getByRole("button", { name: "处理" }));
+  fireEvent.click(screen.getByRole("button", { name: "处理失效记录" }));
   return screen.findByTestId("stale-records-dialog");
 }
 async function submit(name: string) {

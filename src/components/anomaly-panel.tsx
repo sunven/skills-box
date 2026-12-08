@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { useModalFocus } from "../hooks/use-modal-focus";
@@ -106,33 +106,34 @@ function CategoryCard({
   label,
   description,
   group,
+  action,
 }: {
   label: string;
   description: string;
   group: AnomalyGroup;
+  action?: ReactNode;
 }) {
   return (
-    <section className="panel-well">
+    <section className="flex flex-col rounded-lg border border-border bg-raised p-4">
       <div className="flex items-baseline gap-2">
         <strong className="num text-[24px] font-medium leading-none">
           {group.count}
         </strong>
         <span className="text-[13px] font-medium">{label}</span>
       </div>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
+      <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
         {description}
       </p>
       {group.examples.length > 0 ? (
-        <ul className="mt-1.5 space-y-0.5 text-[12px] text-muted-foreground">
+        <ul className="mt-2 space-y-0.5 text-[12px] text-muted-foreground">
           {group.examples.map((example) => (
             <li key={example} className="mono truncate">
               {example}
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="mt-1.5 text-[12px] text-muted-foreground">—</p>
-      )}
+      ) : null}
+      {action ? <div className="mt-auto pt-3">{action}</div> : null}
     </section>
   );
 }
@@ -151,6 +152,13 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
   });
 
   if (!open) return null;
+
+  const active = CATEGORIES.filter(
+    (category) => anomalies[category.key].count > 0,
+  );
+  const clean = CATEGORIES.filter(
+    (category) => anomalies[category.key].count === 0,
+  );
 
   return (
     <div
@@ -176,7 +184,7 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
               异常提示
             </h2>
             <p className="modal-sub">
-              失效安装记录可清理或恢复；源路径缺失 skill 可一键清理；其他异常展示各自原因。
+              异常按原因分类；失效 lock 条目与源路径缺失可以直接处理
             </p>
           </div>
           <Button
@@ -192,22 +200,57 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
         </div>
 
         <div className="modal-body">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {CATEGORIES.map((category) => (
-              <div key={category.key}>
+          <div
+            className={
+              active.length > 1 ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"
+            }
+          >
+            {active.map((category) => (
               <CategoryCard
                 key={category.key}
                 label={category.label}
                 description={category.description}
                 group={anomalies[category.key]}
+                action={
+                  category.key === "stale" && onProcessStale ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={onProcessStale}
+                    >
+                      处理失效记录
+                    </Button>
+                  ) : category.key === "pathMissing" &&
+                    onProcessPathMissing ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={onProcessPathMissing}
+                      aria-label="清理源路径缺失 skill"
+                    >
+                      清理源路径缺失
+                    </Button>
+                  ) : null
+                }
               />
-              {category.key === "stale" && anomalies.stale.count > 0 && onProcessStale ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessStale}>处理</Button> : null}
-              {category.key === "pathMissing" && anomalies.pathMissing.count > 0 && onProcessPathMissing ? <Button variant="outline" size="sm" className="mt-2" disabled={disabled} onClick={onProcessPathMissing} aria-label="清理源路径缺失 skill">处理</Button> : null}
-              </div>
             ))}
           </div>
 
-          <p className="mt-3 rounded-md bg-raised px-3 py-2 text-[12px] text-muted-foreground">
+          {clean.length > 0 ? (
+            <p className="mt-3 text-[12px] leading-relaxed text-muted-foreground">
+              <span className="text-faint-foreground">无异常：</span>
+              {clean.map((category, index) => (
+                <Fragment key={category.key}>
+                  {index > 0 ? <span aria-hidden="true">、</span> : null}
+                  <span>{category.label}</span>
+                </Fragment>
+              ))}
+            </p>
+          ) : null}
+
+          <p className="mt-3 border-t border-border pt-3 text-[12px] text-muted-foreground">
             处理操作先预览再确认，执行前自动备份；已完成的操作保留。
           </p>
         </div>
