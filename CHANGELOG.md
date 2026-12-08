@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.11] - 2026-12-08
+
+### Bug Fixes
+
+- Avoid detecting agents from shared project skills
+- Stop offering the legacy Codex skills dir for new mounts
+
+### Features
+
+- Manage skills MCP and plugins by agent
+- Preview and pin single-skill update targets
+- Add mount matrix and skill auto-update
+
+### Refactor
+
+- Centralize update preparation and confirmation
+- Centralize independent MCP host semantics
+- Centralize update check completion observation
+- Centralize mixed-source check scheduling
+- Simplify update change preview internals
+
 ## [0.1.10] - 2026-12-03
 
 ### Bug Fixes
