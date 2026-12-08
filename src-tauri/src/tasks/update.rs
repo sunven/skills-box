@@ -504,6 +504,9 @@ pub(crate) struct UpdateAction {
     paths: AppPaths,
     layout: crate::scope_layout::ScopeLayout,
     timeout: Duration,
+    /// Unattended updates skip any local modification, copy attachment or
+    /// broken attachment instead of warning or converting.
+    strict: bool,
 }
 
 impl UpdateAction {
@@ -516,7 +519,13 @@ impl UpdateAction {
             paths,
             layout,
             timeout,
+            strict: false,
         }
+    }
+
+    pub(crate) fn strict(mut self) -> Self {
+        self.strict = true;
+        self
     }
 }
 
@@ -613,6 +622,31 @@ impl MutationAction for UpdateAction {
 
     fn preflight(&self, item: &Self::Unit, reporter: &Reporter) -> Result<Preflight, AppError> {
         self.layout.ensure_mutation_ready()?;
+        if self.strict {
+            if item.local_modification != LocalModification::Clean {
+                return Err(AppError::auto_update_ineligible(format!(
+                    "自动更新跳过 {}：本地文件与基线不一致或无法确认。",
+                    item.name
+                )));
+            }
+            if !item.copy_agents.is_empty() {
+                return Err(AppError::auto_update_ineligible(format!(
+                    "自动更新跳过 {}：存在 copy 挂载（{}）。",
+                    item.name,
+                    item.copy_agents.join("、")
+                )));
+            }
+            if item
+                .attachments
+                .iter()
+                .any(|attachment| attachment.mode == AttachmentMode::Broken)
+            {
+                return Err(AppError::auto_update_ineligible(format!(
+                    "自动更新跳过 {}：存在断链挂载。",
+                    item.name
+                )));
+            }
+        }
         reporter.progress(
             TaskPhase::Backup,
             format!("正在备份 {}…", item.name),

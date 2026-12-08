@@ -92,6 +92,12 @@ impl AppPaths {
         self.app_data.join("update-check.json")
     }
 
+    /// Per-skill auto-update policies and the last run summary. User-visible
+    /// state, preserved by app-data cleanup.
+    pub fn skill_auto_update_path(&self) -> PathBuf {
+        self.app_data.join("skill-auto-update.json")
+    }
+
     /// User-defined extra agents. Editable by hand; the UI writes the same file.
     pub fn agents_config_path(&self) -> PathBuf {
         self.app_data.join("agents.json")

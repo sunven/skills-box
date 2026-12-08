@@ -70,6 +70,9 @@ pub enum ErrorCode {
     SettingsInvalidToken,
     SettingsReadFailed,
     SettingsWriteFailed,
+    AutoUpdateReadFailed,
+    AutoUpdateWriteFailed,
+    AutoUpdateIneligible,
     DiscoveryReadFailed,
     DiscoveryWriteFailed,
     CliFailed,
@@ -184,6 +187,9 @@ impl ErrorCode {
         Self::SettingsInvalidToken,
         Self::SettingsReadFailed,
         Self::SettingsWriteFailed,
+        Self::AutoUpdateReadFailed,
+        Self::AutoUpdateWriteFailed,
+        Self::AutoUpdateIneligible,
         Self::DiscoveryReadFailed,
         Self::DiscoveryWriteFailed,
         Self::CliFailed,
@@ -298,6 +304,9 @@ impl ErrorCode {
             Self::SettingsInvalidToken => "settings.invalid_token",
             Self::SettingsReadFailed => "settings.read_failed",
             Self::SettingsWriteFailed => "settings.write_failed",
+            Self::AutoUpdateReadFailed => "auto_update.read_failed",
+            Self::AutoUpdateWriteFailed => "auto_update.write_failed",
+            Self::AutoUpdateIneligible => "auto_update.ineligible",
             Self::DiscoveryReadFailed => "discovery.read_failed",
             Self::DiscoveryWriteFailed => "discovery.write_failed",
             Self::CliFailed => "cli.failed",
@@ -377,7 +386,7 @@ mod tests {
 
     #[test]
     fn all_codes_are_unique_and_stable() {
-        assert_eq!(ErrorCode::ALL.len(), 110);
+        assert_eq!(ErrorCode::ALL.len(), 113);
         let values: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
         let unique: HashSet<&str> = values.iter().copied().collect();
         assert_eq!(unique.len(), values.len());
@@ -449,6 +458,9 @@ mod tests {
                 "settings.invalid_token",
                 "settings.read_failed",
                 "settings.write_failed",
+                "auto_update.read_failed",
+                "auto_update.write_failed",
+                "auto_update.ineligible",
                 "discovery.read_failed",
                 "discovery.write_failed",
                 "cli.failed",

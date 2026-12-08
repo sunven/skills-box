@@ -585,6 +585,32 @@ impl AppError {
         .retryable(true)
     }
 
+    pub fn auto_update_read_failed(detail: impl Into<String>) -> Self {
+        Self::new(
+            ErrorCode::AutoUpdateReadFailed,
+            "无法读取 Skill 自动更新策略，自动更新已暂停。",
+        )
+        .detail(detail)
+        .hint("请检查应用数据目录中的 skill-auto-update.json；修复或删除后重启应用。")
+    }
+
+    pub fn auto_update_write_failed() -> Self {
+        Self::new(
+            ErrorCode::AutoUpdateWriteFailed,
+            "无法保存 Skill 自动更新策略，原配置已保留。",
+        )
+        .hint("请检查应用数据目录的权限后重试。")
+        .retryable(true)
+    }
+
+    pub fn auto_update_ineligible(reason: impl Into<String>) -> Self {
+        Self::new(
+            ErrorCode::AutoUpdateIneligible,
+            "该 Skill 不符合自动更新条件。",
+        )
+        .detail(reason)
+    }
+
     pub fn network_error(detail: impl Into<String>) -> Self {
         Self::new(
             ErrorCode::NetworkError,

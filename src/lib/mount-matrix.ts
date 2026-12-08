@@ -1,0 +1,226 @@
+import type {
+  AgentAttachment,
+  InventoryAgent,
+  InventorySkill,
+  UpdateViewSkill,
+} from "./types";
+
+export type MatrixSort = "name" | "recent";
+
+export interface MatrixColumn {
+  /** Primary agent id used for a new attach. */
+  agentId: string;
+  displayName: string;
+  globalSkillsDir: string | null;
+  /** Primary id first; folds the legacy Codex directory into the Codex column. */
+  attachmentAgentIds: string[];
+}
+
+export type MatrixCellMode = AgentAttachment["mode"] | "missing";
+
+export interface MatrixCell {
+  mode: MatrixCellMode;
+  attachment: AgentAttachment | null;
+  action: "attach" | "detach" | "none";
+  /** Chinese explanation shown in the cell tooltip when the cell is read-only. */
+  reason: string | null;
+}
+
+export interface MatrixRow {
+  skill: UpdateViewSkill;
+  cells: MatrixCell[];
+  /** True when the row can attach and at least one attachable column is empty. */
+  gap: boolean;
+}
+
+export interface MatrixModel {
+  columns: MatrixColumn[];
+  rows: MatrixRow[];
+  gapCount: number;
+}
+
+const LEGACY_CODEX = "codex-legacy";
+const CODEX = "codex";
+
+/**
+ * Columns are the Scope's attachable agents. Universal/shared agents read the
+ * canonical store directly and never get a column. The legacy Codex directory
+ * is folded into the Codex column, matching AgentView.attachment_ids.
+ */
+export function matrixColumns(agents: InventoryAgent[]): MatrixColumn[] {
+  const byId = new Map<string, InventoryAgent>();
+  for (const agent of agents) {
+    if (agent.id === "universal" || agent.universal || agent.shared) continue;
+    if (!agent.detected) continue;
+    if (!byId.has(agent.id)) byId.set(agent.id, agent);
+  }
+
+  const codex = byId.get(CODEX);
+  const legacy = byId.get(LEGACY_CODEX);
+  const columns: MatrixColumn[] = [];
+  for (const agent of byId.values()) {
+    if (agent.id === LEGACY_CODEX && codex) continue;
+    const attachmentAgentIds =
+      agent.id === CODEX && legacy
+        ? [agent.id, LEGACY_CODEX]
+        : [agent.id];
+    columns.push({
+      agentId: agent.id,
+      displayName: agent.displayName,
+      globalSkillsDir: agent.globalSkillsDir,
+      attachmentAgentIds,
+    });
+  }
+  return columns.sort((left, right) =>
+    left.displayName.localeCompare(right.displayName),
+  );
+}
+
+export function canAttachSkill(skill: InventorySkill): boolean {
+  return skill.management === "managed" && skill.canonicalPath !== null;
+}
+
+function findAttachment(
+  skill: InventorySkill,
+  agentIds: string[],
+): AgentAttachment | null {
+  for (const agentId of agentIds) {
+    const found = skill.attachments.find(
+      (attachment) => attachment.agentId === agentId,
+    );
+    if (found) return found;
+  }
+  return null;
+}
+
+function cellFor(
+  skill: InventorySkill,
+  column: MatrixColumn,
+): MatrixCell {
+  const attachment = findAttachment(skill, column.attachmentAgentIds);
+  if (attachment) {
+    if (attachment.mode === "broken") {
+      return {
+        mode: "broken",
+        attachment,
+        action: "none",
+        reason: "断链；先处理异常",
+      };
+    }
+    if (attachment.mode === "native") {
+      return {
+        mode: "native",
+        attachment,
+        action: "none",
+        reason: "共享 canonical，不单独挂载",
+      };
+    }
+    if (attachment.detachable) {
+      return {
+        mode: attachment.mode,
+        attachment,
+        action: "detach",
+        reason: null,
+      };
+    }
+    return {
+      mode: attachment.mode,
+      attachment,
+      action: "none",
+      reason: "当前挂载不可断开",
+    };
+  }
+
+  if (skill.management === "unmanaged") {
+    return {
+      mode: "missing",
+      attachment: null,
+      action: "none",
+      reason: "未受管 Skill 不能挂载",
+    };
+  }
+  if (skill.management === "copy_only") {
+    return {
+      mode: "missing",
+      attachment: null,
+      action: "none",
+      reason: "仅副本 Skill 缺少 canonical",
+    };
+  }
+  if (!skill.canonicalPath) {
+    return {
+      mode: "missing",
+      attachment: null,
+      action: "none",
+      reason: "缺少 canonical 目录",
+    };
+  }
+  return {
+    mode: "missing",
+    attachment: null,
+    action: "attach",
+    reason: null,
+  };
+}
+
+export function buildMatrix(
+  skills: UpdateViewSkill[],
+  agents: InventoryAgent[],
+): MatrixModel {
+  const columns = matrixColumns(agents);
+  const rows = skills.map((skill) => {
+    const cells = columns.map((column) => cellFor(skill, column));
+    const gap =
+      canAttachSkill(skill) && cells.some((cell) => cell.mode === "missing");
+    return { skill, cells, gap };
+  });
+  return {
+    columns,
+    rows,
+    gapCount: rows.filter((row) => row.gap).length,
+  };
+}
+
+export function sortMatrixRows(
+  rows: MatrixRow[],
+  sort: MatrixSort,
+): MatrixRow[] {
+  return [...rows].sort((left, right) => {
+    if (sort === "name") {
+      return left.skill.name.localeCompare(right.skill.name);
+    }
+    const leftUpdated = left.skill.updatedAt;
+    const rightUpdated = right.skill.updatedAt;
+    if (leftUpdated && rightUpdated) {
+      const byUpdated = rightUpdated.localeCompare(leftUpdated);
+      if (byUpdated !== 0) return byUpdated;
+    } else if (leftUpdated) {
+      return -1;
+    } else if (rightUpdated) {
+      return 1;
+    }
+    return left.skill.name.localeCompare(right.skill.name);
+  });
+}
+
+export function filterGapRows(
+  rows: MatrixRow[],
+  gapsOnly: boolean,
+): MatrixRow[] {
+  return gapsOnly ? rows.filter((row) => row.gap) : rows;
+}
+
+const MODE_LABELS: Record<MatrixCellMode, string> = {
+  link: "已挂载（链接）",
+  copy: "已挂载（副本）",
+  native: "共享 canonical",
+  broken: "断链",
+  missing: "未挂载",
+};
+
+export function matrixCellLabel(cell: MatrixCell): string {
+  if (cell.mode === "missing" && cell.action === "attach") {
+    return "未挂载，可挂载";
+  }
+  return MODE_LABELS[cell.mode];
+}

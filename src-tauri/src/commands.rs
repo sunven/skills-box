@@ -438,6 +438,92 @@ pub fn get_update_check_state(
     state.project_updates.read_state(&scope)
 }
 
+/// Enabled Skill auto-update policies and the last run summary. Reads the
+/// policy file and the current lock; never checks upstream or writes Skills.
+#[tauri::command]
+pub async fn get_skill_auto_update_state(
+    state: State<'_, AppState>,
+    scope: ScopeId,
+) -> Result<crate::skill_auto_update::StateView, AppError> {
+    let service = Arc::clone(&state.skill_auto_update);
+    let read_model = Arc::clone(&state.read_model);
+    blocking_read("Skill 自动更新状态", move || {
+        let mut view = service.state(&scope)?;
+        for policy in &mut view.policies {
+            if !matches!(policy.status.as_str(), "active" | "blocked") {
+                continue;
+            }
+            match read_model.detail(&scope, &policy.skill_name) {
+                Ok(detail) => {
+                    let blockers = crate::skill_auto_update::runtime_blockers(&detail);
+                    policy.status = if blockers.is_empty() {
+                        "active".to_string()
+                    } else {
+                        "blocked".to_string()
+                    };
+                    policy.blockers = blockers.into_iter().map(str::to_string).collect();
+                }
+                Err(_) => {
+                    policy.status = "unresolved".to_string();
+                    policy.blockers.clear();
+                }
+            }
+        }
+        Ok(view)
+    })
+    .await
+}
+
+/// Enable or disable one Skill's auto-update policy. The backend derives the
+/// stable identity from the lock entry; the frontend never supplies source
+/// strings. Disabling removes the policy.
+#[tauri::command]
+pub fn set_skill_auto_update(
+    state: State<'_, AppState>,
+    scope: ScopeId,
+    skill_id: String,
+    enabled: bool,
+) -> Result<crate::skill_auto_update::StateView, AppError> {
+    state.skill_auto_update.set_enabled(&scope, &skill_id, enabled)
+}
+
+#[tauri::command]
+pub fn get_skill_auto_update_eligibility(
+    state: State<'_, AppState>,
+    scope: ScopeId,
+    skill_id: String,
+) -> Result<crate::skill_auto_update::SkillEligibility, AppError> {
+    state
+        .skill_auto_update
+        .skill_eligibility(&scope, &skill_id)
+}
+
+/// Run the unattended update pass for the given update-check candidates. Every
+/// skill is executed through the existing single-skill update task with pinned
+/// previews; the coordinator records a run summary and never bypasses the
+/// preview guarantee. `None` means the pass was deferred before writing.
+#[tauri::command]
+pub async fn start_skill_auto_update(
+    state: State<'_, AppState>,
+    scope: ScopeId,
+    skill_ids: Vec<String>,
+) -> Result<Option<crate::skill_auto_update_runner::AutoUpdateRun>, AppError> {
+    if state.app_updates.configuration_write().is_err() {
+        state
+            .skill_auto_update
+            .record_deferred(&scope, "app_update_handoff")?;
+        return Ok(None);
+    }
+    crate::skill_auto_update_runner::run(
+        state.tasks.clone(),
+        Arc::clone(&state.read_model),
+        Arc::clone(&state.skill_auto_update),
+        scope,
+        skill_ids,
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn start_install(
     state: State<'_, AppState>,

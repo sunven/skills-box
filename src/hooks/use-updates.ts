@@ -8,6 +8,7 @@ import {
   checkRunQueryKey,
   IDLE_CHECK,
   updateCheckLifecycle,
+  type CheckCompletion,
   type CheckRunState,
   updateCheckStateQueryKey,
   lastFullCheckQueryKey,
@@ -84,7 +85,17 @@ export function useCheckUpdates(
       updateCheckLifecycle(queryClient).start(scope, revision, skillIds),
     [queryClient, scope, revision],
   );
-  return { ...(run.data ?? IDLE_CHECK), mutate };
+  const mutateWithCompletion = useCallback(
+    (onComplete?: CheckCompletion) =>
+      updateCheckLifecycle(queryClient).start(
+        scope,
+        revision,
+        undefined,
+        onComplete,
+      ),
+    [queryClient, scope, revision],
+  );
+  return { ...(run.data ?? IDLE_CHECK), mutate, mutateWithCompletion };
 }
 
 /** Observe a name until the caller clears it or its Scope/revision list unmounts. */

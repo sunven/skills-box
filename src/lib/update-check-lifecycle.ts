@@ -26,6 +26,11 @@ export interface CheckRunState {
 }
 export const IDLE_CHECK: CheckRunState = { isPending: false, error: null };
 
+export type CheckCompletion = (
+  report: UpdateCheckReport | null,
+  error: AppError | null,
+) => void;
+
 /** One lifecycle per QueryClient, shared by checks and Project changes. */
 class UpdateCheckLifecycle {
   private runs = new Map<string, object>();
@@ -71,6 +76,7 @@ class UpdateCheckLifecycle {
     scope: ScopeId,
     revision: string | undefined,
     skillIds?: string[],
+    onComplete?: CheckCompletion,
   ): boolean {
     if (!this.current(scope, revision)) return false;
     const key = JSON.stringify(checkRunQueryKey(scope, revision));
@@ -81,7 +87,7 @@ class UpdateCheckLifecycle {
       isPending: true,
       error: null,
     });
-    void this.run(scope, revision, skillIds, key, attempt);
+    void this.run(scope, revision, skillIds, key, attempt, onComplete);
     return true;
   }
 
@@ -91,8 +97,11 @@ class UpdateCheckLifecycle {
     skillIds: string[] | undefined,
     key: string,
     attempt: object,
+    onComplete?: CheckCompletion,
   ) {
     let error: AppError | null = null;
+    let completed: UpdateCheckReport | null = null;
+    let notify = false;
     try {
       const response = await checkUpdates(skillIds, scope, revision);
       if (
@@ -112,6 +121,8 @@ class UpdateCheckLifecycle {
             : mergeUpdateReports(previous, report),
       );
       if (skillIds === undefined) {
+        completed = report;
+        notify = true;
         this.client.setQueryData(lastFullCheckQueryKey(scope), report);
         this.client.setQueryData(
           lastFullAttemptQueryKey(scope),
@@ -133,6 +144,7 @@ class UpdateCheckLifecycle {
     } catch (cause) {
       if (this.current(scope, revision)) {
         error = asAppError(cause) ?? fallbackError("无法检查更新。");
+        notify = true;
         if (skillIds === undefined)
           this.client.setQueryData(lastFullAttemptQueryKey(scope), Date.now());
       }
@@ -144,6 +156,13 @@ class UpdateCheckLifecycle {
             isPending: false,
             error,
           });
+      }
+      if (notify && this.current(scope, revision)) {
+        try {
+          onComplete?.(completed, error);
+        } catch {
+          // A completion observer must not break the shared check lifecycle.
+        }
       }
     }
   }

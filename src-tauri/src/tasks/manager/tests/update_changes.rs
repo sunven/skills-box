@@ -347,3 +347,177 @@ fn archive_skill_folder_resolution_matches_update_checks() {
     assert!(archive.contains_folder("skills/alpha"));
     assert!(!archive.contains_folder("skills/missing"));
 }
+
+#[tokio::test]
+async fn strict_auto_update_runs_a_clean_pinned_target() {
+    let fixture = fixture(|canonical, lock| {
+        write_target(&canonical);
+        set_commit_ref(&lock, COMMIT);
+    });
+    let base = base_preview(&fixture).await;
+    let changes = fixture
+        .manager
+        .preview_update_changes(ScopeId::Global, "alpha".into(), base.id)
+        .await
+        .unwrap();
+    let (sink, mut receiver) = sink();
+    fixture
+        .manager
+        .start_auto_update_skill(
+            ScopeId::Global,
+            "alpha".into(),
+            changes.command_preview.id.clone(),
+            changes.id.clone(),
+            sink,
+        )
+        .await
+        .unwrap();
+    let event = final_event(&mut receiver).await;
+    assert_eq!(event.phase, TaskPhase::Completed, "{event:?}");
+    assert_eq!(
+        event.result.unwrap().skills[0].status,
+        TaskSkillStatus::Updated
+    );
+    assert_eq!(fixture.executor.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn strict_auto_update_rejects_local_modification_before_writing() {
+    let fixture = fixture(|canonical, lock| {
+        write_target(&canonical);
+        set_commit_ref(&lock, COMMIT);
+    });
+    fs::write(fixture.canonical.join("SKILL.md"), "edited locally\n").unwrap();
+    let base = base_preview(&fixture).await;
+    let changes = fixture
+        .manager
+        .preview_update_changes(ScopeId::Global, "alpha".into(), base.id)
+        .await
+        .unwrap();
+    let (sink, mut receiver) = sink();
+    fixture
+        .manager
+        .start_auto_update_skill(
+            ScopeId::Global,
+            "alpha".into(),
+            changes.command_preview.id.clone(),
+            changes.id.clone(),
+            sink,
+        )
+        .await
+        .unwrap();
+    let event = final_event(&mut receiver).await;
+    assert_eq!(event.phase, TaskPhase::Failed, "{event:?}");
+    assert_eq!(
+        event.error.unwrap().code,
+        ErrorCode::AutoUpdateIneligible
+    );
+    assert!(fixture.executor.calls().is_empty());
+}
+
+#[tokio::test]
+async fn strict_auto_update_rejects_copy_attachments_before_writing() {
+    let fixture = fixture(|canonical, lock| {
+        write_target(&canonical);
+        set_commit_ref(&lock, COMMIT);
+    });
+    let claude = fixture.paths.home().join(".claude/skills/alpha");
+    fs::create_dir_all(&claude).unwrap();
+    fs::write(claude.join("SKILL.md"), LOCAL_SKILL).unwrap();
+    let base = base_preview(&fixture).await;
+    let changes = fixture
+        .manager
+        .preview_update_changes(ScopeId::Global, "alpha".into(), base.id)
+        .await
+        .unwrap();
+    let (sink, mut receiver) = sink();
+    fixture
+        .manager
+        .start_auto_update_skill(
+            ScopeId::Global,
+            "alpha".into(),
+            changes.command_preview.id.clone(),
+            changes.id.clone(),
+            sink,
+        )
+        .await
+        .unwrap();
+    let event = final_event(&mut receiver).await;
+    assert_eq!(event.phase, TaskPhase::Failed, "{event:?}");
+    assert_eq!(
+        event.error.unwrap().code,
+        ErrorCode::AutoUpdateIneligible
+    );
+    assert!(fixture.executor.calls().is_empty());
+}
+
+#[tokio::test]
+async fn auto_update_runner_executes_a_clean_policy_and_records_the_summary() {
+    let fixture = fixture(|canonical, lock| {
+        write_target(&canonical);
+        set_commit_ref(&lock, COMMIT);
+    });
+    let policies = Arc::new(crate::skill_auto_update::Service::new(
+        fixture.paths.clone(),
+    ));
+    policies
+        .set_enabled(&ScopeId::Global, "alpha", true)
+        .unwrap();
+    let read_model = Arc::new(crate::read_model::ReadModel::new(
+        fixture.paths.clone(),
+    ));
+    let run = crate::skill_auto_update_runner::run(
+        fixture.manager.clone(),
+        read_model,
+        Arc::clone(&policies),
+        ScopeId::Global,
+        vec!["alpha".into()],
+    )
+    .await
+    .unwrap()
+    .expect("run should start");
+    assert_eq!(run.summary.outcome, "ok");
+    assert_eq!(run.summary.entries.len(), 1);
+    assert_eq!(run.summary.entries[0].state, "updated");
+    assert_eq!(fixture.executor.calls().len(), 1);
+    let state = policies.state(&ScopeId::Global).unwrap();
+    assert_eq!(
+        state.last_run.as_ref().unwrap().entries[0].state,
+        "updated"
+    );
+}
+
+#[tokio::test]
+async fn auto_update_runner_skips_local_modification_without_writing() {
+    let fixture = fixture(|canonical, lock| {
+        write_target(&canonical);
+        set_commit_ref(&lock, COMMIT);
+    });
+    let policies = Arc::new(crate::skill_auto_update::Service::new(
+        fixture.paths.clone(),
+    ));
+    policies
+        .set_enabled(&ScopeId::Global, "alpha", true)
+        .unwrap();
+    fs::write(fixture.canonical.join("SKILL.md"), "edited locally\n").unwrap();
+    let read_model = Arc::new(crate::read_model::ReadModel::new(
+        fixture.paths.clone(),
+    ));
+    let run = crate::skill_auto_update_runner::run(
+        fixture.manager.clone(),
+        read_model,
+        Arc::clone(&policies),
+        ScopeId::Global,
+        vec!["alpha".into()],
+    )
+    .await
+    .unwrap()
+    .expect("run should start");
+    assert_eq!(run.summary.outcome, "ok");
+    assert_eq!(run.summary.entries[0].state, "skipped");
+    assert_eq!(
+        run.summary.entries[0].reason.as_deref(),
+        Some("local_modified")
+    );
+    assert!(fixture.executor.calls().is_empty());
+}

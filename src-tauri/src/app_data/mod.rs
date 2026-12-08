@@ -343,7 +343,8 @@ fn scan(paths: &AppPaths) -> Result<Scan, AppError> {
                 }
             }
             "settings.json" | "agents.json" | "projects.json" | "discovery.json"
-            | "update-check.json" | "baselines" | "runtime" | "cli-cwd" => {
+            | "update-check.json" | "skill-auto-update.json" | "baselines" | "runtime"
+            | "cli-cwd" => {
                 add_entry(
                     &mut scan,
                     paths,

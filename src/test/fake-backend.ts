@@ -63,6 +63,9 @@ import type {
   UpdateCheckResponse,
   UpdateChangePreview,
   UpdateCheckState,
+  SkillAutoUpdateState,
+  SkillAutoUpdateRunResult,
+  SkillAutoUpdateEligibility,
   AppDataReport,
   DataPreferences,
   AppDataSelection,
@@ -240,6 +243,22 @@ export interface FakeCommandContract {
   start_update: {
     args: { skillIds: string[]; scope: ScopeId; onEvent: Channel<TaskEvent>; commandPreviewId?: string; changePreviewId?: string };
     result: string;
+  };
+  get_skill_auto_update_state: {
+    args: { scope: ScopeId };
+    result: SkillAutoUpdateState;
+  };
+  set_skill_auto_update: {
+    args: { scope: ScopeId; skillId: string; enabled: boolean };
+    result: SkillAutoUpdateState;
+  };
+  get_skill_auto_update_eligibility: {
+    args: { scope: ScopeId; skillId: string };
+    result: SkillAutoUpdateEligibility;
+  };
+  start_skill_auto_update: {
+    args: { scope: ScopeId; skillIds: string[] };
+    result: SkillAutoUpdateRunResult | null;
   };
   detach_agent: {
     args: { skillId: string; agentId: string; scope: ScopeId };
@@ -464,6 +483,13 @@ export function createFakeBackend(
   };
   const initialData: FakeBackendData = { ...defaultData, ...options.data };
   let data: FakeBackendData = { ...initialData };
+  let autoUpdateState: SkillAutoUpdateState = {
+    policies: [],
+    lastRun: null,
+    lastDeferred: null,
+    suspended: null,
+    warnings: [],
+  };
   const marketPreviews = new Map<string, { scope: ScopeId; preview: MarketplacePreview; agents: string[] }>();
   const marketTasks = new Map<string, { scope: ScopeId; preview: MarketplacePreview; agents: string[] }>();
   const clawhubPreviews = new Map<string, { scope: ScopeId; preview: ClawHubInstallPreview; agents: string[] }>();
@@ -2058,6 +2084,76 @@ export function createFakeBackend(
       scheduleAutoTask(task, "update", skillIds, scope);
       return task.taskId;
     },
+    get_skill_auto_update_state: () => autoUpdateState,
+    get_skill_auto_update_eligibility: ({ scope, skillId }) => {
+      const skill = snapshotFor(scope).skills.find(
+        (entry) => entry.name === skillId,
+      );
+      const policyEnabled = autoUpdateState.policies.some(
+        (policy) => policy.skillName === skillId,
+      );
+      if (!skill) {
+        return {
+          policyEnabled,
+          permanentEligible: false,
+          permanentReason: `Skill 没有 lock 条目：${skillId}`,
+        };
+      }
+      if (skill.management !== "managed") {
+        return {
+          policyEnabled,
+          permanentEligible: false,
+          permanentReason:
+            skill.management === "copy_only"
+              ? "仅副本 Skill 缺少 canonical"
+              : "未受管 Skill 不能启用自动更新",
+        };
+      }
+      if (!skill.canonicalPath) {
+        return {
+          policyEnabled,
+          permanentEligible: false,
+          permanentReason: "缺少 canonical 目录",
+        };
+      }
+      return { policyEnabled, permanentEligible: true };
+    },
+    set_skill_auto_update: ({ scope, skillId, enabled }) => {
+      if (scope !== GLOBAL_SCOPE) {
+        throw {
+          code: "auto_update.ineligible",
+          message: "首版仅支持 Global Scope 的 Skill 自动更新。",
+          retryable: false,
+        } satisfies AppError;
+      }
+      const existing = autoUpdateState.policies.find(
+        (policy) => policy.skillName === skillId,
+      );
+      const policies = enabled
+        ? existing
+          ? autoUpdateState.policies
+          : [
+              ...autoUpdateState.policies,
+              {
+                skillName: skillId,
+                source: "acme/skills",
+                sourceType: "github",
+                sourceCoordinate: "acme/skills",
+                itemCoordinate: `skills/${skillId}/SKILL.md`,
+                status: "active" as const,
+                blockers: [],
+                consecutiveFailures: 0,
+                createdAtEpochMs: Date.now(),
+                updatedAtEpochMs: Date.now(),
+              },
+            ]
+        : autoUpdateState.policies.filter(
+            (policy) => policy.skillName !== skillId,
+          );
+      autoUpdateState = { ...autoUpdateState, policies };
+      return autoUpdateState;
+    },
+    start_skill_auto_update: () => null,
     detach_agent: ({ skillId, agentId, scope }) =>
       nativeDetach(skillId, agentId, scope),
     attach_agent: ({ skillId, agentId, scope }) =>

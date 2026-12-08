@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, KeyRound, Settings2, Download, Database } from "lucide-react";
+import { ExternalLink, KeyRound, Settings2, Download, Database, ShieldCheck } from "lucide-react";
 import type { AppUpdateModel } from "../hooks/use-app-update";
 import { AppDataSettings } from "./app-data-settings";
 import { AppUpdateSettings } from "./app-update-settings";
+import { SkillAutoUpdateSettings } from "./skill-auto-update-settings";
 import {
   asAppError, clearGitHubToken, fallbackError, getGitHubSettings,
   openExternalUrl, saveGitHubToken, testGitHubAuth,
@@ -23,7 +24,7 @@ const sourceLabels: Record<GitHubTokenSource, string> = {
   anonymous: "匿名请求",
 };
 
-export type SettingsSection = "github" | "agents" | "updates" | "data";
+export type SettingsSection = "github" | "agents" | "updates" | "auto-update" | "data";
 export function SettingsPage({ onAgentsChanged, appUpdate, initialSection = "github" }: {
   onAgentsChanged: () => void; appUpdate: AppUpdateModel; initialSection?: SettingsSection;
 }) {
@@ -118,6 +119,10 @@ export function SettingsPage({ onAgentsChanged, appUpdate, initialSection = "git
           aria-controls="app-update-settings" onClick={() => selectSection("updates")}>
           <Download className="size-4" aria-hidden="true" />应用更新
         </button>
+        <button type="button" aria-current={activeSection === "auto-update" ? "page" : undefined}
+          aria-controls="skill-auto-update-settings" onClick={() => selectSection("auto-update")}>
+          <ShieldCheck className="size-4" aria-hidden="true" />Skill 自动更新
+        </button>
         <button type="button" aria-current={activeSection === "data" ? "page" : undefined}
           aria-controls="app-data-settings" onClick={() => selectSection("data")}>
           <Database className="size-4" aria-hidden="true" />应用数据
@@ -133,6 +138,13 @@ export function SettingsPage({ onAgentsChanged, appUpdate, initialSection = "git
           <fieldset className="contents" disabled={appUpdate.critical}>
           <section id="app-data-settings" className="settings-card" aria-labelledby="app-data-title" hidden={activeSection !== "data"}>
             <AppDataSettings active={activeSection === "data"} critical={appUpdate.critical} />
+          </section>
+          <section id="skill-auto-update-settings" className="settings-card" aria-labelledby="skill-auto-update-settings-title" hidden={activeSection !== "auto-update"}>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
+              <h2 id="skill-auto-update-settings-title">Skill 自动更新</h2>
+            </div>
+            <SkillAutoUpdateSettings />
           </section>
           <section id="github-settings" className="settings-card" aria-labelledby="github-settings-title" hidden={activeSection !== "github"}>
             <div className="flex items-center gap-2">

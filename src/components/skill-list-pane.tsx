@@ -3,8 +3,16 @@ import { BATCH_ACTION_LABELS } from "../lib/batch";
 import { isNativeSkillSource } from "../lib/marketplace";
 import type { BatchSelection } from "./batch-dialog";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertTriangle, Loader2, Search, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Grid3x3,
+  List,
+  Loader2,
+  Search,
+  X,
+} from "lucide-react";
 import { AnomalyBanner } from "./anomaly-panel";
+import { MountMatrix } from "./mount-matrix";
 import { ProjectHeader } from "./project-header";
 import { SkillRow } from "./skill-row";
 import {
@@ -168,6 +176,11 @@ export function SkillListPane({
   onOpenAnomalies,
   onRetry,
 }: SkillListPaneProps) {
+  const [viewMode, setViewMode] = useState<"list" | "matrix">("list");
+  const chooseView = (mode: "list" | "matrix") => {
+    setViewMode(mode);
+    if (mode === "matrix") setCheckedIds(new Set());
+  };
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
   const checkedSkills = useMemo(
     () => visibleSkills.filter((skill) => checkedIds.has(skill.id)),
@@ -262,19 +275,45 @@ export function SkillListPane({
             className="h-9 pl-9 text-[13px]"
           />
         </div>
-        <select
-          aria-label="排序"
-          disabled={batchRunning}
-          value={sort}
-          onChange={(event) => onSortChange(event.target.value as SortKey)}
-          className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
-        >
-          {SORT_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        <div className="view-switch" role="group" aria-label="视图">
+          <Button
+            variant={viewMode === "list" ? "default" : "ghost"}
+            size="sm"
+            aria-pressed={viewMode === "list"}
+            data-testid="skill-view-list"
+            disabled={batchRunning}
+            onClick={() => chooseView("list")}
+          >
+            <List className="size-3.5" aria-hidden="true" />
+            列表
+          </Button>
+          <Button
+            variant={viewMode === "matrix" ? "default" : "ghost"}
+            size="sm"
+            aria-pressed={viewMode === "matrix"}
+            data-testid="skill-view-matrix"
+            disabled={batchRunning}
+            onClick={() => chooseView("matrix")}
+          >
+            <Grid3x3 className="size-3.5" aria-hidden="true" />
+            矩阵
+          </Button>
+        </div>
+        {viewMode === "list" ? (
+          <select
+            aria-label="排序"
+            disabled={batchRunning}
+            value={sort}
+            onChange={(event) => onSortChange(event.target.value as SortKey)}
+            className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
+          >
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <select
           aria-label="状态筛选"
           disabled={batchRunning}
@@ -327,7 +366,7 @@ export function SkillListPane({
         </div>
       </div>
 
-      {checkedSkills.length > 0 ? (
+      {viewMode === "list" && checkedSkills.length > 0 ? (
         <div className="batch-toolbar" role="toolbar" aria-label="批量操作">
           <strong aria-live="polite">已选 {checkedSkills.length} 个 skill</strong>
           <div className="batch-toolbar-actions">
@@ -401,7 +440,21 @@ export function SkillListPane({
         </div>
       ) : null}
 
-      <div className="list-panel">
+      {viewMode === "matrix" &&
+      !unavailableProject &&
+      !error &&
+      totalSkills > 0 &&
+      visibleSkills.length > 0 ? (
+        <MountMatrix
+          scope={scope}
+          skills={visibleSkills}
+          agents={installTargets}
+          selectedName={selectedName}
+          actionsDisabled={actionsDisabled || batchRunning}
+          onSelect={onSelect}
+        />
+      ) : (
+        <div className="list-panel">
         <div className="list-head">
           <div className="skill-grid">
             <SelectionCheckbox
@@ -544,7 +597,8 @@ export function SkillListPane({
             </div>
           </>
         )}
-      </div>
+        </div>
+      )}
       {menuSkill && menuTarget ? (
         <SkillRowMenu
           key={menuSkill.id}

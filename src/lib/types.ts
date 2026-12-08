@@ -524,6 +524,77 @@ export interface UpdateCheckState {
   candidateCount?: number;
 }
 
+export type SkillAutoUpdateStatus =
+  | "active"
+  | "blocked"
+  | "unresolved"
+  | "ambiguous";
+
+export interface SkillAutoUpdatePolicyView {
+  skillName: string;
+  source: string;
+  sourceType: string;
+  sourceCoordinate: string;
+  itemCoordinate: string;
+  status: SkillAutoUpdateStatus;
+  blockers: string[];
+  consecutiveFailures: number;
+  createdAtEpochMs: number;
+  updatedAtEpochMs: number;
+}
+
+export interface SkillAutoUpdateRunTarget {
+  kind: string;
+  value: string;
+}
+
+export interface SkillAutoUpdateRunEntry {
+  skillId: string;
+  skillName: string;
+  state: "updated" | "skipped" | "failed";
+  reason?: string;
+  target?: SkillAutoUpdateRunTarget;
+  command?: string;
+  backupPath?: string;
+  logPath?: string;
+}
+
+export interface SkillAutoUpdateRun {
+  startedAtEpochMs: number;
+  finishedAtEpochMs: number;
+  outcome: "ok" | "partial" | "failed";
+  entries: SkillAutoUpdateRunEntry[];
+}
+
+export interface SkillAutoUpdateDeferred {
+  atEpochMs: number;
+  reason: string;
+}
+
+export interface SkillAutoUpdateSuspended {
+  path: string;
+  error: string;
+}
+
+export interface SkillAutoUpdateState {
+  policies: SkillAutoUpdatePolicyView[];
+  lastRun: SkillAutoUpdateRun | null;
+  lastDeferred: SkillAutoUpdateDeferred | null;
+  suspended: SkillAutoUpdateSuspended | null;
+  warnings: string[];
+}
+
+export interface SkillAutoUpdateRunResult {
+  summary: SkillAutoUpdateRun;
+  warnings: string[];
+}
+
+export interface SkillAutoUpdateEligibility {
+  policyEnabled: boolean;
+  permanentEligible: boolean;
+  permanentReason?: string;
+}
+
 /** Anomaly summary extended with read-only update anomalies. */
 export interface AnomalyView extends AnomalySummary {
   pathMissing: AnomalyGroup;

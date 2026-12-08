@@ -38,6 +38,9 @@ import type {
   UpdateCheckResponse,
   UpdateCheckState,
   UpdateChangePreview,
+  SkillAutoUpdateState,
+  SkillAutoUpdateRunResult,
+  SkillAutoUpdateEligibility,
   AppError,
 } from "./types";
 import { GLOBAL_SCOPE } from "./types";
@@ -119,6 +122,10 @@ export const API_COMMANDS = {
   getUpdateCheckStates: "get_update_check_states",
   startUpdate: "start_update",
   previewUpdateChanges: "preview_update_changes",
+  getSkillAutoUpdateState: "get_skill_auto_update_state",
+  setSkillAutoUpdate: "set_skill_auto_update",
+  getSkillAutoUpdateEligibility: "get_skill_auto_update_eligibility",
+  startSkillAutoUpdate: "start_skill_auto_update",
   listStaleRecords: "list_stale_records",
   previewBatch: "preview_batch",
   refreshBatchPreview: "refresh_batch_preview",
@@ -422,6 +429,54 @@ export function previewUpdateChanges(
     skillId,
     commandPreviewId,
   });
+}
+
+/** Enabled Skill auto-update policies and the last run summary. */
+export function getSkillAutoUpdateState(
+  scope: ScopeId = GLOBAL_SCOPE,
+): Promise<SkillAutoUpdateState> {
+  return invoke<SkillAutoUpdateState>(API_COMMANDS.getSkillAutoUpdateState, {
+    scope,
+  });
+}
+
+/** Enable or disable one Skill's auto-update policy. */
+export function setSkillAutoUpdate(
+  scope: ScopeId,
+  skillId: string,
+  enabled: boolean,
+): Promise<SkillAutoUpdateState> {
+  return invoke<SkillAutoUpdateState>(API_COMMANDS.setSkillAutoUpdate, {
+    scope,
+    skillId,
+    enabled,
+  });
+}
+
+/** Permanent eligibility and current policy state for the detail toggle. */
+export function getSkillAutoUpdateEligibility(
+  scope: ScopeId,
+  skillId: string,
+): Promise<SkillAutoUpdateEligibility> {
+  return invoke<SkillAutoUpdateEligibility>(
+    API_COMMANDS.getSkillAutoUpdateEligibility,
+    { scope, skillId },
+  );
+}
+
+/**
+ * Run the unattended update pass for the given automatic-check candidates.
+ * The backend executes one strict pinned update at a time and records the
+ * summary; `null` means the pass was deferred before any write.
+ */
+export function startSkillAutoUpdate(
+  scope: ScopeId,
+  skillIds: string[],
+): Promise<SkillAutoUpdateRunResult | null> {
+  return invoke<SkillAutoUpdateRunResult | null>(
+    API_COMMANDS.startSkillAutoUpdate,
+    { scope, skillIds },
+  );
 }
 
 /**

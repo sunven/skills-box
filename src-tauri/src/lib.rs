@@ -34,6 +34,8 @@ pub mod scope;
 pub mod scope_layout;
 pub mod security;
 pub mod settings;
+pub mod skill_auto_update;
+pub mod skill_auto_update_runner;
 pub mod tasks;
 mod time;
 pub mod timeouts;
@@ -69,6 +71,7 @@ pub struct AppState {
     pub updates: UpdateService,
     pub project_updates: ProjectUpdateChecks,
     pub settings: Arc<settings::SettingsService>,
+    pub skill_auto_update: Arc<skill_auto_update::Service>,
     pub github_api: update::api::GitHubApiClient,
     pub discovery: discovery::DiscoveryService,
     pub cli_commands: Arc<cli::commands::CliCommandStore>,
@@ -140,6 +143,7 @@ impl AppState {
                 github_api.clone(),
             ),
             settings,
+            skill_auto_update: Arc::new(skill_auto_update::Service::new(paths.clone())),
             github_api,
             paths,
             environment,
@@ -321,6 +325,10 @@ pub fn run() {
             commands::check_updates,
             commands::get_update_check_state,
             commands::get_update_check_states,
+            commands::get_skill_auto_update_state,
+            commands::set_skill_auto_update,
+            commands::get_skill_auto_update_eligibility,
+            commands::start_skill_auto_update,
             commands::cancel_task,
             commands::get_active_mutation,
             commands::dismiss_interrupted_mutation,

@@ -228,9 +228,21 @@ _Avoid_: agent instance, agent profile
 An agent defined outside the vendored CLI catalog, either shipped with the app or added by the user; skills-box attaches its skills natively instead of through the CLI. It appears in the UI only when its detection path exists, and participates in project scope only when a project skills directory is configured.
 _Avoid_: custom agent, third-party agent
 
+**Universal agent**:
+An Agent that reads a Scope's Canonical store directly instead of receiving Agent attachments, so it has no per-skill attach or detach action. The UI presents its skills as shared.
+_Avoid_: native agent, shared agent, universal skill
+
 **Agent attachment**:
 The representation of a skill inside an agent's skills directory for one scope, either a symbolic link or a copy. The Chinese UI labels it 「挂载」.
 _Avoid_: installation, mount
+
+**Attachable agent**:
+An Agent in a Scope's attach targets that can receive a new Agent attachment, excluding Universal agents.
+_Avoid_: mount target, column agent
+
+**Attachment matrix**:
+A view of one Scope's Skills across its Attachable agents, showing each Agent attachment's mode and any missing coverage. It offers single-cell attach and detach actions, not batch selection. The Chinese UI labels it 「挂载矩阵」.
+_Avoid_: mount matrix, coverage grid, agent matrix
 
 **Attach**:
 Create a skill's attachment in one or more agents without reinstalling, keeping the canonical store and lock entry intact. It is the inverse of detach and requires the canonical folder.
@@ -277,8 +289,20 @@ The most recent time a source was successfully read from upstream. Cache hits do
 _Avoid_: last check, last fetch
 
 **Update**:
-Refresh a skill's canonical folder from its source and re-establish its attachments. Manually triggered by the user after an update check; never automatic.
-_Avoid_: auto-update, sync, upgrade
+Refresh a skill's canonical folder from its source and re-establish its attachments. Triggered manually after an Update check, or automatically by a Skill auto-update policy.
+_Avoid_: sync, upgrade
+
+**Skill auto-update**:
+An Update executed automatically after an automatic Update check because the skill's Skill auto-update policy permits it. The Chinese UI labels it 「自动更新」.
+_Avoid_: background install, unattended upgrade
+
+**Skill auto-update policy**:
+A per-skill, user-enabled authorization that allows Skill auto-updates when the Source supports a verified fixed target and no blocking condition exists. It is identified by Source and item coordinates, not by display name.
+_Avoid_: auto-update setting, subscription
+
+**Auto-update run summary**:
+The recorded outcome of the most recent Skill auto-update run in one Scope, including updated, skipped and failed skills.
+_Avoid_: auto-update history, notification log
 
 **App update**:
 Replace the Skills Box desktop application itself with a newer release, after the user requests it.
@@ -289,11 +313,11 @@ The read-only check for a newer Skills Box release, independent of a scope's man
 _Avoid_: update check, skill update check
 
 **Update candidate**:
-A skill whose upstream version or content fingerprint differs from the one recorded in its lock entry, according to its Source's update policy.
+A skill whose upstream version or content fingerprint differs from the one recorded in its lock entry, according to its Source's version comparison rule.
 _Avoid_: outdated skill, dirty skill
 
 **Update target**:
-The resolved source identity and applicable Git reference or Marketplace version used to check or perform an update. Execution retains the target confirmed by the user.
+The resolved source identity and applicable Git reference or Marketplace version used to check or perform an update. Execution uses the target prepared and verified for that run.
 _Avoid_: source spec, repo ref
 
 **Local modification**:

@@ -1,0 +1,543 @@
+import { useMemo, useRef, useState } from "react";
+import {
+  Copy,
+  Link2,
+  Minus,
+  Plus,
+  Share2,
+  Unlink,
+  X,
+} from "lucide-react";
+import { AgentLogo } from "./agent-logo";
+import { DetachDialog } from "./detach-dialog";
+import { MutationError } from "./mutation/mutation-error";
+import { MutationProgress } from "./mutation/mutation-progress";
+import { UpdateStatus } from "./update-status";
+import { Button } from "./ui/button";
+import { useModalFocus } from "../hooks/use-modal-focus";
+import {
+  attachAgent,
+  detachAgent,
+} from "../lib/api";
+import {
+  ATTACHMENT_LABELS,
+  LOCAL_MODIFICATION_LABELS,
+} from "../lib/inventory-view";
+import {
+  buildMatrix,
+  filterGapRows,
+  matrixCellLabel,
+  sortMatrixRows,
+  type MatrixCell,
+  type MatrixColumn,
+  type MatrixRow,
+  type MatrixSort,
+} from "../lib/mount-matrix";
+import { promiseDriver, useMutation } from "../lib/mutation";
+import type {
+  AppError,
+  InventoryAgent,
+  ScopeId,
+  UpdateViewSkill,
+} from "../lib/types";
+
+interface MountMatrixProps {
+  scope: ScopeId;
+  skills: UpdateViewSkill[];
+  agents: InventoryAgent[];
+  selectedName: string | null;
+  actionsDisabled: boolean;
+  onSelect: (name: string) => void;
+}
+
+interface MatrixTarget {
+  row: MatrixRow;
+  column: MatrixColumn;
+  cell: MatrixCell;
+}
+
+function CellIcon({ cell }: { cell: MatrixCell }) {
+  const className = "size-4";
+  switch (cell.mode) {
+    case "link":
+      return <Link2 className={className} aria-hidden="true" />;
+    case "copy":
+      return <Copy className={className} aria-hidden="true" />;
+    case "native":
+      return <Share2 className={className} aria-hidden="true" />;
+    case "broken":
+      return <Unlink className={className} aria-hidden="true" />;
+    case "missing":
+      return cell.action === "attach" ? (
+        <Plus className={className} aria-hidden="true" />
+      ) : (
+        <Minus className={className} aria-hidden="true" />
+      );
+  }
+}
+
+function MatrixAttachDialog({
+  open,
+  skillName,
+  agentName,
+  targetDir,
+  pending,
+  error,
+  disabled,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  skillName: string;
+  agentName: string;
+  targetDir: string | null;
+  pending: boolean;
+  error: AppError | null;
+  disabled: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+
+  useModalFocus({
+    open,
+    panelRef,
+    initialFocusRef: closeRef,
+    onClose: () => onCloseRef.current(),
+    canClose: () => !pendingRef.current,
+  });
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="modal-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !pending) onClose();
+      }}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="matrix-attach-title"
+        data-testid="matrix-attach-dialog"
+        className="modal-panel max-w-lg"
+      >
+        <div className="modal-head">
+          <div>
+            <h2 id="matrix-attach-title" className="modal-title">
+              <Link2 className="size-4 text-muted-foreground" aria-hidden="true" />
+              挂载到 agent · {skillName}
+            </h2>
+            <p className="modal-sub">
+              为已安装的 skill 追加挂载；canonical 与 lock 保持不变。
+            </p>
+          </div>
+          <Button
+            ref={closeRef}
+            variant="ghost"
+            size="icon"
+            aria-label="关闭挂载确认"
+            disabled={pending}
+            onClick={onClose}
+            className="size-7 shrink-0"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div className="modal-body">
+          <dl className="panel-well">
+            <div className="kv-row">
+              <dt>agent</dt>
+              <dd>{agentName}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>skill</dt>
+              <dd>{skillName}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>agent 目录</dt>
+              <dd className="mono">{targetDir ?? "—"}</dd>
+            </div>
+            <div className="kv-row">
+              <dt>挂载模式</dt>
+              <dd>符号链接</dd>
+            </div>
+          </dl>
+
+          <div className="notice mt-3">
+            <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            由 Skills Box 原生创建，不调用 skills CLI。
+          </div>
+
+          {pending ? (
+            <MutationProgress
+              phase={null}
+              label="执行中"
+              message="正在挂载…"
+              completed={0}
+              total={1}
+              indeterminate
+              cancelling={false}
+            />
+          ) : null}
+
+          <MutationError error={error} testId="matrix-attach-error" monoDetail />
+        </div>
+
+        <div className="modal-foot">
+          <div className="modal-foot-note">只添加此 agent 的挂载。</div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" disabled={pending} onClick={onClose}>
+              取消
+            </Button>
+            <Button
+              size="sm"
+              aria-busy={pending}
+              disabled={pending || disabled}
+              onClick={onConfirm}
+            >
+              {pending ? "正在挂载…" : "确认挂载"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function MountMatrix({
+  scope,
+  skills,
+  agents,
+  selectedName,
+  actionsDisabled,
+  onSelect,
+}: MountMatrixProps) {
+  const [gapsOnly, setGapsOnly] = useState(false);
+  const [sort, setSort] = useState<MatrixSort>("name");
+  const [target, setTarget] = useState<MatrixTarget | null>(null);
+
+  const model = useMemo(() => buildMatrix(skills, agents), [skills, agents]);
+  const rows = useMemo(
+    () => filterGapRows(sortMatrixRows(model.rows, sort), gapsOnly),
+    [model.rows, sort, gapsOnly],
+  );
+
+  const skillId = target?.row.skill.id ?? "";
+  const attachMutation = useMutation({
+    action: "attach",
+    scope,
+    skillId,
+    fallbackFailure: "挂载失败。",
+    fallbackStart: "挂载失败。",
+  });
+  const detachMutation = useMutation({
+    action: "detach",
+    scope,
+    skillId,
+    fallbackFailure: "断开失败。",
+    fallbackStart: "断开失败。",
+  });
+
+  const openCell = (row: MatrixRow, column: MatrixColumn, cell: MatrixCell) => {
+    if (cell.action === "none" || actionsDisabled) return;
+    attachMutation.reset();
+    detachMutation.reset();
+    setTarget({ row, column, cell });
+  };
+
+  const closeTarget = () => {
+    if (attachMutation.state.running || detachMutation.state.running) return;
+    setTarget(null);
+  };
+
+  const confirmAttach = async () => {
+    if (!target || target.cell.action !== "attach" || actionsDisabled) return;
+    const outcome = await attachMutation.start(
+      promiseDriver({
+        total: 1,
+        message: `正在挂载到 ${target.column.displayName}…`,
+        indeterminate: false,
+        run: async () => {
+          await attachAgent(
+            target.row.skill.id,
+            target.column.agentId,
+            scope,
+          );
+          return {
+            rows: [
+              {
+                name: target.column.displayName,
+                status: "success" as const,
+                statusLabel: "已挂载",
+              },
+            ],
+          };
+        },
+      }),
+    );
+    if (outcome?.outcome === "success") setTarget(null);
+  };
+
+  const confirmDetach = async () => {
+    if (!target || target.cell.action !== "detach" || actionsDisabled) return;
+    const attachment = target.cell.attachment;
+    if (!attachment) return;
+    const outcome = await detachMutation.start(
+      promiseDriver({
+        total: 1,
+        message: `正在从 ${target.column.displayName} 断开…`,
+        indeterminate: false,
+        run: async () => {
+          const result = await detachAgent(
+            target.row.skill.id,
+            attachment.agentId,
+            scope,
+          );
+          return {
+            rows: [
+              {
+                name: target.column.displayName,
+                status: "success" as const,
+                statusLabel: "已断开",
+                backupPath: result.backupPath,
+              },
+            ],
+            backupPath: result.backupPath,
+          };
+        },
+      }),
+    );
+    if (outcome?.outcome === "success") setTarget(null);
+  };
+
+  const attachTarget =
+    target?.cell.action === "attach" ? target : null;
+  const detachTarget =
+    target?.cell.action === "detach" ? target : null;
+
+  return (
+    <section aria-label="挂载矩阵" className="mount-matrix-pane">
+      <div className="matrix-toolbar">
+        <Button
+          variant={gapsOnly ? "default" : "outline"}
+          size="sm"
+          data-testid="matrix-gap-filter"
+          aria-pressed={gapsOnly}
+          onClick={() => setGapsOnly((current) => !current)}
+        >
+          只看缺口（{model.gapCount}）
+        </Button>
+        <select
+          aria-label="矩阵排序"
+          value={sort}
+          onChange={(event) => setSort(event.target.value as MatrixSort)}
+          className="toolbar-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
+        >
+          <option value="name">名称</option>
+          <option value="recent">最近更新</option>
+        </select>
+        <details className="matrix-legend">
+          <summary>图例</summary>
+          <div className="matrix-legend-panel">
+            {(["link", "copy", "native", "broken"] as const).map((mode) => (
+              <span key={mode}>
+                <CellIcon
+                  cell={{
+                    mode,
+                    attachment: null,
+                    action: "none",
+                    reason: null,
+                  }}
+                />
+                {ATTACHMENT_LABELS[mode]}
+              </span>
+            ))}
+            <span>
+              <Plus className="size-4" aria-hidden="true" />
+              未挂载（可挂载）
+            </span>
+            <span>
+              <Minus className="size-4" aria-hidden="true" />
+              不可操作
+            </span>
+          </div>
+        </details>
+        <span className="matrix-summary">
+          {rows.length} / {model.rows.length} 个 Skill · {model.columns.length}{" "}
+          个 Agent · {model.gapCount} 个缺口
+        </span>
+      </div>
+
+      {model.columns.length === 0 ? (
+        <div className="matrix-empty" role="status">
+          <p>当前 Scope 没有可挂载的 Agent。</p>
+          <p>
+            矩阵只显示已检测到、非 universal/shared 的挂载目标。可先在 Agents
+            页或设置中添加 Agent。
+          </p>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="matrix-empty" role="status">
+          <p>{gapsOnly ? "当前没有挂载缺口。" : "没有匹配的 Skill。"}</p>
+          {gapsOnly ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setGapsOnly(false)}
+            >
+              显示全部
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="mount-matrix-scroll">
+          <table className="mount-matrix" data-testid="mount-matrix">
+            <thead>
+              <tr>
+                <th scope="col" className="matrix-name-col">
+                  Skill
+                </th>
+                {model.columns.map((column) => (
+                  <th
+                    key={column.agentId}
+                    scope="col"
+                    title={column.globalSkillsDir ?? undefined}
+                  >
+                    <span className="matrix-agent">
+                      <AgentLogo
+                        agentId={column.agentId}
+                        agentName={column.displayName}
+                        className="matrix-agent-logo"
+                      />
+                      <span className="matrix-agent-name">
+                        {column.displayName}
+                      </span>
+                    </span>
+                  </th>
+                ))}
+                <th scope="col" aria-hidden="true" className="matrix-filler" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr
+                  key={row.skill.id}
+                  data-selected={row.skill.name === selectedName}
+                  data-skill-name={row.skill.name}
+                  onClick={() => onSelect(row.skill.name)}
+                >
+                  <th scope="row" className="matrix-name-col">
+                    <button
+                      type="button"
+                      className="matrix-skill-button"
+                      aria-label={`选中 ${row.skill.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSelect(row.skill.name);
+                      }}
+                    >
+                      <span className="matrix-skill-name">
+                        {row.skill.name}
+                      </span>
+                      <span className="matrix-skill-desc">
+                        {row.skill.description ?? "—"}
+                      </span>
+                      <span className="matrix-skill-meta">
+                        <UpdateStatus
+                          skill={row.skill}
+                          testId={`matrix-update-${row.skill.name}`}
+                        />
+                        {row.skill.management === "unmanaged" ? (
+                          <span className="skill-note">未受管</span>
+                        ) : null}
+                        {row.skill.management === "copy_only" ? (
+                          <span className="skill-note">仅副本</span>
+                        ) : null}
+                        {row.skill.management !== "unmanaged" &&
+                        row.skill.localModification !== "clean" ? (
+                          <span className="skill-note" data-tone="warning">
+                            {LOCAL_MODIFICATION_LABELS[row.skill.localModification]}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  </th>
+                  {row.cells.map((cell, index) => {
+                    const column = model.columns[index]!;
+                    const label = matrixCellLabel(cell);
+                    const title =
+                      cell.reason ??
+                      (actionsDisabled ? "当前无法开始写入操作" : label);
+                    return (
+                      <td key={column.agentId}>
+                        <button
+                          type="button"
+                          className="matrix-cell"
+                          data-mode={cell.mode}
+                          data-action={cell.action}
+                          data-testid={`matrix-cell-${row.skill.name}-${column.agentId}`}
+                          disabled={cell.action === "none" || actionsDisabled}
+                          title={title}
+                          aria-label={`${row.skill.name} · ${column.displayName}：${label}${cell.reason ? `，${cell.reason}` : ""}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openCell(row, column, cell);
+                          }}
+                        >
+                          <CellIcon cell={cell} />
+                        </button>
+                      </td>
+                    );
+                  })}
+                  <td aria-hidden="true" className="matrix-filler" />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <MatrixAttachDialog
+        open={attachTarget !== null}
+        skillName={attachTarget?.row.skill.name ?? ""}
+        agentName={attachTarget?.column.displayName ?? ""}
+        targetDir={attachTarget?.column.globalSkillsDir ?? null}
+        pending={attachMutation.state.running}
+        error={attachMutation.state.startError ?? attachMutation.state.error}
+        disabled={actionsDisabled}
+        onClose={closeTarget}
+        onConfirm={() => void confirmAttach()}
+      />
+
+      <DetachDialog
+        open={detachTarget !== null}
+        skillName={detachTarget?.row.skill.name ?? ""}
+        canonicalPath={detachTarget?.row.skill.canonicalPath ?? null}
+        target={detachTarget?.cell.attachment ?? null}
+        otherAttachments={
+          detachTarget
+            ? detachTarget.row.skill.attachments.filter(
+                (attachment) =>
+                  attachment.agentId !== detachTarget.cell.attachment?.agentId,
+              )
+            : []
+        }
+        pending={detachMutation.state.running}
+        progressMessage={detachMutation.state.message}
+        error={detachMutation.state.startError ?? detachMutation.state.error}
+        disabled={actionsDisabled}
+        onClose={closeTarget}
+        onConfirm={() => void confirmDetach()}
+      />
+    </section>
+  );
+}

@@ -12,6 +12,7 @@ import { MutationError } from "./mutation/mutation-error";
 import { MutationProgress } from "./mutation/mutation-progress";
 import { MutationResult } from "./mutation/mutation-result";
 import { useModalFocus } from "../hooks/use-modal-focus";
+import { useSkillAutoUpdateStateQuery } from "../hooks/use-skill-auto-update";
 import { asAppError, previewUpdateChanges, startUpdate } from "../lib/api";
 import {
   UPDATE_REASON_ORDER,
@@ -23,6 +24,7 @@ import {
 } from "../lib/inventory-view";
 import { taskEventDriver, useMutation } from "../lib/mutation";
 import type { AppError, ScopeId, UpdateChangePreview } from "../lib/types";
+import { GLOBAL_SCOPE } from "../lib/types";
 import { useCliCommandPreview } from "../hooks/use-cli-commands";
 import { ActualCliCommands, CliCommandPreviewList, CliPreviewHelp, CliPreviewStatus, CliRetryControl } from "./cli-command-display";
 import { CommandHelp } from "./ui/command-help";
@@ -63,6 +65,14 @@ export function UpdateDialog({
     fallbackFailure: "更新失败，请重试。",
     fallbackStart: "无法开始更新，请稍后重试。",
   });
+  const autoUpdate = useSkillAutoUpdateStateQuery(GLOBAL_SCOPE);
+  const autoUpdateNames = new Set(
+    scope === GLOBAL_SCOPE
+      ? (autoUpdate.data?.policies ?? [])
+          .filter((policy) => policy.status === "active")
+          .map((policy) => policy.skillName)
+      : [],
+  );
   const {
     taskId,
     running,
@@ -429,6 +439,9 @@ export function UpdateDialog({
                 </div>
                 <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
                   仅包含受管、本地干净且来源可更新的 skill；将串行执行。
+                  {autoUpdateNames.size > 0
+                    ? "标记「自动」的 skill 已开启自动更新；手动检查不会触发写入，将在下次自动检查执行。"
+                    : null}
                 </p>
                 {summary.candidates.length === 0 ? (
                   <p className="mt-2 text-[12px] text-muted-foreground">
@@ -447,6 +460,11 @@ export function UpdateDialog({
                         <span className="ml-1 text-muted-foreground">
                           {skill.source ?? "来源未知"}
                         </span>
+                        {autoUpdateNames.has(skill.name) ? (
+                          <Badge variant="default" className="ml-1">
+                            自动
+                          </Badge>
+                        ) : null}
                         {copyCandidates.has(skill.name) ? (
                           <Badge variant="warning" className="ml-1">
                             copy → symlink

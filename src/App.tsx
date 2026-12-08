@@ -40,6 +40,7 @@ import { SkillListPane } from "./components/skill-list-pane";
 import { UninstallDialog } from "./components/uninstall-dialog";
 import { UpdateDialog } from "./components/update-dialog";
 import { useAutoUpdateCheck } from "./hooks/use-auto-update-check";
+import { useSkillAutoUpdate } from "./hooks/use-skill-auto-update";
 import {
   environmentQueryKey,
   useEnvironmentQuery,
@@ -323,7 +324,12 @@ function App() {
   const mutationsEnabled =
     (report?.mutationsEnabled ?? false) && !actionsDisabled;
 
-  const mutateCheckUpdates = checkUpdates.mutate;
+  const skillAutoUpdate = useSkillAutoUpdate({
+    activeScope: scope,
+    enabled: !quitting,
+  });
+  const mutateAutoCheck = checkUpdates.mutateWithCompletion;
+  const onAutoCheckComplete = skillAutoUpdate.onAutoCheckComplete;
   const runAutoCheck = useCallback(async () => {
     try {
       const active = await getActiveMutation();
@@ -331,8 +337,10 @@ function App() {
     } catch {
       return false;
     }
-    return mutateCheckUpdates();
-  }, [mutateCheckUpdates]);
+    return mutateAutoCheck(
+      scope === GLOBAL_SCOPE ? onAutoCheckComplete : undefined,
+    );
+  }, [mutateAutoCheck, scope, onAutoCheckComplete]);
 
   useAutoUpdateCheck({
     scope,
@@ -368,9 +376,9 @@ function App() {
 
   const handleCheckUpdates = useCallback(
     (skillIds?: string[]) => {
-      return mutateCheckUpdates(skillIds);
+      return checkUpdates.mutate(skillIds);
     },
-    [mutateCheckUpdates],
+    [checkUpdates.mutate],
   );
 
   const handleRetryInventory = () => {
@@ -383,7 +391,7 @@ function App() {
 
   const handleRefreshProject = () => {
     void inventoryQuery.refetch();
-    mutateCheckUpdates();
+    checkUpdates.mutate();
   };
 
   const handleClearFilters = useCallback(() => {

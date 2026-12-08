@@ -23,6 +23,7 @@ import {
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { AttachDialog } from "./attach-dialog";
+import { SkillAutoUpdateControl } from "./skill-auto-update-control";
 import { DetachDialog } from "./detach-dialog";
 import { asAppError, detachAgent } from "../lib/api";
 import { isMarketplaceRecordSource } from "../lib/marketplace";
@@ -832,6 +833,12 @@ export const DetailPane = memo(function DetailPane({
                 </ul>
               )}
             </section>
+
+            <SkillAutoUpdateControl
+              scope={scope}
+              skill={skill}
+              disabled={actionsDisabled}
+            />
 
             {detail ? (
               <section className="detail-section">
