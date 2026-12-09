@@ -1,6 +1,8 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { mutation } from "../i18n/locales/zh-CN/mutation";
 import {
   batchTargetLabel,
-  BATCH_SUCCESS_LABELS,
+  BATCH_SUCCESS_KEYS,
   type BatchResult,
 } from "./batch";
 //! One mutation surface for task state, results and refresh.
@@ -15,7 +17,7 @@ import { useCallback, useReducer, useRef } from "react";
 import type { MutableRefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { asAppError, cancelTask, fallbackError } from "./api";
-import { TASK_SKILL_STATUS_LABELS } from "./task-labels";
+import { TASK_SKILL_STATUS_KEYS } from "./task-labels";
 import type {
   AppError,
   MutationKind,
@@ -28,14 +30,14 @@ import type {
 import { refreshMutationQueries } from "./mutation-refresh";
 import type { MutationRefreshOptions } from "./mutation-refresh";
 
-export const MUTATION_KIND_LABELS: Record<MutationKind, string> = {
-  native_plugin: "原生插件操作",
-  independent_mcp: "MCP 操作",
-  install: "安装",
-  update: "更新",
-  uninstall: "卸载",
-  batch: "批量操作",
-};
+export const MUTATION_KIND_LABELS = {
+  native_plugin: "kind.native_plugin",
+  independent_mcp: "kind.independent_mcp",
+  install: "kind.install",
+  update: "kind.update",
+  uninstall: "kind.uninstall",
+  batch: "kind.batch",
+} as const satisfies Record<MutationKind, LeafKeys<typeof mutation>>;
 
 export type MutationAction =
   | "install"
@@ -58,12 +60,18 @@ export type MutationOutcome = TaskResult["overall"];
 
 export type MutationRowStatus = "success" | "skipped" | "failed";
 
+/** The `row.*` half of the mutation catalog, which a row may name. */
+export type MutationRowLabelKey = Extract<
+  LeafKeys<typeof mutation>,
+  `row.${string}`
+>;
+
 export interface MutationRow {
   name: string;
   /** Normalized tone used for colors and retry eligibility. */
   status: MutationRowStatus;
-  /** Backend vocabulary for the row ("已更新", "已卸载", …). */
-  statusLabel: string;
+  /** Catalog key for the row outcome; the view translates it at render. */
+  statusKey: MutationRowLabelKey;
   /** Original CLI status; native rows leave it unset. */
   taskStatus?: TaskSkillStatus;
   error?: AppError;
@@ -83,97 +91,40 @@ export interface MutationResultView {
   batch?: BatchResult;
 }
 
-const HEADING_LABELS: Record<
-  MutationAction,
-  Record<MutationOutcome, string>
-> = {
-  clean_records: { success: "记录清理完成", partial: "记录部分清理", failed: "记录清理失败", cancelled: "记录清理已停止" },
-  restore: { success: "skill 恢复完成", partial: "skill 部分恢复", failed: "skill 恢复失败", cancelled: "skill 恢复已停止" },
-  install: {
-    success: "安装完成",
-    partial: "安装部分失败",
-    failed: "安装失败",
-    cancelled: "安装已取消",
-  },
-  update: {
-    success: "更新完成",
-    partial: "更新部分失败",
-    failed: "更新失败",
-    cancelled: "更新已取消",
-  },
-  uninstall: {
-    success: "卸载完成",
-    partial: "卸载部分完成",
-    failed: "卸载失败",
-    cancelled: "卸载已取消",
-  },
-  uninstall_agents: {
-    success: "移除完成",
-    partial: "移除部分完成",
-    failed: "移除失败",
-    cancelled: "移除已停止",
-  },
-  attach: {
-    success: "挂载完成",
-    partial: "挂载部分失败",
-    failed: "挂载失败",
-    cancelled: "挂载已取消",
-  },
-  detach: {
-    success: "断开完成",
-    partial: "断开部分失败",
-    failed: "断开失败",
-    cancelled: "断开已取消",
-  },
-  copy_to_project: {
-    success: "复制到项目完成",
-    partial: "复制与挂载部分完成",
-    failed: "复制到项目失败",
-    cancelled: "复制到项目已停止",
-  },
-  manage_add: {
-    success: "已添加 agent",
-    partial: "添加部分失败",
-    failed: "添加失败",
-    cancelled: "添加已取消",
-  },
-  manage_remove: {
-    success: "已删除 agent",
-    partial: "删除部分失败",
-    failed: "删除失败",
-    cancelled: "删除已取消",
-  },
-  project_add: {
-    success: "已添加项目",
-    partial: "添加项目部分失败",
-    failed: "添加项目失败",
-    cancelled: "添加项目已取消",
-  },
-  project_relocate: {
-    success: "已重新定位项目",
-    partial: "重新定位部分失败",
-    failed: "重新定位失败",
-    cancelled: "重新定位已取消",
-  },
-  project_forget: {
-    success: "已遗忘项目",
-    partial: "遗忘项目部分失败",
-    failed: "遗忘项目失败",
-    cancelled: "遗忘项目已取消",
-  },
-  preview: {
-    success: "预览完成",
-    partial: "预览部分失败",
-    failed: "预览失败",
-    cancelled: "预览已取消",
-  },
-};
+const heading = (action: MutationAction) =>
+  ({
+    success: `heading.${action}.success`,
+    partial: `heading.${action}.partial`,
+    failed: `heading.${action}.failed`,
+    cancelled: `heading.${action}.cancelled`,
+  }) as const;
 
-export function mutationHeading(
+const HEADING_KEYS = {
+  clean_records: heading("clean_records"),
+  restore: heading("restore"),
+  install: heading("install"),
+  update: heading("update"),
+  uninstall: heading("uninstall"),
+  uninstall_agents: heading("uninstall_agents"),
+  attach: heading("attach"),
+  detach: heading("detach"),
+  copy_to_project: heading("copy_to_project"),
+  manage_add: heading("manage_add"),
+  manage_remove: heading("manage_remove"),
+  project_add: heading("project_add"),
+  project_relocate: heading("project_relocate"),
+  project_forget: heading("project_forget"),
+  preview: heading("preview"),
+} as const satisfies Record<
+  MutationAction,
+  Record<MutationOutcome, LeafKeys<typeof mutation>>
+>;
+
+export function mutationHeadingKey(
   action: MutationAction,
   outcome: MutationOutcome,
-): string {
-  return HEADING_LABELS[action][outcome];
+) {
+  return HEADING_KEYS[action][outcome];
 }
 
 function normalizedRowStatus(status: TaskSkillStatus): MutationRowStatus {
@@ -196,14 +147,14 @@ export function normalizeTaskResult(result: TaskResult): MutationResultView {
           name: batchTargetLabel(row),
           status:
             row.status === "not_executed" ? ("skipped" as const) : row.status,
-          statusLabel:
+          statusKey:
             row.status === "success"
-              ? row.operation === "attach" ? "已挂载" : BATCH_SUCCESS_LABELS[result.batch!.action]
+              ? row.operation === "attach" ? "row.attached" : BATCH_SUCCESS_KEYS[result.batch!.action]
               : row.status === "failed"
-                ? "失败"
+                ? "row.failed"
                 : row.status === "skipped"
-                  ? "跳过"
-                  : "未执行",
+                  ? "row.skipped"
+                  : "row.not_executed",
           error: row.error ?? undefined,
           reason:
             row.status === "not_executed"
@@ -214,7 +165,7 @@ export function normalizeTaskResult(result: TaskResult): MutationResultView {
       : result.skills.map((skill) => ({
       name: skill.name,
       status: normalizedRowStatus(skill.status),
-      statusLabel: TASK_SKILL_STATUS_LABELS[skill.status],
+      statusKey: TASK_SKILL_STATUS_KEYS[skill.status],
       taskStatus: skill.status,
       error: skill.error,
       backupPath: skill.backupPath,

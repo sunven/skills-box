@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { formatNumber } from "../i18n/format";
 import { useQuery } from "@tanstack/react-query";
 import { TitlebarBack } from "./app-titlebar";
 import {
@@ -221,9 +222,9 @@ export function ClawHubMetrics({ metrics }: { metrics: ClawHubMetricsValue }) {
         <span
           key={key}
           role="group"
-          aria-label={`${label}：${count.toLocaleString()}`}
+          aria-label={`${label}：${formatNumber(count)}`}
         >
-          {label} {count.toLocaleString()}
+          {label} {formatNumber(count)}
         </span>
       ))}
     </div>

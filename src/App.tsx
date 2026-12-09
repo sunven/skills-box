@@ -1,4 +1,5 @@
 import { AgentsPage } from "./components/agents-page";
+import { useTranslation } from "react-i18next";
 import { NativePluginsPage } from "./components/native-plugins-page";
 import { ExpertPackProvider } from "./components/expert-pack-context";
 import { MarketplacePage } from "./components/marketplace-page";
@@ -98,6 +99,7 @@ const EMPTY_PROJECTS: ProjectEntry[] = [];
 const EMPTY_WARNINGS: string[] = [];
 
 function App() {
+  const { t } = useTranslation("app");
   useCliCommandSubscription();
   const queryClient = useQueryClient();
   const environment = useEnvironmentQuery();
@@ -290,7 +292,7 @@ function App() {
     } catch (error) {
       setQuitting(false);
       setExitError(
-        (asAppError(error) ?? fallbackError("无法退出应用。")).message,
+        (asAppError(error) ?? fallbackError(t("quitFailed"))).message,
       );
     }
   };
@@ -440,7 +442,7 @@ function App() {
           queryClient.invalidateQueries({ queryKey: projectsQueryKey }),
         )
         .catch((error: unknown) => {
-          const typed = asAppError(error) ?? fallbackError("无法保存当前作用域。");
+          const typed = asAppError(error) ?? fallbackError(t("saveScopeFailed"));
           setScopeNotice(typed.message);
         });
     },
@@ -542,7 +544,7 @@ function App() {
         onOpenSettings={() => { setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsSection("github"); setSettingsOpen(true); setDiscoveryEntry(null); }}
       />
       {appUpdate.critical ? (
-        <p className="notice" role="status">正在安装应用更新并准备重启，暂时无法关闭应用或开始新的写入。</p>
+        <p className="notice" role="status">{t("installingUpdate")}</p>
       ) : null}
       <AppHeader
         inert={marketplaceInstallOpen}
@@ -599,7 +601,7 @@ function App() {
           key={packEntry?.key ?? "marketplace"}
           initialPack={packEntry}
           scope={scope}
-          scopeLabel={scope === GLOBAL_SCOPE ? "全局" : `项目 · ${activeProject?.displayName ?? "当前项目"}`}
+          scopeLabel={scope === GLOBAL_SCOPE ? t("globalScope") : t("projectScope", { name: activeProject?.displayName ?? t("currentProject") })}
           snapshot={snapshot}
           disabled={actionsDisabled || !snapshot}
           gitEnabled={mutationsEnabled}
@@ -631,10 +633,10 @@ function App() {
           </div>
           <button
             type="button"
-            aria-label="关闭项目变更提示"
+            aria-label={t("closeProjectNotice")}
             onClick={() => setProjectWarnings([])}
           >
-            关闭
+            {t("close")}
           </button>
         </div>
       ) : null}
@@ -782,7 +784,7 @@ function App() {
         }}
         onClose={() => setAnomaliesOpen(false)}
       />
-      {staleRecordsOpen ? <StaleRecordsDialog scope={scope} scopeLabel={activeProject?.displayName ?? "全局"} disabled={actionsDisabled}
+      {staleRecordsOpen ? <StaleRecordsDialog scope={scope} scopeLabel={activeProject?.displayName ?? t("globalScope")} disabled={actionsDisabled}
         onClose={() => setStaleRecordsOpen(false)}
         onSelect={(selection) => { setStaleRecordsOpen(false); setBatchSucceededIds(new Set()); setBatchSelection({ ...selection, scope }); }} /> : null}
       {!appUpdate.critical && view.updateDialog ? (
@@ -798,7 +800,7 @@ function App() {
           key={`${batchSelection.scope}:${batchSelection.action}`}
           selection={batchSelection}
           scope={batchSelection.scope}
-          scopeLabel={activeProject?.displayName ?? "全局"}
+          scopeLabel={activeProject?.displayName ?? t("globalScope")}
           agents={
             (batchSelection.action === "detach" || batchSelection.action === "uninstall"
               ? snapshot?.agents

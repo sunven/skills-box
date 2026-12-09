@@ -187,7 +187,7 @@ export function ExtraAgentSettings({
               {
                 name: added.displayName,
                 status: "success" as const,
-                statusLabel: "已添加",
+                statusKey: "row.added",
               },
             ],
           };
@@ -231,7 +231,7 @@ export function ExtraAgentSettings({
               {
                 name: updated.displayName,
                 status: "success" as const,
-                statusLabel: "已更新",
+                statusKey: "row.updated",
               },
             ],
           };
@@ -269,7 +269,7 @@ export function ExtraAgentSettings({
               {
                 name: result.displayName,
                 status: "success" as const,
-                statusLabel: "已删除",
+                statusKey: "row.deleted",
               },
             ],
           };

@@ -66,7 +66,7 @@ pub fn install_preview(
         &layout.scope,
         "install",
         vec![CliCommandEntry {
-            name: plan.skills.join("、"),
+            name: crate::i18n::join_list(&plan.skills),
             command: Some(display_command(&spec)),
             reason: None,
         }],

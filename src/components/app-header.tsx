@@ -1,5 +1,6 @@
 import { ArrowUpCircle, Download, RefreshCw, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import type { AppError, UpdateCheckReport } from "../lib/types";
 import { formatEpochDateTime, type LastCheckSummary } from "../lib/update-view";
@@ -76,33 +77,34 @@ export function AppHeader({
   onToggleFilters,
   scopeSwitcher,
 }: AppHeaderProps) {
+  const { t } = useTranslation("nav");
   const skillsOpen = !settingsOpen && !discoveryOpen && !marketplaceOpen && !pluginsOpen && !agentsOpen;
   const failedSources = lastCheck?.failedSourceCount ?? 0;
   const outcomeSuffix =
     lastCheck?.outcome === "failed"
-      ? "（失败）"
+      ? t("suffix.failed")
       : lastCheck?.outcome === "partial"
         ? failedSources > 0
-          ? "（部分失败）"
-          : "（有来源未检查）"
+          ? t("suffix.partial")
+          : t("suffix.unchecked")
         : "";
   const lastCheckLabel = lastCheck
-    ? `上次检查：${formatEpochDateTime(lastCheck.lastAttemptAt)}${outcomeSuffix}`
-    : "尚未检查更新";
+    ? t("lastCheck", { time: formatEpochDateTime(lastCheck.lastAttemptAt), suffix: outcomeSuffix })
+    : t("neverChecked");
   const lastCheckTooltip = [
     lastCheck?.lastSuccessAt != null
-      ? `上次成功检查：${formatEpochDateTime(lastCheck.lastSuccessAt)}`
-      : "尚无成功检查记录",
-    failedSources > 0 ? `${failedSources} 个来源本次检查失败` : null,
+      ? t("lastSuccess", { time: formatEpochDateTime(lastCheck.lastSuccessAt) })
+      : t("noSuccess"),
+    failedSources > 0 ? t("failedSources", { count: failedSources }) : null,
     lastCheck?.cachedSourceCount
-      ? `${lastCheck.cachedSourceCount} 个来源来自 6 小时缓存`
+      ? t("cachedSources", { count: lastCheck.cachedSourceCount })
       : null,
     lastCheck?.skippedSourceCount
-      ? `${lastCheck.skippedSourceCount} 个来源因上限未检查`
+      ? t("skippedSources", { count: lastCheck.skippedSourceCount })
       : null,
     ...(lastCheck?.warnings ?? []),
     updateError?.message ?? null,
-    "启动和每 6 小时自动检查，也可手动触发",
+    t("autoCheckNote"),
   ]
     .filter(Boolean)
     .join("\n");
@@ -114,7 +116,7 @@ export function AppHeader({
           variant="ghost"
           size="icon"
           className="rail-toggle"
-          aria-label="打开筛选"
+          aria-label={t("openFilter")}
           aria-expanded={filtersOpen}
           onClick={onToggleFilters}
         >
@@ -126,12 +128,12 @@ export function AppHeader({
         {scopeSwitcher}
       </div>
 
-      <nav className="topbar-nav" aria-label="功能导航">
+      <nav className="topbar-nav" aria-label={t("ariaLabel")}>
         <button type="button" className="topbar-tab" aria-pressed={agentsOpen} onClick={onOpenAgents}>Agents</button>
-        <button type="button" className="topbar-tab" aria-pressed={skillsOpen} onClick={onReturnToSkills}>技能</button>
-        <button type="button" className="topbar-tab" aria-pressed={pluginsOpen} onClick={onOpenPlugins}>插件</button>
-        <button type="button" className="topbar-tab" aria-pressed={marketplaceOpen} onClick={onOpenMarketplace}>技能市场</button>
-        <button type="button" className="topbar-tab" onClick={onOpenDiscovery} aria-label={`发现 (${discoveryCount})`} aria-pressed={discoveryOpen}>发现{discoveryCount > 0 ? <span className="discovery-count" data-testid="discovery-badge">{discoveryCount}</span> : null}</button>
+        <button type="button" className="topbar-tab" aria-pressed={skillsOpen} onClick={onReturnToSkills}>{t("skills")}</button>
+        <button type="button" className="topbar-tab" aria-pressed={pluginsOpen} onClick={onOpenPlugins}>{t("plugins")}</button>
+        <button type="button" className="topbar-tab" aria-pressed={marketplaceOpen} onClick={onOpenMarketplace}>{t("marketplace")}</button>
+        <button type="button" className="topbar-tab" onClick={onOpenDiscovery} aria-label={t("discoveryLabel", { count: discoveryCount })} aria-pressed={discoveryOpen}>{t("discovery")}{discoveryCount > 0 ? <span className="discovery-count" data-testid="discovery-badge">{discoveryCount}</span> : null}</button>
       </nav>
 
       <div className="topbar-actions">
@@ -143,9 +145,9 @@ export function AppHeader({
           className="topbar-stamp"
         >
           {checkingUpdates
-            ? "正在检查…"
+            ? t("checking")
             : updateError
-              ? `更新检查失败：${updateError.message}`
+              ? t("checkFailed", { message: updateError.message })
               : lastCheckLabel}
         </span>
         <Button
@@ -154,30 +156,30 @@ export function AppHeader({
           disabled={!updatesEnabled || checkingUpdates}
           aria-busy={checkingUpdates}
           onClick={onCheckUpdates}
-          aria-label="检查更新"
-          title="只读检查更新；不会运行 skills check / skills update"
+          aria-label={t("checkUpdates")}
+          title={t("checkUpdatesTitle")}
         >
           <RefreshCw
             className={checkingUpdates ? "size-4 animate-spin" : "size-4"}
             aria-hidden="true"
           />
-          <span className="btn-label">检查更新</span>
+          <span className="btn-label">{t("checkUpdates")}</span>
         </Button>
         <Button
           variant="outline"
           size="sm"
           disabled={!updateReport}
           onClick={onUpdateAll}
-          aria-label={`更新全部 (${updateCandidateCount})`}
+          aria-label={t("updateAllLabel", { count: updateCandidateCount })}
           title={
             updateReport
-              ? "查看更新候选与跳过项，备份后逐个执行更新"
-              : "请先检查更新"
+              ? t("updateAllHint")
+              : t("checkFirst")
           }
         >
           <ArrowUpCircle className="size-4" aria-hidden="true" />
           <span className="btn-label">
-            更新全部
+            {t("updateAll")}
             {updateCandidateCount > 0 ? ` (${updateCandidateCount})` : ""}
           </span>
         </Button>
@@ -187,12 +189,12 @@ export function AppHeader({
           onClick={onInstall}
           title={
             mutationsEnabled
-              ? "安装 skill"
-              : "环境未就绪，安装等变更操作已禁用"
+              ? t("installSkill")
+              : t("envNotReady")
           }
         >
           <Download className="size-4" aria-hidden="true" />
-          安装 skill
+          {t("installSkill")}
         </Button>
         </> : null}
       </div>

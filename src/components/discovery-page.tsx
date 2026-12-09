@@ -1,4 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Download, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -25,6 +26,7 @@ function SourceAddress({ source }: { source: string }) {
   return <span className="mono discovery-source-address" title={source.startsWith("https://") ? source : `https://github.com/${source}`}>{source}</span>;
 }
 export function DiscoveryPage({ discovery, scope, projects, mutationsEnabled, writesDisabled = false, onSelectScope, onInstall, initialFilter, initialSource }: Props) {
+  const { t } = useTranslation("discovery");
   const { query, pending, error } = discovery;
   const data = query.data;
   const [filter, setFilter] = useState<DiscoveryFilter>(initialFilter);
@@ -90,7 +92,7 @@ export function DiscoveryPage({ discovery, scope, projects, mutationsEnabled, wr
           {visible.map((skill) => <article key={discoveryKey(skill.id)} className="discovery-row" data-selected={selected === discoveryKey(skill.id) ? "true" : undefined}>
             <div className="min-w-0"><button className="discovery-name" onClick={() => { setSelected(discoveryKey(skill.id)); if (!writesDisabled) void discovery.acknowledge([skill.id]); }}>{skill.name}</button>{skill.unread ? <span className="discovery-new">新增</span> : null}
               <p className="discovery-description">{skill.description || "暂无描述"}</p>
-              <div className="discovery-meta"><SourceAddress source={skill.id.source} />{skill.group ? <span>{skill.group}</span> : null}<span>{installationLabels[installationFor(skill, scope)]}</span>
+              <div className="discovery-meta"><SourceAddress source={skill.id.source} />{skill.group ? <span>{skill.group}</span> : null}<span>{t(installationLabels[installationFor(skill, scope)])}</span>
                 {skill.installations.filter((s) => s.scope !== scope && s.status === "installed").map((s) => <span key={s.scope}>{s.label} 已安装</span>)}
               </div>{skill.installIssue ? <p className="text-xs text-destructive">{skill.installIssue}</p> : null}
             </div>
@@ -102,7 +104,7 @@ export function DiscoveryPage({ discovery, scope, projects, mutationsEnabled, wr
           <div className="flex items-center justify-between gap-3"><h2>{detail.name}</h2><Button variant="ghost" size="icon" aria-label="关闭发现详情" onClick={() => setSelected(null)}><X aria-hidden="true" /></Button></div>
           <p className="discovery-detail-description">{detail.description || "暂无描述"}</p>
           <dl><dt>来源</dt><dd><SourceAddress source={detail.id.source} /></dd>{detail.group ? <><dt>分组</dt><dd>{detail.group}</dd></> : null}<dt>首次观察</dt><dd>{formatEpochDateTime(detail.firstSeenAt)}</dd></dl>
-          <h3>各作用域安装状态</h3><ul>{detail.installations.map((s) => <li key={s.scope}><span>{s.label}</span><span>{installationLabels[s.status]}</span></li>)}</ul>
+          <h3>各作用域安装状态</h3><ul>{detail.installations.map((s) => <li key={s.scope}><span>{s.label}</span><span>{t(installationLabels[s.status])}</span></li>)}</ul>
           {detail.installIssue ? <p className="text-destructive">{detail.installIssue}</p> : null}
           <Button className="mt-4" disabled={!canInstall(detail)} onClick={() => install(detail)}>安装到当前作用域</Button>
         </aside> : null}

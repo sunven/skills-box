@@ -633,7 +633,7 @@ impl MutationAction for UpdateAction {
                 return Err(AppError::auto_update_ineligible(format!(
                     "自动更新跳过 {}：存在 copy 挂载（{}）。",
                     item.name,
-                    item.copy_agents.join("、")
+                    crate::i18n::join_list(&item.copy_agents)
                 )));
             }
             if item
@@ -664,7 +664,7 @@ impl MutationAction for UpdateAction {
         if !item.copy_agents.is_empty() {
             warnings.push(AppError::update_copy_to_symlink(
                 &item.name,
-                &item.copy_agents.join("、"),
+                &crate::i18n::join_list(&item.copy_agents),
             ));
         }
 

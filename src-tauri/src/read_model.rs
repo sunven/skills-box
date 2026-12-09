@@ -752,13 +752,14 @@ fn resolve_root_in_catalog(
             .filter(|attachment| attachment.mode == AttachmentMode::Copy)
             .collect();
         if copies.len() > 1 {
-            let detail = copies
-                .iter()
-                .map(|attachment| {
-                    format!("{}（{}）", attachment.path.display(), attachment.agent_name)
-                })
-                .collect::<Vec<_>>()
-                .join("、");
+            let detail = crate::i18n::join_list(
+                &copies
+                    .iter()
+                    .map(|attachment| {
+                        format!("{}（{}）", attachment.path.display(), attachment.agent_name)
+                    })
+                    .collect::<Vec<_>>(),
+            );
             return Err(AppError::skill_ambiguous(name, detail));
         }
     }

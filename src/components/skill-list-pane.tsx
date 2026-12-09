@@ -1,4 +1,5 @@
 import { SelectionCheckbox } from "./selection-checkbox";
+import { useTranslation } from "react-i18next";
 import { BATCH_ACTION_LABELS } from "../lib/batch";
 import { isNativeSkillSource } from "../lib/marketplace";
 import type { BatchSelection } from "./batch-dialog";
@@ -176,6 +177,7 @@ export function SkillListPane({
   onOpenAnomalies,
   onRetry,
 }: SkillListPaneProps) {
+  const { t } = useTranslation("batch");
   const [viewMode, setViewMode] = useState<"list" | "matrix">("list");
   const chooseView = (mode: "list" | "matrix") => {
     setViewMode(mode);
@@ -395,7 +397,7 @@ export function SkillListPane({
                   }
                   onClick={() => onBatch({ action, skills: checkedSkills })}
                 >
-                  批量{BATCH_ACTION_LABELS[action]}
+                  批量{t(BATCH_ACTION_LABELS[action])}
                 </Button>
               ),
             )}

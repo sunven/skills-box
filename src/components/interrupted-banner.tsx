@@ -1,4 +1,5 @@
 import { AlertTriangle, ArchiveRestore } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import { MUTATION_KIND_LABELS as KIND_LABELS } from "../lib/mutation";
 import type { InterruptedReport, LockHealth, ScopeId } from "../lib/types";
@@ -31,11 +32,12 @@ export function InterruptedBanner({
   onDismiss,
   onRevealBackups,
 }: InterruptedBannerProps) {
+  const { t } = useTranslation("mutation");
   if (!report) return null;
   // Markers written before scopes existed belong to the global scope.
   if ((report.scope ?? GLOBAL_SCOPE) !== scope) return null;
 
-  const kind = report.kind ? KIND_LABELS[report.kind] : "变更";
+  const kind = report.kind ? t(KIND_LABELS[report.kind]) : "变更";
   const missing = report.snapshotsMissing.length;
   return (
     <div

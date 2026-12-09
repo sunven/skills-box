@@ -306,7 +306,7 @@ pub fn verify_uninstall(
         leftovers.push(format!("lock key：{}", plan.name));
     }
 
-    let detail = leftovers.join("；");
+    let detail = crate::i18n::join_clauses(&leftovers);
     if let Some(canonical) = canonical_present {
         Err(AppError::verify_canonical_present(&plan.name, &canonical)
             .detail(format!("仍存在：{detail}")))

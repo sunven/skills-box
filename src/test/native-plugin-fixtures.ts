@@ -1,7 +1,8 @@
 import type { ProjectEntry } from "../lib/types";
+import i18n from "../i18n";
 import {
   pluginActionLabels,
-  pluginContextLabel,
+  pluginContextLabelParts,
   globalPluginContext,
   type PluginContext,
   type PluginHost,
@@ -11,7 +12,15 @@ import {
   type PluginOutcome,
   type PluginDetails,
   type PluginAction,
+  type ResolvedPluginContext,
 } from "../lib/native-plugins";
+
+/** Fixtures render display strings, so they translate through the real catalog. */
+function contextLabel(context?: ResolvedPluginContext) {
+  const parts = pluginContextLabelParts(context);
+  const layer = i18n.t(parts.layerKey, { ns: "plugin" });
+  return parts.projectName ? `${parts.projectName} · ${layer}` : layer;
+}
 export function nativePluginFixture(
   host: PluginHost = "codex",
 ): PluginPageState {
@@ -169,7 +178,7 @@ export function nativePluginFake(projects: () => ProjectEntry[] = () => []) {
       plugin.effectiveEnabled =
         winner?.plugins.find((p) => p.id === plugin.id)?.selectedEnabled ??
         null;
-      plugin.enabledSource = winner ? pluginContextLabel(winner.context) : null;
+      plugin.enabledSource = winner ? contextLabel(winner.context) : null;
       plugin.enabledOverridden =
         plugin.selectedEnabled !== null &&
         !!winner &&
@@ -233,7 +242,7 @@ export function nativePluginFake(projects: () => ProjectEntry[] = () => []) {
               : request.action === "remove_market"
                 ? ["移除会影响所列插件及宿主保存的数据，没有自动回滚。"]
                 : [
-                    `操作目标：${pluginContextLabel(snapshot.context)}。开始写入后正常退出会等待操作完成。`,
+                    `操作目标：${contextLabel(snapshot.context)}。开始写入后正常退出会等待操作完成。`,
                   ],
         command: `${request.host} plugin ${request.action} ${request.target || request.source}${request.host === "claude" ? ` --scope ${request.context.layer}` : ""} --json`,
       };

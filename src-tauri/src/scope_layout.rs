@@ -19,6 +19,7 @@ use crate::agents::catalog;
 use crate::agents::extras::{self, ExtraAgents};
 use crate::error::AppError;
 use crate::inventory::{self, AgentDir, LocatedSkill};
+use crate::tr;
 use crate::lock::ScopedLock;
 use crate::paths::AppPaths;
 use crate::project_path::{self, Existence, PathError};
@@ -137,14 +138,14 @@ impl ScopeLayout {
                     .and_then(|_| project_path::resolve(path, &self.root, Existence::AllowMissing))
                     .map_err(|error| match error {
                         PathError::PhysicalEscape(_) | PathError::LexicalEscape(_) => {
-                            AppError::path_outside_allowed_root(format!(
-                                "项目写入路径解析后位于项目根之外：{}",
-                                path.display()
+                            AppError::path_outside_allowed_root(tr!(
+                                "scope_layout.write_path_outside_root",
+                                path = path.display()
                             ))
                         }
-                        _ => AppError::path_invalid(format!(
-                            "项目写入路径无法安全解析：{}",
-                            path.display()
+                        _ => AppError::path_invalid(tr!(
+                            "scope_layout.write_path_unresolvable",
+                            path = path.display()
                         )),
                     })?;
             }
@@ -314,7 +315,7 @@ fn classify_project_dir(dir: &Path, root: &Path) -> ProjectDirState {
         Err(PathError::Inspect { error, .. } | PathError::Resolve { error, .. }) => {
             ProjectDirState::Unreadable(error.to_string())
         }
-        Err(_) => ProjectDirState::Unreadable("路径无法规范化".to_string()),
+        Err(_) => ProjectDirState::Unreadable(tr!("scope_layout.path_not_normalizable")),
     }
 }
 
@@ -326,7 +327,10 @@ fn project_agent_dirs(
     escapes: &mut Vec<String>,
 ) -> Vec<AgentDir> {
     let Some(root_normalized) = normalize_absolute(root) else {
-        warnings.push(format!("项目根路径无法规范化：{}", root.display()));
+        warnings.push(tr!(
+            "scope_layout.root_not_normalizable",
+            path = root.display()
+        ));
         return Vec::new();
     };
     let canonical_normalized = normalize_absolute(canonical_dir);
@@ -345,9 +349,10 @@ fn project_agent_dirs(
         }
         let relative = Path::new(raw);
         if relative.is_absolute() {
-            warnings.push(format!(
-                "忽略 agent「{}」的项目目录：必须是相对项目根的路径（{raw}）。",
-                definition.display_name
+            warnings.push(tr!(
+                "scope_layout.agent_dir_not_relative",
+                agent = definition.display_name,
+                raw = raw
             ));
             continue;
         }
@@ -355,17 +360,19 @@ fn project_agent_dirs(
         let normalized = match project_path::lexical(&root_normalized, &dir) {
             Ok(normalized) => normalized,
             Err(PathError::LexicalEscape(_)) => {
-                warnings.push(format!(
-                    "忽略 agent「{}」的项目目录：解析后位于项目根之外（{raw}）。",
-                    definition.display_name
+                warnings.push(tr!(
+                    "scope_layout.agent_dir_outside_root",
+                    agent = definition.display_name,
+                    raw = raw
                 ));
                 escapes.push(format!("{} · {raw}", definition.display_name));
                 continue;
             }
             Err(_) => {
-                warnings.push(format!(
-                    "忽略 agent「{}」的项目目录：无法规范化（{raw}）。",
-                    definition.display_name
+                warnings.push(tr!(
+                    "scope_layout.agent_dir_not_normalizable",
+                    agent = definition.display_name,
+                    raw = raw
                 ));
                 continue;
             }
@@ -387,22 +394,23 @@ fn project_agent_dirs(
             }),
             ProjectDirState::Missing => {}
             ProjectDirState::Escape(_) => {
-                warnings.push(format!(
-                    "忽略 agent「{}」的项目目录：符号链接逃逸项目根（{}）。",
-                    definition.display_name,
-                    dir.display()
+                warnings.push(tr!(
+                    "scope_layout.agent_dir_symlink_escape",
+                    agent = definition.display_name,
+                    path = dir.display()
                 ));
                 escapes.push(format!("{} · {raw}", definition.display_name));
             }
-            ProjectDirState::NotDirectory => warnings.push(format!(
-                "忽略 agent「{}」的项目目录：不是目录（{}）。",
-                definition.display_name,
-                dir.display()
+            ProjectDirState::NotDirectory => warnings.push(tr!(
+                "scope_layout.agent_dir_not_directory",
+                agent = definition.display_name,
+                path = dir.display()
             )),
-            ProjectDirState::Unreadable(error) => warnings.push(format!(
-                "无法检查 agent「{}」的项目目录 {}：{error}",
-                definition.display_name,
-                dir.display()
+            ProjectDirState::Unreadable(error) => warnings.push(tr!(
+                "scope_layout.agent_dir_check_failed",
+                agent = definition.display_name,
+                path = dir.display(),
+                error = error
             )),
         }
     }
@@ -413,9 +421,10 @@ fn project_agent_dirs(
         };
         let trimmed = raw.trim();
         if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
-            warnings.push(format!(
-                "忽略额外 agent「{}」的项目目录：必须是非空的相对路径（{raw:?}）。",
-                extra.display_name
+            warnings.push(tr!(
+                "scope_layout.extra_agent_dir_not_relative",
+                agent = extra.display_name,
+                raw = format!("{raw:?}")
             ));
             continue;
         }
@@ -423,25 +432,28 @@ fn project_agent_dirs(
         let normalized = match project_path::lexical(&root_normalized, &dir) {
             Ok(normalized) => normalized,
             Err(PathError::LexicalEscape(_)) => {
-                warnings.push(format!(
-                    "忽略额外 agent「{}」的项目目录：解析后位于项目根之外（{trimmed}）。",
-                    extra.display_name
+                warnings.push(tr!(
+                    "scope_layout.extra_agent_dir_outside_root",
+                    agent = extra.display_name,
+                    raw = trimmed
                 ));
                 escapes.push(format!("{} · {trimmed}", extra.display_name));
                 continue;
             }
             Err(_) => {
-                warnings.push(format!(
-                    "忽略额外 agent「{}」的项目目录：无法规范化（{trimmed}）。",
-                    extra.display_name
+                warnings.push(tr!(
+                    "scope_layout.extra_agent_dir_not_normalizable",
+                    agent = extra.display_name,
+                    raw = trimmed
                 ));
                 continue;
             }
         };
         if canonical_normalized.as_ref() == Some(&normalized) {
-            warnings.push(format!(
-                "忽略额外 agent「{}」的项目目录：不能使用 canonical store（{trimmed}）。",
-                extra.display_name
+            warnings.push(tr!(
+                "scope_layout.extra_agent_dir_is_canonical",
+                agent = extra.display_name,
+                raw = trimmed
             ));
             continue;
         }
@@ -459,22 +471,23 @@ fn project_agent_dirs(
             // already exists. Install/attach targets are a separate concern.
             ProjectDirState::Missing => {}
             ProjectDirState::Escape(_) => {
-                warnings.push(format!(
-                    "忽略额外 agent「{}」的项目目录：符号链接逃逸项目根（{}）。",
-                    extra.display_name,
-                    dir.display()
+                warnings.push(tr!(
+                    "scope_layout.extra_agent_dir_symlink_escape",
+                    agent = extra.display_name,
+                    path = dir.display()
                 ));
                 escapes.push(format!("{} · {trimmed}", extra.display_name));
             }
-            ProjectDirState::NotDirectory => warnings.push(format!(
-                "忽略额外 agent「{}」的项目目录：不是目录（{}）。",
-                extra.display_name,
-                dir.display()
+            ProjectDirState::NotDirectory => warnings.push(tr!(
+                "scope_layout.extra_agent_dir_not_directory",
+                agent = extra.display_name,
+                path = dir.display()
             )),
-            ProjectDirState::Unreadable(error) => warnings.push(format!(
-                "无法检查额外 agent「{}」的项目目录 {}：{error}",
-                extra.display_name,
-                dir.display()
+            ProjectDirState::Unreadable(error) => warnings.push(tr!(
+                "scope_layout.extra_agent_dir_check_failed",
+                agent = extra.display_name,
+                path = dir.display(),
+                error = error
             )),
         }
     }

@@ -3,7 +3,7 @@ import {
   buildMatrix,
   canAttachSkill,
   filterGapRows,
-  matrixCellLabel,
+  matrixCellKey,
   matrixColumns,
   sortMatrixRows,
 } from "./mount-matrix";
@@ -264,6 +264,6 @@ describe("helpers", () => {
 
   it("labels cells for accessibility", () => {
     const model = buildMatrix([makeUpdateViewSkill({ name: "alpha" })], [qoderAgent]);
-    expect(matrixCellLabel(model.rows[0]!.cells[0]!)).toBe("未挂载，可挂载");
+    expect(matrixCellKey(model.rows[0]!.cells[0]!)).toBe("cell.missing_attachable");
   });
 });

@@ -13,6 +13,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::tr;
+
 use serde::{Deserialize, Serialize};
 
 use crate::env::{LockHealth, lock_health};
@@ -33,14 +35,14 @@ pub enum MutationKind {
 }
 
 impl MutationKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Install => "安装",
-            Self::Update => "更新",
-            Self::Uninstall => "卸载",
-            Self::Batch => "批量操作",
-            Self::NativePlugin => "原生插件操作",
-            Self::IndependentMcp => "MCP 操作",
+            Self::Install => tr!("mutation.kind_label.install"),
+            Self::Update => tr!("mutation.kind_label.update"),
+            Self::Uninstall => tr!("mutation.kind_label.uninstall"),
+            Self::Batch => tr!("mutation.kind_label.batch"),
+            Self::NativePlugin => tr!("mutation.kind_label.native_plugin"),
+            Self::IndependentMcp => tr!("mutation.kind_label.independent_mcp"),
         }
     }
 }

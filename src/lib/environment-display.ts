@@ -1,22 +1,24 @@
 import { isLockError } from "./api";
+import type { LeafKeys } from "../i18n/catalog";
+import type { environment } from "../i18n/locales/zh-CN/environment";
 import type { EnvReport, LockHealth, PathSource, ToolState, ToolStatus } from "./types";
 
-export const pathSourceLabels: Record<PathSource, string> = {
-  override: "用户指定",
-  volta: "Volta",
-  fnm: "fnm",
-  nvm: "nvm",
-  homebrew: "Homebrew",
-  system: "系统路径",
-  login_shell: "登录 shell",
-  none: "未解析",
-};
+export const pathSourceKeys = {
+  override: "pathSource.override",
+  volta: "pathSource.volta",
+  fnm: "pathSource.fnm",
+  nvm: "pathSource.nvm",
+  homebrew: "pathSource.homebrew",
+  system: "pathSource.system",
+  login_shell: "pathSource.login_shell",
+  none: "pathSource.none",
+} as const satisfies Record<PathSource, LeafKeys<typeof environment>>;
 
 export type ChipTone = "success" | "warning" | "destructive" | "muted" | "outline";
 
-export function pathSourceLabel(report: EnvReport | undefined): string {
-  if (!report) return "—";
-  return `PATH · ${pathSourceLabels[report.pathSource]}`;
+/** `null` when there is no report to describe. */
+export function pathSourceKey(report: EnvReport | undefined) {
+  return report ? pathSourceKeys[report.pathSource] : null;
 }
 
 export function nodeLabel(node: ToolStatus | undefined): string {

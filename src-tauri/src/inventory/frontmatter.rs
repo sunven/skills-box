@@ -6,6 +6,8 @@
 //! frontmatter as a recoverable per-row warning rather than failing the
 //! inventory.
 
+use crate::tr;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Frontmatter {
     pub name: Option<String>,
@@ -30,7 +32,7 @@ pub fn parse(raw: &str) -> Result<Option<Frontmatter>, String> {
         body.push(line);
     }
     if !closed {
-        return Err("frontmatter 缺少结束分隔符".to_string());
+        return Err(tr!("inventory.frontmatter.missing_terminator"));
     }
 
     let mut frontmatter = Frontmatter::default();
@@ -108,13 +110,13 @@ fn parse_scalar(value: &str, key: &str) -> Result<String, String> {
     }
     if let Some(inner) = value.strip_prefix('"') {
         let Some(inner) = inner.strip_suffix('"') else {
-            return Err(format!("{key} 的引号未闭合"));
+            return Err(tr!("inventory.frontmatter.unterminated_quote", key = key));
         };
         return Ok(inner.replace("\\\"", "\"").replace("\\\\", "\\"));
     }
     if let Some(inner) = value.strip_prefix('\'') {
         let Some(inner) = inner.strip_suffix('\'') else {
-            return Err(format!("{key} 的引号未闭合"));
+            return Err(tr!("inventory.frontmatter.unterminated_quote", key = key));
         };
         return Ok(inner.replace("''", "'"));
     }

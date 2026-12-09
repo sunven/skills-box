@@ -1,6 +1,5 @@
 import { Download, Star } from "lucide-react";
-
-const exactCount = new Intl.NumberFormat("zh-CN");
+import { formatNumber } from "../i18n/format";
 
 export function MarketplaceStats({ stars, downloads }: {
   stars: number | null;
@@ -12,11 +11,11 @@ export function MarketplaceStats({ stars, downloads }: {
         { label: "收藏", count: stars, Icon: Star },
         { label: "下载量", count: downloads, Icon: Download },
       ].map(({ label, count, Icon }) => {
-        const description = `${label}：${count === null ? "平台未提供" : exactCount.format(count)}`;
+        const description = `${label}：${count === null ? "平台未提供" : formatNumber(count)}`;
         return (
           <span key={label} role="group" aria-label={description} title={description}>
             <Icon aria-hidden="true" />
-            {count === null ? "—" : exactCount.format(count)}
+            {count === null ? "—" : formatNumber(count)}
           </span>
         );
       })}

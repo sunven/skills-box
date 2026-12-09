@@ -1,4 +1,5 @@
 import { PackLinks } from "./expert-pack-context";
+import { useTranslation } from "react-i18next";
 import {
   Activity,
   lazy,
@@ -40,7 +41,7 @@ import type {
 import {
   ATTACHMENT_LABELS,
   LOCAL_MODIFICATION_LABELS,
-  UPDATE_LABELS,
+  UPDATE_STATE_KEYS,
   formatEpochMs,
   formatUpdatedAt,
   shortHash,
@@ -190,6 +191,7 @@ function AgentAttachmentRow({
   onDetach: (attachment: AgentAttachment) => void;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation("attachment");
   const broken = attachment.mode === "broken";
   const logo = agentLogoUrl(attachment.agentId);
   return (
@@ -214,7 +216,7 @@ function AgentAttachmentRow({
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="attach-name">{attachment.agentName}</span>
           <span className="attach-mode">
-            {ATTACHMENT_LABELS[attachment.mode]}
+            {t(ATTACHMENT_LABELS[attachment.mode])}
           </span>
         </div>
         <p className="attach-path" title={attachment.path}>
@@ -260,6 +262,7 @@ export const DetailPane = memo(function DetailPane({
   onUninstall,
   onClose,
 }: DetailPaneProps) {
+  const { t } = useTranslation("update");
   const skillId = skill.id;
   const query = useSkillDetailQuery(scope, skillId);
   const detail = query.data ?? null;
@@ -373,7 +376,7 @@ export const DetailPane = memo(function DetailPane({
               {
                 name: detached.agentName,
                 status: "success" as const,
-                statusLabel: "已断开",
+                statusKey: "row.detached",
               },
             ],
             backupPath: detached.backupPath,
@@ -644,7 +647,7 @@ export const DetailPane = memo(function DetailPane({
                       ? `上次成功检查：${formatEpochDateTime(updateInfo.lastSuccessAtEpochMs)}${
                           updateInfo.previousState &&
                           updateInfo.previousState !== "current"
-                            ? ` · 上次结果：${UPDATE_LABELS[updateInfo.previousState]}`
+                            ? ` · 上次结果：${t(UPDATE_STATE_KEYS[updateInfo.previousState])}`
                             : ""
                         }`
                       : "尚未成功检查过该来源；不会显示为已是最新。"}
@@ -892,7 +895,7 @@ export const DetailPane = memo(function DetailPane({
                         ? "未检测到改动"
                         : LOCAL_MODIFICATION_LABELS[localModification]}
                   </MetaRow>
-                  <MetaRow label="更新状态">{UPDATE_LABELS[update]}</MetaRow>
+                  <MetaRow label="更新状态">{t(UPDATE_STATE_KEYS[update])}</MetaRow>
                   <MetaRow label="管理状态">
                     {management === "managed"
                       ? "受管"

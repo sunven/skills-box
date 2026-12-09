@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2 } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { asAppError, fallbackError, revealAppData } from "../../lib/api";
 import {
-  mutationHeading,
+  mutationHeadingKey,
   type MutationAction,
   type MutationResultView,
   type MutationRow,
@@ -61,6 +62,7 @@ export function MutationResult({
   disabled = false,
   renderRetry,
 }: MutationResultProps) {
+  const { t } = useTranslation("mutation");
   const [revealError, setRevealError] = useState<string | null>(null);
   const retryNames = result.rows
     .filter((row) => retryableRow(row, retryMode))
@@ -88,7 +90,7 @@ export function MutationResult({
           {result.outcome === "success" ? (
             <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
           ) : null}
-          {mutationHeading(action, result.outcome)}
+          {t(mutationHeadingKey(action, result.outcome))}
         </h3>
         {message ? (
           <span className="text-[12px] text-muted-foreground">{message}</span>
@@ -115,7 +117,7 @@ export function MutationResult({
                 variant={rowBadgeVariant(row.status)}
                 className="ml-auto shrink-0"
               >
-                {row.statusLabel}
+                {t(row.statusKey)}
               </Badge>
               {onRetryRow && !renderRetry && retryableRow(row, retryMode) ? (
                 <Button

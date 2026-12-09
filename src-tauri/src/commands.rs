@@ -12,6 +12,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
+use crate::tr;
 use crate::agents::extras::{ExtraAgent, RemoveExtraAgentResult, UserExtraAgent};
 use crate::app_update::Snapshot as AppUpdateSnapshot;
 use crate::attach::AttachResult;
@@ -51,6 +52,40 @@ pub fn save_data_preferences(
 ) -> Result<crate::settings::DataPreferences, AppError> {
     let _write = state.app_updates.configuration_write()?;
     state.settings.save_data_preferences(preferences)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocaleState {
+    /// The locale the backend is producing copy in right now.
+    pub locale: crate::i18n::Locale,
+    /// The saved preference; `None` means the app follows the system language.
+    pub preference: Option<crate::i18n::Locale>,
+}
+
+#[tauri::command]
+pub fn get_locale(state: State<'_, AppState>) -> Result<LocaleState, AppError> {
+    let preference = state
+        .settings
+        .locale_preference()?
+        .and_then(|saved| crate::i18n::Locale::from_tag(&saved));
+    Ok(LocaleState {
+        locale: crate::i18n::current(),
+        preference,
+    })
+}
+
+/// Persists the preference and switches the process locale. Copy produced
+/// before this call keeps its language; only later copy follows the new one.
+#[tauri::command]
+pub fn set_locale(
+    state: State<'_, AppState>,
+    preference: Option<crate::i18n::Locale>,
+) -> Result<LocaleState, AppError> {
+    state.settings.save_locale_preference(preference)?;
+    let locale = preference.unwrap_or_else(|| crate::i18n::resolve(None));
+    crate::i18n::set(locale);
+    Ok(LocaleState { locale, preference })
 }
 
 #[tauri::command]
@@ -241,7 +276,7 @@ pub async fn get_inventory(
     scope: ScopeId,
 ) -> Result<InventorySnapshot, AppError> {
     let read_model = Arc::clone(&state.read_model);
-    blocking_read("库存", move || read_model.snapshot(&scope)).await
+    blocking_read(&tr!("commands.context.inventory"), move || read_model.snapshot(&scope)).await
 }
 
 #[tauri::command]
@@ -251,7 +286,7 @@ pub async fn get_skill_detail(
     skill_id: String,
 ) -> Result<SkillDetail, AppError> {
     let read_model = Arc::clone(&state.read_model);
-    blocking_read("skill 详情", move || read_model.detail(&scope, &skill_id)).await
+    blocking_read(&tr!("commands.context.skill_detail"), move || read_model.detail(&scope, &skill_id)).await
 }
 
 /// Lazy directory listing for the content tab. The frontend sends a skill id
@@ -265,7 +300,7 @@ pub async fn list_skill_dir(
 ) -> Result<SkillDirListing, AppError> {
     let paths = state.paths.clone();
     let read_model = Arc::clone(&state.read_model);
-    blocking_read("skill 内容目录", move || {
+    blocking_read(&tr!("commands.context.skill_content_dir"), move || {
         let root = read_model.resolve_root(&scope, &skill_id)?;
         content::list(&paths, &root, &path)
     })
@@ -283,7 +318,7 @@ pub async fn read_skill_file(
 ) -> Result<SkillFileContent, AppError> {
     let paths = state.paths.clone();
     let read_model = Arc::clone(&state.read_model);
-    blocking_read("skill 文件", move || {
+    blocking_read(&tr!("commands.context.skill_file"), move || {
         let root = read_model.resolve_root(&scope, &skill_id)?;
         content::read_file(&paths, &root, &path)
     })
@@ -298,7 +333,7 @@ pub async fn open_skill_folder(
     skill_id: String,
 ) -> Result<(), AppError> {
     let read_model = Arc::clone(&state.read_model);
-    let resolved = blocking_read("skill 路径", move || {
+    let resolved = blocking_read(&tr!("commands.context.skill_path"), move || {
         read_model.resolve_root(&scope, &skill_id)
     })
     .await?;
@@ -316,7 +351,7 @@ pub async fn open_skill_file(
     path: String,
 ) -> Result<(), AppError> {
     let read_model = Arc::clone(&state.read_model);
-    let resolved = blocking_read("skill 文件路径", move || {
+    let resolved = blocking_read(&tr!("commands.context.skill_file_path"), move || {
         let root = read_model.resolve_root(&scope, &skill_id)?;
         content::resolve_open_path(&root, &path)
     })
@@ -332,24 +367,21 @@ pub async fn open_skill_file(
 /// and relative targets are rejected.
 pub fn validate_external_url(raw: &str) -> Result<(), AppError> {
     if raw.is_empty() || raw.trim() != raw {
-        return Err(AppError::open_url_rejected("链接包含首尾空白或为空。"));
+        return Err(AppError::open_url_rejected(tr!("commands.url_blank")));
     }
     let parsed = reqwest::Url::parse(raw)
-        .map_err(|error| AppError::open_url_rejected(format!("无法解析链接：{error}")))?;
+        .map_err(|error| AppError::open_url_rejected(tr!("commands.url_parse_failed", error = error)))?;
     if parsed.scheme() != "https" {
-        return Err(AppError::open_url_rejected(format!(
-            "协议为 {}。",
-            parsed.scheme()
-        )));
+        return Err(AppError::open_url_rejected(tr!("commands.url_scheme", scheme = parsed.scheme())));
     }
     if parsed.host_str().is_none() {
-        return Err(AppError::open_url_rejected("链接缺少主机名。"));
+        return Err(AppError::open_url_rejected(tr!("commands.url_missing_host")));
     }
     if raw
         .split_once("://")
         .is_some_and(|(_, rest)| rest.starts_with('/'))
     {
-        return Err(AppError::open_url_rejected("链接缺少主机名。"));
+        return Err(AppError::open_url_rejected(tr!("commands.url_missing_host")));
     }
     Ok(())
 }
@@ -447,7 +479,7 @@ pub async fn get_skill_auto_update_state(
 ) -> Result<crate::skill_auto_update::StateView, AppError> {
     let service = Arc::clone(&state.skill_auto_update);
     let read_model = Arc::clone(&state.read_model);
-    blocking_read("Skill 自动更新状态", move || {
+    blocking_read(&tr!("commands.context.auto_update_state"), move || {
         let mut view = service.state(&scope)?;
         for policy in &mut view.policies {
             if !matches!(policy.status.as_str(), "active" | "blocked") {
@@ -829,12 +861,12 @@ pub async fn reveal_app_data(
     let directory = tauri::async_runtime::spawn_blocking(move || {
         let directory = app_data_dir(&paths, &kind)?;
         std::fs::create_dir_all(&directory).map_err(|error| {
-            AppError::path_app_data(format!("{}：{error}", directory.display()))
+            AppError::path_app_data(tr!("commands.app_data_dir_failed", path = directory.display(), error = error))
         })?;
         Ok::<PathBuf, AppError>(directory)
     })
     .await
-    .map_err(|error| AppError::path_app_data(format!("无法准备应用数据目录：{error}")))??;
+    .map_err(|error| AppError::path_app_data(tr!("commands.app_data_dir_prepare_failed", error = error)))??;
 
     app.opener()
         .open_path(directory.to_string_lossy().to_string(), None::<&str>)
@@ -847,9 +879,7 @@ pub fn app_data_dir(paths: &AppPaths, kind: &str) -> Result<PathBuf, AppError> {
         "logs" => Ok(paths.logs_dir()),
         "cache" => Ok(paths.cache_dir()),
         "baselines" => Ok(paths.baselines_dir()),
-        _ => Err(AppError::path_invalid(format!(
-            "未知的应用数据目录：{kind}"
-        ))),
+        _ => Err(AppError::path_invalid(tr!("commands.unknown_app_data_dir", kind = kind))),
     }
 }
 
@@ -922,22 +952,22 @@ mod tests {
     #[tokio::test]
     async fn read_timeout_reports_a_retryable_skill_read_timeout() {
         let pending = std::future::pending::<Result<(), AppError>>();
-        let error = read_with_timeout("库存", Duration::from_millis(20), pending)
+        let error = read_with_timeout(&tr!("commands.context.inventory"), Duration::from_millis(20), pending)
             .await
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::SkillReadTimeout);
         assert!(error.retryable);
-        assert!(error.message.contains("库存"));
+        assert!(error.message.contains(&tr!("commands.context.inventory")));
     }
 
     #[tokio::test]
     async fn read_timeout_passes_through_fast_results_and_errors() {
-        let value = read_with_timeout("库存", Duration::from_secs(1), async { Ok(7_u8) })
+        let value = read_with_timeout(&tr!("commands.context.inventory"), Duration::from_secs(1), async { Ok(7_u8) })
             .await
             .unwrap();
         assert_eq!(value, 7);
 
-        let error = read_with_timeout("库存", Duration::from_secs(1), async {
+        let error = read_with_timeout(&tr!("commands.context.inventory"), Duration::from_secs(1), async {
             Err::<(), _>(AppError::lock_corrupt("bad"))
         })
         .await

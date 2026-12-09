@@ -118,7 +118,7 @@ pub fn ensure_project_dir_change_allowed(
                 "{}：仍有 {} 个挂载（{}）",
                 project_label(entry),
                 skills.len(),
-                skills.join("、")
+                crate::i18n::join_list(&skills)
             )),
             Ok(_) => {}
             Err(error) => blockers.push(format!(

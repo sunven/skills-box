@@ -113,7 +113,7 @@ impl TaskManager {
             })
         })
         .await
-        .map_err(|error| AppError::task_internal(kind.label(), error))?
+        .map_err(|error| AppError::task_internal(&kind.label(), error))?
     }
 
     pub(super) async fn run_scoped_native<R, F, E>(

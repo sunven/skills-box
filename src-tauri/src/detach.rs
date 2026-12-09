@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::attachment_target::{self, TargetContext};
+use crate::tr;
 use crate::backup::{BackupAction, BackupAttachment, BackupStore};
 use crate::error::AppError;
 use crate::inventory::{self, AgentDir, AttachmentMode};
@@ -113,11 +114,11 @@ pub(crate) fn detach_agent_checked(
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(AppError::agent_not_attached(&agent.display_name)
-                .detail(format!("{}（{error}）", target.display())));
+                .detail(tr!("detach.agent_not_attached_detail", path = target.display(), error = error)));
         }
         Err(error) => {
             let error =
-                AppError::agent_detach_failed(format!("无法读取 {}：{error}", target.display()));
+                AppError::agent_detach_failed(tr!("detach.read_failed", path = target.display(), error = error));
             log_failure(&log, skill_id, agent_id, None, &error);
             return Err(error);
         }
@@ -127,18 +128,12 @@ pub(crate) fn detach_agent_checked(
     } else if metadata.is_dir() {
         AttachmentMode::Copy
     } else {
-        let error = AppError::agent_detach_failed(format!(
-            "目标既不是符号链接也不是目录：{}",
-            target.display()
-        ));
+        let error = AppError::agent_detach_failed(tr!("detach.not_link_or_directory", path = target.display()));
         log_failure(&log, skill_id, agent_id, None, &error);
         return Err(error);
     };
     if mode != attachment.mode {
-        let error = AppError::agent_detach_failed(format!(
-            "挂载状态已变化（库存为 {:?}，当前为 {mode:?}）；请刷新后重试。",
-            attachment.mode
-        ));
+        let error = AppError::agent_detach_failed(tr!("detach.mode_changed", expected = format!("{:?}", attachment.mode), actual = format!("{mode:?}")));
         log_failure(&log, skill_id, agent_id, None, &error);
         return Err(error);
     }
@@ -148,28 +143,19 @@ pub(crate) fn detach_agent_checked(
         AttachmentMode::Link => {
             before_write()?;
             if let Err(error) = fs::remove_file(target) {
-                let error = AppError::agent_detach_failed(format!(
-                    "无法删除符号链接 {}：{error}",
-                    target.display()
-                ));
+                let error = AppError::agent_detach_failed(tr!("detach.symlink_delete_failed", path = target.display(), error = error));
                 log_failure(&log, skill_id, agent_id, None, &error);
                 return Err(error);
             }
         }
         AttachmentMode::Copy => {
             let target_real = fs::canonicalize(target).map_err(|error| {
-                AppError::agent_detach_failed(format!(
-                    "无法解析 copy 目录 {}：{error}",
-                    target.display()
-                ))
+                AppError::agent_detach_failed(tr!("detach.copy_dir_resolve_failed", path = target.display(), error = error))
             })?;
             let canonical_real =
                 fs::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
             if target_real == canonical_real {
-                let error = AppError::path_invalid(format!(
-                    "断链目标不能是 canonical 目录：{}",
-                    target.display()
-                ));
+                let error = AppError::path_invalid(tr!("detach.broken_target_is_canonical", path = target.display()));
                 log_failure(&log, skill_id, agent_id, None, &error);
                 return Err(error);
             }
@@ -179,7 +165,7 @@ pub(crate) fn detach_agent_checked(
                 let list = dependents
                     .iter()
                     .map(|dependent| {
-                        format!("{}（{}）", dependent.label, paths.display(&dependent.path))
+                        tr!("detach.dependent_label", label = dependent.label, path = paths.display(&dependent.path))
                     })
                     .collect::<Vec<_>>();
                 let error = AppError::agent_dependency_conflict(&agent.display_name, &list);
@@ -219,27 +205,18 @@ pub(crate) fn detach_agent_checked(
             let metadata = match fs::symlink_metadata(target) {
                 Ok(metadata) => metadata,
                 Err(error) => {
-                    let error = AppError::agent_detach_failed(format!(
-                        "备份后无法读取 {}：{error}",
-                        target.display()
-                    ));
+                    let error = AppError::agent_detach_failed(tr!("detach.read_after_backup_failed", path = target.display(), error = error));
                     log_failure(&log, skill_id, agent_id, Some(backup_display), &error);
                     return Err(error);
                 }
             };
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
-                let error = AppError::agent_detach_failed(format!(
-                    "copy 目录在备份后发生了变化，已停止删除：{}",
-                    target.display()
-                ));
+                let error = AppError::agent_detach_failed(tr!("detach.copy_dir_changed_after_backup", path = target.display()));
                 log_failure(&log, skill_id, agent_id, Some(backup_display), &error);
                 return Err(error);
             }
             if let Err(error) = fs::remove_dir_all(target) {
-                let error = AppError::agent_detach_failed(format!(
-                    "无法删除 copy 目录 {}：{error}",
-                    target.display()
-                ));
+                let error = AppError::agent_detach_failed(tr!("detach.copy_dir_delete_failed", path = target.display(), error = error));
                 log_failure(&log, skill_id, agent_id, Some(backup_display), &error);
                 return Err(error);
             }
@@ -249,7 +226,7 @@ pub(crate) fn detach_agent_checked(
 
     if fs::symlink_metadata(target).is_ok() {
         let error =
-            AppError::agent_detach_failed(format!("删除后目标仍然存在：{}", target.display()));
+            AppError::agent_detach_failed(tr!("detach.target_still_exists", path = target.display()));
         log_failure(&log, skill_id, agent_id, result.backup_path.clone(), &error);
         return Err(error);
     }
@@ -289,7 +266,7 @@ pub fn find_copy_dependents(
     target: &Path,
 ) -> Result<Vec<DependentLink>, AppError> {
     let target_real = fs::canonicalize(target).map_err(|error| {
-        AppError::agent_detach_failed(format!("无法解析 copy 目录 {}：{error}", target.display()))
+        AppError::agent_detach_failed(tr!("detach.copy_dir_resolve_failed", path = target.display(), error = error))
     })?;
 
     let mut roots: Vec<(String, PathBuf)> = Vec::new();
@@ -311,10 +288,7 @@ pub fn find_copy_dependents(
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(AppError::agent_detach_failed(format!(
-                    "无法检查依赖目录 {}：{error}",
-                    root.display()
-                )));
+                return Err(AppError::agent_detach_failed(tr!("detach.dependency_dir_check_failed", path = root.display(), error = error)));
             }
         };
         if !metadata.is_dir() {
@@ -327,10 +301,7 @@ pub fn find_copy_dependents(
         let entries = match fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) => {
-                return Err(AppError::agent_detach_failed(format!(
-                    "无法检查依赖目录 {}：{error}",
-                    root.display()
-                )));
+                return Err(AppError::agent_detach_failed(tr!("detach.dependency_dir_check_failed", path = root.display(), error = error)));
             }
         };
         for entry in entries {
@@ -348,10 +319,7 @@ pub fn find_copy_dependents(
                 Ok(metadata) => metadata,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => {
-                    return Err(AppError::agent_detach_failed(format!(
-                        "无法检查依赖链接 {}：{error}",
-                        path.display()
-                    )));
+                    return Err(AppError::agent_detach_failed(tr!("detach.dependency_link_check_failed", path = path.display(), error = error)));
                 }
             };
             if !metadata.file_type().is_symlink() {
@@ -361,10 +329,7 @@ pub fn find_copy_dependents(
                 Ok(resolved) => resolved,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => {
-                    return Err(AppError::agent_detach_failed(format!(
-                        "无法解析依赖链接 {}：{error}",
-                        path.display()
-                    )));
+                    return Err(AppError::agent_detach_failed(tr!("detach.dependency_link_resolve_failed", path = path.display(), error = error)));
                 }
             };
             if resolved.starts_with(&target_real) && seen_links.insert(path.clone()) {

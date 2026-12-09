@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use crate::cli::{CliRuntime, CliRuntimeProvider};
 use crate::error::AppError;
+use crate::tr;
 use crate::error::cli::{self, CliAction};
 use crate::logs::{OperationEntry, OperationLog};
 use crate::paths::AppPaths;
@@ -187,7 +188,10 @@ pub trait MutationAction: Send + Sync + 'static {
         _preflight: &Preflight,
         _reporter: &Reporter,
     ) -> Result<UnitOutcome, AppError> {
-        Err(AppError::task_internal("原生执行", "未提供原生写入操作"))
+        Err(AppError::task_internal(
+            &tr!("task.session.context.native_execution"),
+            tr!("task.session.error.native_write_missing"),
+        ))
     }
 
     fn begin(&self, plan: &Self::Plan) -> Result<StartOutcome<Self::Unit>, AppError>;
@@ -391,7 +395,12 @@ pub async fn run<A: MutationAction>(
         let hook_unit = unit.clone();
         let checked = tokio::task::spawn_blocking(move || hook_action.before_write(&hook_unit))
             .await
-            .unwrap_or_else(|error| Err(AppError::task_internal("写前校验", error)));
+            .unwrap_or_else(|error| {
+                Err(AppError::task_internal(
+                    &tr!("task.session.context.pre_write_check"),
+                    error,
+                ))
+            });
         if let Err(error) = checked {
             match action.on_infrastructure_failure(unit, error, Some(&preflight), &reporter) {
                 FailureDisposition::TaskFailed(error) => return FinishOutcome::Failed(error),
@@ -896,7 +905,7 @@ mod tests {
     ) -> SessionProfile {
         SessionProfile {
             action,
-            initial_message: "正在准备…".to_string(),
+            initial_message: tr!("task.session.preparing"),
             success_status,
             total,
             cancellation,

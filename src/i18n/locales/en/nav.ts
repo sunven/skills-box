@@ -1,0 +1,35 @@
+import type { Catalog } from "../../catalog";
+import type { zhCN } from "../zh-CN";
+
+export const nav = {
+  ariaLabel: "Main navigation",
+  openFilter: "Open filters",
+  skills: "Skills",
+  plugins: "Plugins",
+  marketplace: "Skill marketplace",
+  discovery: "Discover",
+  discoveryLabel: "Discover ({{count}})",
+  checkUpdates: "Check for updates",
+  checkUpdatesTitle: "Read-only update check; it never runs skills check / skills update",
+  checking: "Checking…",
+  checkFailed: "The update check failed: {{message}}",
+  updateAll: "Update all",
+  updateAllLabel: "Update all ({{count}})",
+  updateAllHint: "Review update candidates and skipped items, then update one by one after a backup",
+  checkFirst: "Check for updates first",
+  installSkill: "Install skill",
+  envNotReady: "The environment is not ready, so install and other write operations are disabled",
+  lastCheck: "Last check: {{time}}{{suffix}}",
+  neverChecked: "No update check yet",
+  suffix: {
+    failed: " (failed)",
+    partial: " (partially failed)",
+    unchecked: " (some sources unchecked)",
+  },
+  lastSuccess: "Last successful check: {{time}}",
+  noSuccess: "No successful check yet",
+  failedSources: "{{count}} sources failed this check",
+  cachedSources: "{{count}} sources came from the 6-hour cache",
+  skippedSources: "{{count}} sources were skipped because of the cap",
+  autoCheckNote: "Checked automatically at launch and every 6 hours; you can also trigger it manually",
+} as const satisfies Catalog<typeof zhCN.nav>;

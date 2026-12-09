@@ -5,6 +5,7 @@
 //! mapping lives here too so preview and the mutation session share one map.
 
 use crate::process::{ExecError, ExecOutput};
+use crate::tr;
 
 use super::AppError;
 
@@ -17,12 +18,12 @@ pub enum CliAction {
 }
 
 impl CliAction {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Install => "安装",
-            Self::Update => "更新",
-            Self::Uninstall => "卸载",
-            Self::Preview => "预览",
+            Self::Install => tr!("cli.action.install"),
+            Self::Update => tr!("cli.action.update"),
+            Self::Uninstall => tr!("cli.action.uninstall"),
+            Self::Preview => tr!("cli.action.preview"),
         }
     }
 }
@@ -84,14 +85,14 @@ pub fn classify_remove_failure(output: &ExecOutput) -> Option<CliFailure> {
     if !output.success() {
         if detail.is_empty() {
             Some(CliFailure::ExitNonzero {
-                detail: "skills remove 以非零退出码结束且未输出详情。".to_string(),
+                detail: tr!("cli.remove_exit_nonzero_no_detail"),
             })
         } else {
             Some(CliFailure::ExitNonzero { detail })
         }
     } else if detail.is_empty() {
         Some(CliFailure::InvalidJson {
-            detail: "skills remove 未返回任何输出。".to_string(),
+            detail: tr!("cli.remove_no_output"),
         })
     } else {
         Some(CliFailure::Partial { detail })
@@ -104,7 +105,7 @@ impl CliFailure {
             Self::Network { detail } => AppError::network_fetch_failed(detail),
             Self::Auth { detail } => match action {
                 CliAction::Preview => {
-                    AppError::source_preview_failed(format!("仓库不存在或无法公开访问：{detail}"))
+                    AppError::source_preview_failed(tr!("cli.repo_unreachable", detail = detail))
                 }
                 CliAction::Install | CliAction::Update | CliAction::Uninstall => {
                     AppError::cli_exit_nonzero(detail)
@@ -112,7 +113,7 @@ impl CliFailure {
             },
             Self::ExitNonzero { detail } => match action {
                 CliAction::Install | CliAction::Update if detail.is_empty() => {
-                    AppError::cli_exit_nonzero("skills CLI 以非零退出码结束且未输出详情。")
+                    AppError::cli_exit_nonzero(tr!("cli.exit_nonzero_no_detail"))
                 }
                 CliAction::Install
                 | CliAction::Update
@@ -128,9 +129,9 @@ impl CliFailure {
 pub fn classify_exec_error(action: CliAction, error: ExecError) -> AppError {
     match error {
         ExecError::Cancelled => AppError::cli_cancelled(),
-        ExecError::Timeout(timeout) => AppError::cli_timeout(action.label(), timeout),
+        ExecError::Timeout(timeout) => AppError::cli_timeout(&action.label(), timeout),
         ExecError::Spawn { program, message } => {
-            AppError::cli_spawn_failed(format!("无法启动 {program}: {message}"))
+            AppError::cli_spawn_failed(tr!("cli.spawn_failed", program = program, message = message))
         }
         ExecError::Io(message) => AppError::cli_failed(message),
     }
@@ -177,7 +178,7 @@ mod tests {
             .to_app_error(CliAction::Install)
             .detail
             .as_deref(),
-            Some("skills CLI 以非零退出码结束且未输出详情。")
+            Some(tr!("cli.exit_nonzero_no_detail")).as_deref()
         );
         assert_eq!(
             CliFailure::InvalidJson {

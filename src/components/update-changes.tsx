@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState } from "react";
+import { formatDateTime } from "../i18n/format";
 import { FileWarning, Loader2 } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -158,7 +159,7 @@ export function UpdateChangesView({
         </div>
         <div className="kv-row">
           <span className="text-muted-foreground">生成时间</span>
-          <strong>{new Date(preview.generatedAt).toLocaleString("zh-CN")}</strong>
+          <strong>{formatDateTime(preview.generatedAt)}</strong>
         </div>
       </div>
 

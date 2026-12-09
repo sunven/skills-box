@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Plus,
@@ -16,10 +17,11 @@ import {
   verifyNativePluginHost,
 } from "../lib/api";
 import {
-  pluginLayerLabels,
-  pluginContextLabel,
+  pluginLayerKeys,
+  pluginContextLabelParts,
   type PluginContext,
   type PluginLayer,
+  type ResolvedPluginContext,
   pluginActionLabels,
   pluginHostLabels,
   pluginOutcomeLabels,
@@ -155,6 +157,13 @@ function NativeHostPage({
   project?: ProjectEntry;
   onLayer: (layer: PluginLayer) => void;
 }) {
+  const { t } = useTranslation("plugin");
+  const contextLabel = (context?: ResolvedPluginContext) => {
+    const parts = pluginContextLabelParts(context);
+    return parts.projectName
+      ? `${parts.projectName} · ${t(parts.layerKey)}`
+      : t(parts.layerKey);
+  };
   const client = useQueryClient();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
@@ -300,7 +309,7 @@ function NativeHostPage({
             disabled={busy || !!reason}
             onClick={() => void prepare(pluginRequest(host, action, p.id))}
           >
-            {pluginActionLabels[action]}
+            {t(pluginActionLabels[action])}
           </Button>
         </span>
       );
@@ -328,7 +337,7 @@ function NativeHostPage({
                 aria-pressed={host === h}
                 onClick={() => onHost?.(h)}
               >
-                {pluginHostLabels[h]}
+                {t(pluginHostLabels[h])}
               </Button>
             ))}
           </div>
@@ -356,14 +365,14 @@ function NativeHostPage({
         <div className="native-project-context">
           <strong>{project?.displayName ?? "当前项目"}</strong>
           <span className="mono">{project?.root ?? "项目不可用"}</span>
-          <span>{pluginLayerLabels[context.layer]}</span>
+          <span>{t(pluginLayerKeys[context.layer])}</span>
         </div>
       )}
       <div className="native-plugin-tools">
         <p className="mono truncate" title={data?.configRoot}>
           {data
             ? `${data.configRoot} · ${data.version}`
-            : `${pluginHostLabels[host]} · ${pluginLayerLabels[context.layer]}`}
+            : `${t(pluginHostLabels[host])} · ${t(pluginLayerKeys[context.layer])}`}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -429,8 +438,8 @@ function NativeHostPage({
             shownResult.status === "succeeded" ? "positive" : "warning"
           }
         >
-          <strong>{pluginOutcomeLabels[shownResult.status]}</strong>
-          <span>{pluginContextLabel(shownResult.preview.context)}</span>
+          <strong>{t(pluginOutcomeLabels[shownResult.status])}</strong>
+          <span>{contextLabel(shownResult.preview.context)}</span>
           <span>{shownResult.message}</span>
           <span className="text-muted-foreground">
             命令：
@@ -458,7 +467,7 @@ function NativeHostPage({
                 .filter((c) => c.blockedReason)
                 .map((c) => (
                   <li key={c.action}>
-                    {pluginActionLabels[c.action]}：{c.blockedReason}
+                    {t(pluginActionLabels[c.action])}：{c.blockedReason}
                   </li>
                 ))}
             </ul>
@@ -568,7 +577,7 @@ function NativeHostPage({
                             )
                           }
                         >
-                          {pluginActionLabels[action]}
+                          {t(pluginActionLabels[action])}
                         </Button>
                       </span>
                     );
@@ -725,8 +734,8 @@ function NativeHostPage({
             ))}
             <p className="native-plugin-footnote">
               配置设置可能与已有会话的实际加载状态不同，请在{" "}
-              {pluginHostLabels[host]} 新会话中核对。认证、信任与安装批准需在{" "}
-              {pluginHostLabels[host]} 中完成。
+              {t(pluginHostLabels[host])} 新会话中核对。认证、信任与安装批准需在{" "}
+              {t(pluginHostLabels[host])} 中完成。
             </p>
           </section>
         </div>
@@ -743,7 +752,7 @@ function NativeHostPage({
       )}
       {preview && (
         <Dialog
-          title={`确认${pluginActionLabels[preview.request.action]}`}
+          title={`确认${t(pluginActionLabels[preview.request.action])}`}
           onClose={() => setPreview(null)}
           busy={busy}
         >
@@ -751,8 +760,8 @@ function NativeHostPage({
             <dl>
               <dt>宿主与范围</dt>
               <dd>
-                {pluginHostLabels[preview.request.host]} ·{" "}
-                {pluginContextLabel(preview.context)}
+                {t(pluginHostLabels[preview.request.host])} ·{" "}
+                {contextLabel(preview.context)}
               </dd>
               {preview.context.projectRoot && (
                 <>
@@ -829,13 +838,14 @@ function AddMarket({
   onClose: () => void;
   onPrepare: (r: PluginRequest) => Promise<void>;
 }) {
+  const { t } = useTranslation("plugin");
   const [kind, setKind] = useState(formats[0] ?? "local");
   const [source, setSource] = useState("");
   const [reference, setReference] = useState("");
   const [sparse, setSparse] = useState("");
   return (
     <Dialog
-      title={`添加 ${pluginHostLabels[host]} 市场`}
+      title={`添加 ${t(pluginHostLabels[host])} 市场`}
       onClose={onClose}
       busy={busy}
     >
@@ -954,6 +964,7 @@ function PluginDetail({
   plugin: NativePlugin;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("plugin");
   const query = useQuery({
     queryKey: [
       "native-plugin-detail",
@@ -987,7 +998,7 @@ function PluginDetail({
           {plugin.selectedEnabled === null
             ? "继承／未设置"
             : enabledLabel(plugin.selectedEnabled)}{" "}
-          ·{pluginHostLabels[host]} 报告的状态：
+          ·{t(pluginHostLabels[host])} 报告的状态：
           {plugin.effectiveEnabled === null
             ? "未知"
             : enabledLabel(plugin.effectiveEnabled)}

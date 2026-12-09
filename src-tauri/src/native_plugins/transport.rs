@@ -1,5 +1,6 @@
 //! Native processes are owned by the worker until reaped. Writes have no UI timeout or cancellation.
 use super::model::Host;
+use crate::tr;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -45,12 +46,12 @@ impl Runtime {
                 })
             });
         if !root.is_absolute() {
-            return Err(format!("{key} 必须是绝对路径。"));
+            return Err(tr!("transport.absolute_path_required", key = key));
         }
         let root = match fs::canonicalize(&root) {
             Ok(path) => path,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => root,
-            Err(e) => return Err(format!("无法访问原生配置目录：{e}")),
+            Err(e) => return Err(tr!("transport.config_dir_unreachable", error = e)),
         };
         let mut dirs: Vec<PathBuf> =
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
@@ -83,9 +84,9 @@ impl Runtime {
                 .find(|p| executable_file(p));
         }
         let executable = executable
-            .ok_or_else(|| format!("未找到 {} CLI，请安装后重新检测。", host.command()))?;
+            .ok_or_else(|| tr!("transport.cli_not_found", command = host.command()))?;
         let executable =
-            fs::canonicalize(executable).map_err(|e| format!("无法解析原生 CLI 路径：{e}"))?;
+            fs::canonicalize(executable).map_err(|e| tr!("transport.cli_path_resolve_failed", error = e))?;
         let mut env = BTreeMap::new();
         env.insert(
             "PATH".into(),
@@ -148,7 +149,7 @@ impl Runtime {
             if !write && start.elapsed() > Duration::from_secs(30) {
                 let _ = p.child.kill();
                 let _ = p.child.wait();
-                return Err("读取原生状态超时，请重新读取。".into());
+                return Err(tr!("transport.read_timeout").into());
             }
             std::thread::sleep(Duration::from_millis(25));
         };
@@ -175,7 +176,7 @@ impl Runtime {
             return Err(out.diagnostic);
         }
         out.value
-            .ok_or("原生 CLI 返回了未知格式，相关操作暂不可用。".into())
+            .ok_or(tr!("transport.unknown_format").into())
     }
     pub fn version(&self) -> Result<String, String> {
         let out = self.run(&["--version".into()], false)?;
@@ -186,7 +187,7 @@ impl Runtime {
             .split_whitespace()
             .find(|s| semver::Version::parse(s).is_ok())
             .map(str::to_string)
-            .ok_or("无法识别 CLI 版本。".into())
+            .ok_or(tr!("transport.version_unrecognized").into())
     }
     pub fn rpc(&self, method: &str, params: Value) -> Result<Value, String> {
         let mut p = Process::start(self.command(&["app-server".into()]), true)?;
@@ -237,7 +238,7 @@ impl Runtime {
             )?;
             let id = thread["thread"]["id"]
                 .as_str()
-                .ok_or("宿主未返回检测上下文。")?;
+                .ok_or(tr!("transport.no_detection_context"))?;
             process.request_control(
                 3,
                 "mcpServerStatus/list",
@@ -270,10 +271,10 @@ impl Runtime {
                     return Ok((status.success(), read(&mut process.stdout)?));
                 }
                 if cancel.load(Ordering::Relaxed) {
-                    return Err("操作已取消，请重新核对授权状态。".into());
+                    return Err(tr!("transport.cancelled").into());
                 }
                 if started.elapsed() > Duration::from_secs(300) {
-                    return Err("等待宿主超过 5 分钟，操作已停止，请核对授权状态后重试。".into());
+                    return Err(tr!("transport.host_wait_timeout").into());
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -302,7 +303,7 @@ fn run_mcp_terminal(mut command: Command, cancel: &AtomicBool) -> Result<(bool, 
         )
     } != 0
     {
-        return Err("无法为 Claude 授权创建终端。".into());
+        return Err(tr!("transport.terminal_creation_failed").into());
     }
     let mut master = unsafe { fs::File::from_raw_fd(master_fd) };
     let slave = unsafe { fs::File::from_raw_fd(slave_fd) };
@@ -340,10 +341,10 @@ fn run_mcp_terminal(mut command: Command, cancel: &AtomicBool) -> Result<(bool, 
             return Ok((status.success(), String::from_utf8_lossy(&output).into()));
         }
         if cancel.load(Ordering::Relaxed) {
-            return Err("操作已取消，请重新核对授权状态。".into());
+            return Err(tr!("transport.cancelled").into());
         }
         if start.elapsed() > Duration::from_secs(300) {
-            return Err("授权等待超过 5 分钟，已停止宿主进程，请核对授权状态后重试。".into());
+            return Err(tr!("transport.auth_wait_timeout").into());
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -385,7 +386,7 @@ fn read_login_shell_paths(shell: &Path, timeout: Duration) -> Result<Vec<PathBuf
                 return Ok(());
             }
             if start.elapsed() >= timeout {
-                return Err("登录 shell PATH 探测超时。".to_string());
+                return Err(tr!("transport.login_shell_probe_timeout").to_string());
             }
             std::thread::sleep(
                 Duration::from_millis(20).min(timeout.saturating_sub(start.elapsed())),
@@ -437,13 +438,13 @@ impl Process {
         Ok(Self {
             child: command
                 .spawn()
-                .map_err(|e| format!("无法运行原生 CLI：{e}"))?,
+                .map_err(|e| tr!("transport.cli_run_failed", error = e))?,
             stdout,
             stderr,
         })
     }
     fn send(&mut self, v: Value) -> Result<(), String> {
-        let input = self.child.stdin.as_mut().ok_or("原生协议已断开")?;
+        let input = self.child.stdin.as_mut().ok_or(tr!("transport.protocol_disconnected"))?;
         writeln!(input, "{v}")
             .and_then(|_| input.flush())
             .map_err(|e| e.to_string())
@@ -490,13 +491,13 @@ impl Process {
                 }
             }
             if self.child.try_wait().map_err(|e| e.to_string())?.is_some() {
-                return Err("原生配置协议异常结束，结果需要重新核对。".into());
+                return Err(tr!("transport.protocol_ended_abnormally").into());
             }
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-                return Err("操作已取消。".into());
+                return Err(tr!("transport.operation_cancelled").into());
             }
             if !write && start.elapsed() > Duration::from_secs(30) {
-                return Err("原生配置读取超时。".into());
+                return Err(tr!("transport.config_read_timeout").into());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
@@ -541,7 +542,7 @@ pub fn redact_urls(s: &str) -> String {
             url.set_fragment(None);
             result.push_str(url.as_str());
         } else {
-            result.push_str("[来源 URL 已隐藏]");
+            result.push_str(&tr!("transport.source_url_hidden"));
         }
         rest = &rest[end..];
     }
@@ -553,7 +554,7 @@ pub fn diagnostic(s: &str) -> String {
         .split_whitespace()
         .map(|word| {
             if word.to_lowercase().contains("token=") || word.to_lowercase().contains("api_key=") {
-                return "[已隐藏]".into();
+                return tr!("transport.hidden").into();
             }
             word.to_string()
         })

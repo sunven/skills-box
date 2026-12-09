@@ -6,9 +6,10 @@ import {
   lockTone,
   nodeLabel,
   npxLabel,
-  pathSourceLabel,
+  pathSourceKey,
   toolTone,
 } from "../lib/environment-display";
+import { useTranslation } from "react-i18next";
 import type { EnvReport } from "../lib/types";
 import { ActualCliCommands } from "./cli-command-display";
 
@@ -26,17 +27,19 @@ function dotTone(tone: Tone): string {
 }
 
 export function EnvironmentMetrics({ report }: EnvironmentMetricsProps) {
+  const { t } = useTranslation("environment");
   const node = report?.node;
   const npx = report?.npx;
   const git = report?.git;
   const lock = report?.lock;
   const agents = report?.agents ?? [];
+  const pathKey = pathSourceKey(report);
 
   const rows = [
     {
       key: "path",
       tone: "muted" as Tone,
-      label: pathSourceLabel(report),
+      label: pathKey ? `PATH · ${t(pathKey)}` : "—",
       title: report?.pathSourceDetail ?? undefined,
     },
     {

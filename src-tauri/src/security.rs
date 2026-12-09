@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::AppError;
+use crate::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootKind {
@@ -60,7 +61,7 @@ pub fn validate_skill_id(skill_id: &str) -> Result<(), AppError> {
         || skill_id.contains(['/', '\\', '\0']);
     if invalid {
         return Err(AppError::path_invalid(
-            "skillId 必须是 inventory 中的单个目录名。",
+            tr!("security.skill_id_not_directory_name"),
         ));
     }
     Ok(())
@@ -118,7 +119,7 @@ pub fn safe_component(value: &str) -> String {
 /// any containment check.
 pub fn ensure_allowed(candidate: &Path, roots: &[AllowedRoot]) -> Result<AllowedRoot, AppError> {
     let normalized = normalize_absolute(candidate)
-        .ok_or_else(|| AppError::path_invalid("路径必须是绝对路径。"))?;
+        .ok_or_else(|| AppError::path_invalid(tr!("security.path_not_absolute")))?;
 
     let root = roots
         .iter()
@@ -132,22 +133,27 @@ pub fn ensure_allowed(candidate: &Path, roots: &[AllowedRoot]) -> Result<Allowed
 
     if root.kind == RootKind::Agent {
         let metadata = fs::symlink_metadata(&root.path).map_err(|error| {
-            AppError::path_invalid(format!(
-                "无法检查 agent skills 目录：{}（{error}）",
-                root.path.display()
+            AppError::path_invalid(tr!(
+                "security.agent_dir_check_failed",
+                path = root.path.display(),
+                error = error
             ))
         })?;
         if metadata.file_type().is_symlink() {
-            return Err(AppError::path_invalid(format!(
-                "agent skills 目录本身是符号链接，已拒绝打开：{}",
-                root.path.display()
+            return Err(AppError::path_invalid(tr!(
+                "security.agent_dir_is_symlink",
+                path = root.path.display()
             )));
         }
     }
 
     if candidate.exists() {
         let resolved = fs::canonicalize(candidate).map_err(|error| {
-            AppError::path_invalid(format!("无法解析路径 {}：{error}", candidate.display()))
+            AppError::path_invalid(tr!(
+                "security.path_resolve_failed",
+                path = candidate.display(),
+                error = error
+            ))
         })?;
         let physically_allowed = roots.iter().any(|root| {
             fs::canonicalize(&root.path)

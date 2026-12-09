@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   initialMutationState,
-  mutationHeading,
+  mutationHeadingKey,
   mutationRunReducer,
   normalizePromiseResult,
   normalizeTaskResult,
@@ -51,7 +51,7 @@ describe("mutation normalization", () => {
       {
         name: "alpha",
         status: "success",
-        statusLabel: "已更新",
+        statusKey: "row.updated",
         taskStatus: "updated",
         backupPath: "/tmp/backups/alpha",
         error: undefined,
@@ -59,7 +59,7 @@ describe("mutation normalization", () => {
       {
         name: "beta",
         status: "failed",
-        statusLabel: "失败",
+        statusKey: "row.failed",
         taskStatus: "failed",
         error: { message: "boom", retryable: true },
         backupPath: undefined,
@@ -67,7 +67,7 @@ describe("mutation normalization", () => {
       {
         name: "gamma",
         status: "skipped",
-        statusLabel: "跳过",
+        statusKey: "row.skipped",
         taskStatus: "skipped",
         error: undefined,
         backupPath: undefined,
@@ -78,32 +78,32 @@ describe("mutation normalization", () => {
   it("derives a native outcome from its rows", () => {
     expect(
       normalizePromiseResult({
-        rows: [{ name: "a", status: "success", statusLabel: "已挂载" }],
+        rows: [{ name: "a", status: "success", statusKey: "row.attached" }],
       }).outcome,
     ).toBe("success");
     expect(
       normalizePromiseResult({
         rows: [
-          { name: "a", status: "success", statusLabel: "已挂载" },
-          { name: "b", status: "failed", statusLabel: "挂载失败" },
+          { name: "a", status: "success", statusKey: "row.attached" },
+          { name: "b", status: "failed", statusKey: "row.attach_failed" },
         ],
       }).outcome,
     ).toBe("partial");
     expect(
       normalizePromiseResult({
-        rows: [{ name: "b", status: "failed", statusLabel: "挂载失败" }],
+        rows: [{ name: "b", status: "failed", statusKey: "row.attach_failed" }],
       }).outcome,
     ).toBe("failed");
   });
 
   it("labels every action and outcome without reusing CLI wording", () => {
-    expect(mutationHeading("install", "success")).toBe("安装完成");
-    expect(mutationHeading("update", "partial")).toBe("更新部分失败");
-    expect(mutationHeading("uninstall", "failed")).toBe("卸载失败");
-    expect(mutationHeading("attach", "failed")).toBe("挂载失败");
-    expect(mutationHeading("detach", "success")).toBe("断开完成");
-    expect(mutationHeading("manage_add", "success")).toBe("已添加 agent");
-    expect(mutationHeading("manage_remove", "failed")).toBe("删除失败");
+    expect(mutationHeadingKey("install", "success")).toBe("heading.install.success");
+    expect(mutationHeadingKey("update", "partial")).toBe("heading.update.partial");
+    expect(mutationHeadingKey("uninstall", "failed")).toBe("heading.uninstall.failed");
+    expect(mutationHeadingKey("attach", "failed")).toBe("heading.attach.failed");
+    expect(mutationHeadingKey("detach", "success")).toBe("heading.detach.success");
+    expect(mutationHeadingKey("manage_add", "success")).toBe("heading.manage_add.success");
+    expect(mutationHeadingKey("manage_remove", "failed")).toBe("heading.manage_remove.failed");
   });
 });
 

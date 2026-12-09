@@ -1,26 +1,29 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { batch } from "../i18n/locales/zh-CN/batch";
+import type { mutation } from "../i18n/locales/zh-CN/mutation";
 import type { AppError, InventoryAgent, LocalModification, ProjectEntry, ScopeId } from "./types";
 
 export type BatchAction = "update" | "uninstall" | "uninstall_agents" | "attach" | "detach" | "copy_to_project" | "clean_records" | "restore";
-export const BATCH_ACTION_LABELS: Record<BatchAction, string> = {
-  clean_records: "清理记录",
-  restore: "恢复 skill",
-  update: "更新",
-  uninstall: "卸载",
-  uninstall_agents: "移除",
-  attach: "挂载到 Agent",
-  detach: "解除 Agent 挂载",
-  copy_to_project: "复制到项目",
-};
-export const BATCH_SUCCESS_LABELS: Record<BatchAction, string> = {
-  clean_records: "已清理记录",
-  restore: "已恢复",
-  update: "已更新",
-  uninstall: "已卸载",
-  uninstall_agents: "已移除",
-  attach: "已挂载",
-  detach: "已解除挂载",
-  copy_to_project: "已复制到项目",
-};
+export const BATCH_ACTION_LABELS = {
+  clean_records: "action.clean_records",
+  restore: "action.restore",
+  update: "action.update",
+  uninstall: "action.uninstall",
+  uninstall_agents: "action.uninstall_agents",
+  attach: "action.attach",
+  detach: "action.detach",
+  copy_to_project: "action.copy_to_project",
+} as const satisfies Record<BatchAction, LeafKeys<typeof batch>>;
+export const BATCH_SUCCESS_KEYS = {
+  clean_records: "row.cleaned",
+  restore: "row.restored",
+  update: "row.updated",
+  uninstall: "row.removed",
+  uninstall_agents: "row.removed_from_agents",
+  attach: "row.attached",
+  detach: "row.batch_detached",
+  copy_to_project: "row.copied_to_project",
+} as const satisfies Record<BatchAction, LeafKeys<typeof mutation>>;
 export interface BatchRequest {
   action: BatchAction;
   skillIds: string[];

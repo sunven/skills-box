@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { formatNumber } from "../i18n/format";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { TitlebarBack } from "./app-titlebar";
@@ -102,7 +103,7 @@ export function SkillsShPage(props: Props) {
         {listing ? <>
           <p className="text-xs text-muted-foreground">{shownSearch.keyword
             ? `搜索「${shownSearch.keyword}」 · 返回 ${listing.skills.length} 项（最多 200 项）`
-            : `${shownView.label} · 榜单可浏览 ${listing.total.toLocaleString()} 项 · 第 ${listing.page + 1} 页`} · {metric}</p>
+            : `${shownView.label} · 榜单可浏览 ${formatNumber(listing.total)} 项 · 第 ${listing.page + 1} 页`} · {metric}</p>
           {shownSearch.keyword && listing.skills.length >= 200 ? <p role="status">已达到搜索返回上限，请缩小搜索范围。</p> : null}
           <div className="marketplace-grid">
             {listing.skills.map((skill) => {
@@ -110,7 +111,7 @@ export function SkillsShPage(props: Props) {
               return <article key={skillsShKey(skill.coordinate)} className="marketplace-card">
                 <button className="marketplace-card-title" onClick={(event) => openDetail(skill, event.currentTarget)}>{skill.name}</button>
                 <p className="font-mono text-xs text-muted-foreground break-all">{skillsShKey(skill.coordinate)}</p>
-                <p className="text-xs text-muted-foreground">{metric} {skill.installs?.toLocaleString() ?? "—"}</p>
+                <p className="text-xs text-muted-foreground">{metric} {skill.installs == null ? "—" : formatNumber(skill.installs)}</p>
                 {!skill.gitSource ? <p className="text-xs text-muted-foreground">此来源暂不支持应用内安装</p> : null}
                 <div className="flex justify-end mt-auto">
                   {installed ? <Button variant="outline" size="sm" onClick={() => props.onView(installed.name)}>已安装 · 查看</Button>
@@ -156,7 +157,7 @@ function SkillsShDetail({ skill, metric, onBack, ...props }: Props & { skill: Sk
         <p className="marketplace-detail-coordinate">{skillsShKey(skill.coordinate)}</p>
         <p className="marketplace-detail-metadata">收录于 skills.sh{skill.gitSource ? ` · GitHub 仓库：${skill.gitSource}` : ` · 来源：${skill.coordinate.source}`}</p>
         <div className="marketplace-detail-links">
-          <span>{metric} {skill.installs?.toLocaleString() ?? "—"}</span><OfficialLink url={skill.officialUrl} />
+          <span>{metric} {skill.installs == null ? "—" : formatNumber(skill.installs)}</span><OfficialLink url={skill.officialUrl} />
           {skill.gitSource ? <OfficialLink url={`https://github.com/${skill.gitSource}`} label="GitHub 仓库" /> : null}
         </div>
         {!skill.gitSource ? <p className="notice">此来源暂不支持应用内安装，可前往官方页面查看。</p> : null}

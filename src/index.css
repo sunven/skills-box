@@ -231,6 +231,17 @@
   display: none;
 }
 
+.settings-select {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
 .settings-source {
   border-radius: 6px;
   background: var(--raised);

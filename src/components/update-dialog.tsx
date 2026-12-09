@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -43,6 +44,7 @@ export function UpdateDialog({
   view,
   onClose,
 }: UpdateDialogProps) {
+  const { t } = useTranslation("update");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -501,7 +503,7 @@ export function UpdateDialog({
                         return (
                           <div key={reason}>
                             <p className="text-[12px] font-medium text-warning">
-                              {items[0]!.label} · {items.length}
+                              {t(items[0]!.labelKey)} · {items.length}
                             </p>
                             <ul className="mt-0.5 space-y-0.5 text-[12px] text-muted-foreground">
                               {items.map((item) => (

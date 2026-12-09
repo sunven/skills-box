@@ -1,6 +1,7 @@
 import { PackLinks } from "./expert-pack-context";
 import { SelectionCheckbox } from "./selection-checkbox";
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ArrowUpCircle,
   FolderOpen,
@@ -27,6 +28,7 @@ interface AgentAvatarsProps {
 }
 
 function AgentAvatars({ skill }: AgentAvatarsProps) {
+  const { t } = useTranslation("attachment");
   const attachments = uniqueAttachments(skill);
   if (attachments.length === 0) return null;
   const shown = attachments.slice(0, 5);
@@ -36,7 +38,7 @@ function AgentAvatars({ skill }: AgentAvatarsProps) {
     <div className="mount-row" data-testid="agent-stack">
       {shown.map((attachment) => {
         const broken = attachment.mode === "broken";
-        const label = ATTACHMENT_LABELS[attachment.mode];
+        const label = t(ATTACHMENT_LABELS[attachment.mode]);
         const logo = agentLogoUrl(attachment.agentId);
         return (
           <span

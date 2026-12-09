@@ -68,6 +68,8 @@ import type {
   SkillAutoUpdateEligibility,
   AppDataReport,
   DataPreferences,
+  LocaleState,
+  SupportedLocale,
   AppDataSelection,
   AppDataPreview,
   AppDataCleanupResult,
@@ -284,6 +286,8 @@ export interface FakeCommandContract {
   reveal_app_data: { args: { kind: AppDataKind }; result: void };
   get_app_data: { args: Record<string, never>; result: AppDataReport };
   save_data_preferences: { args: { preferences: DataPreferences }; result: DataPreferences };
+  get_locale: { args: Record<string, never>; result: LocaleState };
+  set_locale: { args: { preference: SupportedLocale | null }; result: LocaleState };
   preview_app_data_cleanup: { args: { selection: AppDataSelection }; result: AppDataPreview };
   clean_app_data: { args: { previewId: string }; result: AppDataCleanupResult };
   reveal_backup: { args: { id: string }; result: void };
@@ -309,6 +313,7 @@ export interface FakeBackendData {
   discovery: DiscoveryState;
   githubSettings: GitHubSettingsStatus;
   appData: AppDataReport;
+  locale: LocaleState;
   environment: Factory<EnvReport>;
   /** Initial in-memory registry; list/add/relocate/forget mutate their own copy. */
   projects: Factory<ProjectList>;
@@ -444,6 +449,7 @@ export function createFakeBackend(
       categories: (["backups", "logs", "cache", "preserved", "other"] as const).map((category) => ({ category, bytes: 0, cleanableBytes: 0, count: 0 })),
     },
     appUpdate: initialAppUpdate(),
+    locale: { locale: "zh-CN", preference: null },
     discovery: {
       sources: [],
       skills: [],
@@ -2182,6 +2188,12 @@ export function createFakeBackend(
     save_data_preferences: ({ preferences }) => {
       data = { ...data, appData: { ...data.appData, preferences: { ...preferences } } };
       return { ...preferences };
+    },
+    get_locale: () => structuredClone(data.locale),
+    set_locale: ({ preference }) => {
+      // Tests pin the effective locale to zh-CN, matching the fixture language.
+      data = { ...data, locale: { locale: preference ?? "zh-CN", preference } };
+      return structuredClone(data.locale);
     },
     preview_app_data_cleanup: ({ selection }) => {
       if (selection.backupIds.some((id) => !data.appData.backups.some((b) => b.id === id && !b.protectedReason))) throw { code: "app_data.failed", message: "备份不存在或受保护。", retryable: true };

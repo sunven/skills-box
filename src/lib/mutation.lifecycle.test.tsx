@@ -666,7 +666,7 @@ describe("mutation lifecycle", () => {
     expect(hook.result.current.state.running).toBe(true);
     await act(async () => {
       reply.resolve({
-        rows: [{ name: "Claude Code", status: "success", statusLabel: "已挂载" }],
+        rows: [{ name: "Claude Code", status: "success", statusKey: "row.attached" }],
       });
       await finished;
     });

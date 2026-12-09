@@ -45,6 +45,8 @@ flate2 = "1"
 tar = "0.4"
 tempfile = "3"
 zip = { version = "9.3", default-features = false, features = ["deflate"] }
+sys-locale = "0.3.2"
+rust-i18n = "4.2.4"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

@@ -199,7 +199,7 @@ impl Target<'_> {
             if change.definition.is_some() && !inherited.is_empty() {
                 consequences.push(format!(
                     "{} 将写入{}。已有同名来源 {}，项目配置可能覆盖或合并这些定义，生效结果按宿主层级核对。",
-                    change.name, change.layer.label(), inherited.join("、")
+                    change.name, change.layer.label(), crate::i18n::join_list(&inherited)
                 ));
             }
             if change.definition.is_none() && change.enabled.is_none() {
@@ -221,7 +221,7 @@ impl Target<'_> {
                 } else {
                     format!(
                         "仍有 {}，以宿主的层级和信任规则决定生效来源",
-                        remaining.join("、")
+                        crate::i18n::join_list(&remaining)
                     )
                 };
                 consequences.push(format!(

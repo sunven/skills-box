@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Copy,
   Link2,
@@ -26,7 +27,7 @@ import {
 import {
   buildMatrix,
   filterGapRows,
-  matrixCellLabel,
+  matrixCellKey,
   sortMatrixRows,
   type MatrixCell,
   type MatrixColumn,
@@ -221,6 +222,7 @@ export function MountMatrix({
   actionsDisabled,
   onSelect,
 }: MountMatrixProps) {
+  const { t } = useTranslation("attachment");
   const [gapsOnly, setGapsOnly] = useState(false);
   const [sort, setSort] = useState<MatrixSort>("name");
   const [target, setTarget] = useState<MatrixTarget | null>(null);
@@ -277,7 +279,7 @@ export function MountMatrix({
               {
                 name: target.column.displayName,
                 status: "success" as const,
-                statusLabel: "已挂载",
+                statusKey: "row.attached",
               },
             ],
           };
@@ -307,7 +309,7 @@ export function MountMatrix({
               {
                 name: target.column.displayName,
                 status: "success" as const,
-                statusLabel: "已断开",
+                statusKey: "row.detached",
                 backupPath: result.backupPath,
               },
             ],
@@ -358,7 +360,7 @@ export function MountMatrix({
                     reason: null,
                   }}
                 />
-                {ATTACHMENT_LABELS[mode]}
+                {t(ATTACHMENT_LABELS[mode])}
               </span>
             ))}
             <span>
@@ -473,7 +475,7 @@ export function MountMatrix({
                   </th>
                   {row.cells.map((cell, index) => {
                     const column = model.columns[index]!;
-                    const label = matrixCellLabel(cell);
+                    const label = t(matrixCellKey(cell));
                     const title =
                       cell.reason ??
                       (actionsDisabled ? "当前无法开始写入操作" : label);

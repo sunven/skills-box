@@ -3,6 +3,7 @@ use super::{Coordinate, provider, read_bounded, validate_version};
 use crate::{
     content::{SkillFileContent, SkillFileKind, SkillFileStatus, file_kind, image_mime, limit_for},
     error::AppError,
+    tr,
 };
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::Serialize;
@@ -54,7 +55,7 @@ fn client() -> Result<reqwest::Client, AppError> {
             if attempt.previous().len() < 5 && allowed_host(attempt.url()) {
                 attempt.follow()
             } else {
-                attempt.error("文件地址不属于支持的 SkillHub 官方服务")
+                attempt.error(tr!("files.host_not_allowed"))
             }
         }))
         .build()
@@ -76,7 +77,7 @@ pub(crate) fn validate_path(path: &str) -> Result<(), AppError> {
             .split('/')
             .any(|part| part.is_empty() || part == "." || part == ".." || part.len() > 255)
     {
-        return Err(AppError::marketplace_unavailable("无效的市场文件相对路径"));
+        return Err(AppError::marketplace_unavailable(tr!("files.invalid_relative_path")));
     }
     Ok(())
 }
@@ -97,7 +98,7 @@ pub async fn list(coordinate: &Coordinate, version: &str) -> Result<Listing, App
     let bytes = read_bounded(response, MAX_LIST_BYTES)
         .await
         .map_err(AppError::marketplace_unavailable)?
-        .ok_or_else(|| AppError::marketplace_unavailable("文件列表超过 2 MiB 浏览上限"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("files.list_too_large")))?;
     let value = serde_json::from_slice(&bytes).map_err(AppError::marketplace_unavailable)?;
     parse_listing(coordinate, version, &value)
 }
@@ -109,20 +110,20 @@ fn parse_listing(
 ) -> Result<Listing, AppError> {
     if provider::coordinate(value)? != *coordinate || value["version"].as_str() != Some(version) {
         return Err(AppError::marketplace_unavailable(
-            "文件列表的市场坐标或版本与当前详情不一致",
+            tr!("files.coordinate_mismatch"),
         ));
     }
     let items = value["files"]
         .as_array()
-        .ok_or_else(|| AppError::marketplace_unavailable("平台未提供文件列表"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("files.list_missing")))?;
     if items.len() > MAX_FILES {
         return Err(AppError::marketplace_unavailable(
-            "文件数量超过 2,000 项浏览上限",
+            tr!("files.too_many_files"),
         ));
     }
     if value["count"].as_u64() != Some(items.len() as u64) {
         return Err(AppError::marketplace_unavailable(
-            "平台返回了不完整的文件列表",
+            tr!("files.incomplete_list"),
         ));
     }
     let mut paths = HashSet::new();
@@ -131,11 +132,11 @@ fn parse_listing(
         let path = item["path"].as_str().unwrap_or("");
         validate_path(path)?;
         if !paths.insert(path) {
-            return Err(AppError::marketplace_unavailable("文件列表包含重复路径"));
+            return Err(AppError::marketplace_unavailable(tr!("files.duplicate_path")));
         }
         let size_bytes = item["size"]
             .as_u64()
-            .ok_or_else(|| AppError::marketplace_unavailable("文件缺少有效大小"))?;
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("files.invalid_size")))?;
         let sha256 = item["sha256"]
             .as_str()
             .filter(|hash| !hash.is_empty())
@@ -144,7 +145,7 @@ fn parse_listing(
             .as_ref()
             .is_some_and(|hash| hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()))
         {
-            return Err(AppError::marketplace_unavailable("文件摘要无效"));
+            return Err(AppError::marketplace_unavailable(tr!("files.invalid_digest")));
         }
         files.push(Entry {
             path: path.into(),
@@ -155,7 +156,7 @@ fn parse_listing(
     for path in &paths {
         for (index, _) in path.match_indices('/') {
             if paths.contains(&path[..index]) {
-                return Err(AppError::marketplace_unavailable("文件与目录路径冲突"));
+                return Err(AppError::marketplace_unavailable(tr!("files.path_conflict")));
             }
         }
     }
@@ -179,7 +180,7 @@ pub async fn read(
         .files
         .iter()
         .find(|entry| entry.path == path)
-        .ok_or_else(|| AppError::marketplace_unavailable("此版本中没有该文件"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("files.file_not_in_version")))?;
     let mut result = preview_metadata(entry);
     if entry.size_bytes > result.limit_bytes {
         result.status = SkillFileStatus::TooLarge;
@@ -223,7 +224,7 @@ pub(crate) fn preview_metadata(entry: &Entry) -> SkillFileContent {
 
 /// Decode one verified file body. The returned error is a fixed message the
 /// caller maps to its own source-specific unavailable error.
-pub(crate) fn decode(entry: &Entry, bytes: Vec<u8>) -> Result<SkillFileContent, &'static str> {
+pub(crate) fn decode(entry: &Entry, bytes: Vec<u8>) -> Result<SkillFileContent, String> {
     let mut result = preview_metadata(entry);
     if bytes.len() as u64 != entry.size_bytes
         || entry
@@ -231,7 +232,7 @@ pub(crate) fn decode(entry: &Entry, bytes: Vec<u8>) -> Result<SkillFileContent, 
             .as_ref()
             .is_some_and(|hash| !format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(hash))
     {
-        return Err("文件内容与该版本的文件列表不一致，请重试");
+        return Err(tr!("files.content_mismatch"));
     }
     if result.kind == SkillFileKind::Image {
         let mime = image_mime(&entry.path).expect("image kind has a supported MIME type");

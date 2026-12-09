@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::error::AppError;
 use crate::paths::AppPaths;
+use crate::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -134,7 +135,7 @@ pub fn inspect_path(path: &Path, display: &str, schema: LockSchema) -> LockHealt
         };
         let error = match version {
             Some(version) => schema.unsupported(version),
-            None => schema.corrupt("缺少 version 字段或类型错误"),
+            None => schema.corrupt(tr!("env.lock_health.missing_version")),
         };
         return LockHealth {
             path: display,
@@ -153,7 +154,7 @@ pub fn inspect_path(path: &Path, display: &str, schema: LockSchema) -> LockHealt
             status: LockStatus::Corrupt,
             version,
             skill_count: None,
-            error: Some(schema.corrupt("skills 字段缺失或不是对象")),
+            error: Some(schema.corrupt(tr!("env.lock_health.missing_skills"))),
         };
     };
 

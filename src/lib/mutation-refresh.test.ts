@@ -146,11 +146,11 @@ describe("complete mutation refresh", () => {
       });
       refreshMutationQueries(client, { action: "update", scope: PROJECT }, {
         ...result(outcome), rows: [
-          { name: "alpha", status: "success", statusLabel: "已更新", taskStatus: "updated" },
-          { name: "beta", status: "failed", statusLabel: "失败", taskStatus: "failed" },
-          { name: "gamma", status: "skipped", statusLabel: "跳过", taskStatus: "skipped" },
-          { name: "delta", status: "success", statusLabel: "已卸载", taskStatus: "removed" },
-          { name: "native", status: "success", statusLabel: "已更新" },
+          { name: "alpha", status: "success", statusKey: "row.updated", taskStatus: "updated" },
+          { name: "beta", status: "failed", statusKey: "row.failed", taskStatus: "failed" },
+          { name: "gamma", status: "skipped", statusKey: "row.skipped", taskStatus: "skipped" },
+          { name: "delta", status: "success", statusKey: "row.removed", taskStatus: "removed" },
+          { name: "native", status: "success", statusKey: "row.updated" },
         ],
       });
       unsubscribe();
@@ -169,7 +169,7 @@ describe("complete mutation refresh", () => {
     const report = updateReport();
     client.setQueryData(key, report);
     refreshMutationQueries(client, { action: "uninstall", scope: PROJECT }, {
-      ...result("success"), rows: [{ name: "alpha", status: "success", statusLabel: "已卸载", taskStatus: "removed" }],
+      ...result("success"), rows: [{ name: "alpha", status: "success", statusKey: "row.removed", taskStatus: "removed" }],
     });
     expect(client.getQueryData(key)).toEqual(report);
     expect(client.getQueryState(key)?.isInvalidated).toBe(true);

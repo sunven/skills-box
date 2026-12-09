@@ -580,7 +580,7 @@ impl TaskManager {
                 Some(active) => Err(error.detail(format!(
                     "项目变更被拒绝：{} 正在执行（{}）。",
                     active.kind.label(),
-                    active.skills.join("、")
+                    crate::i18n::join_list(&active.skills)
                 ))),
                 None => Err(error.detail("另一个写入操作正在进行，请等待完成后再试。")),
             },

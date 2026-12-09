@@ -13,6 +13,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
 use crate::detail::SKILL_MD_LIMIT_BYTES;
+use crate::tr;
 use crate::error::AppError;
 use crate::paths::AppPaths;
 
@@ -95,9 +96,9 @@ pub fn list(paths: &AppPaths, root: &Path, relative: &str) -> Result<SkillDirLis
     let segments = validate_relative_path(relative)?;
     let directory = resolve_segments(root, &root_canonical, &segments)?;
     let metadata = fs::metadata(&directory)
-        .map_err(|error| AppError::path_invalid(format!("无法读取目录信息：{error}")))?;
+        .map_err(|error| AppError::path_invalid(tr!("content.dir_info_read_failed", error = error)))?;
     if !metadata.is_dir() {
-        return Err(AppError::path_invalid("目标不是目录。"));
+        return Err(AppError::path_invalid(tr!("content.target_not_directory")));
     }
 
     let depth = segments.len();
@@ -106,7 +107,7 @@ pub fn list(paths: &AppPaths, root: &Path, relative: &str) -> Result<SkillDirLis
     let mut truncated = false;
 
     let read_dir = fs::read_dir(&directory)
-        .map_err(|error| AppError::path_invalid(format!("无法列出目录：{error}")))?;
+        .map_err(|error| AppError::path_invalid(tr!("content.dir_list_failed", error = error)))?;
     for (scanned, item) in read_dir.enumerate() {
         if scanned >= CONTENT_MAX_SCAN {
             truncated = true;
@@ -207,7 +208,7 @@ pub fn read_file(
 ) -> Result<SkillFileContent, AppError> {
     let segments = validate_relative_path(relative)?;
     if segments.is_empty() {
-        return Err(AppError::path_invalid("必须指定 skill 内的文件。"));
+        return Err(AppError::path_invalid(tr!("content.must_specify_file")));
     }
     let root_canonical = canonical_root(root)?;
     let path = resolve_segments(root, &root_canonical, &segments)?;
@@ -233,7 +234,7 @@ pub fn read_file(
         }
     };
     if !metadata.is_file() {
-        return Err(AppError::path_invalid("目标不是普通文件。"));
+        return Err(AppError::path_invalid(tr!("content.target_not_regular_file")));
     }
     if metadata.len() > limit {
         return Ok(file_value(
@@ -357,21 +358,21 @@ pub fn read_file(
 pub fn resolve_open_path(root: &Path, relative: &str) -> Result<PathBuf, AppError> {
     let segments = validate_relative_path(relative)?;
     if segments.is_empty() {
-        return Err(AppError::path_invalid("必须指定 skill 内的文件。"));
+        return Err(AppError::path_invalid(tr!("content.must_specify_file")));
     }
     let root_canonical = canonical_root(root)?;
     let path = resolve_segments(root, &root_canonical, &segments)?;
     let metadata = fs::metadata(&path)
-        .map_err(|error| AppError::path_invalid(format!("无法读取文件信息：{error}")))?;
+        .map_err(|error| AppError::path_invalid(tr!("content.file_info_read_failed", error = error)))?;
     if !metadata.is_file() {
-        return Err(AppError::path_invalid("目标不是普通文件。"));
+        return Err(AppError::path_invalid(tr!("content.target_not_regular_file")));
     }
     Ok(path)
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, AppError> {
     fs::canonicalize(root)
-        .map_err(|error| AppError::path_invalid(format!("无法解析 skill 目录：{error}")))
+        .map_err(|error| AppError::path_invalid(tr!("content.skill_dir_resolve_failed", error = error)))
 }
 
 fn resolve_segments(
@@ -384,7 +385,7 @@ fn resolve_segments(
         candidate.push(segment);
     }
     let resolved = fs::canonicalize(&candidate).map_err(|error| {
-        AppError::path_invalid(format!("无法解析内容路径 {}：{error}", candidate.display()))
+        AppError::path_invalid(tr!("content.content_path_resolve_failed", path = candidate.display(), error = error))
     })?;
     if !resolved.starts_with(root_canonical) {
         return Err(AppError::path_outside_allowed_root(format!(
@@ -407,7 +408,7 @@ fn validate_relative_path(raw: &str) -> Result<Vec<String>, AppError> {
         || raw.contains('\0')
     {
         return Err(AppError::path_invalid(
-            "内容路径必须是 skill 内的相对路径。",
+            tr!("content.content_path_must_be_relative"),
         ));
     }
     let mut segments = Vec::new();
@@ -418,16 +419,12 @@ fn validate_relative_path(raw: &str) -> Result<Vec<String>, AppError> {
             || segment.len() > 255
             || HIDDEN_NAMES.contains(&segment)
         {
-            return Err(AppError::path_invalid(format!(
-                "内容路径包含不允许的片段：{segment:?}"
-            )));
+            return Err(AppError::path_invalid(tr!("content.content_path_forbidden_segment", segment = format!("{segment:?}"))));
         }
         segments.push(segment.to_string());
     }
     if segments.len() > CONTENT_MAX_DEPTH {
-        return Err(AppError::path_invalid(format!(
-            "目录层级超过上限（{CONTENT_MAX_DEPTH} 层）。"
-        )));
+        return Err(AppError::path_invalid(tr!("content.depth_limit_exceeded", max_depth = CONTENT_MAX_DEPTH)));
     }
     Ok(segments)
 }

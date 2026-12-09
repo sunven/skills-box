@@ -1,4 +1,5 @@
 import { ExpertPackPage } from "./expert-pack-page";
+import { formatNumber } from "../i18n/format";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Search } from "lucide-react";
@@ -209,7 +210,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
               {shownSearch.keyword
                 ? `搜索「${shownSearch.keyword}」`
                 : "默认目录"}{" "}
-              · {shownSortLabel} · 共 {listing.total.toLocaleString()} 项 · 第 {listing.page} 页
+              · {shownSortLabel} · 共 {formatNumber(listing.total)} 项 · 第 {listing.page} 页
               {shownSearch.category ? ` · ${shownCategoryLabel}` : ""}
               {shownSearch.apiKey !== "all" ? ` · ${shownApiKeyLabel}` : ""}
             </p>

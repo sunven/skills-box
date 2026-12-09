@@ -19,6 +19,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::time::now_ms;
+use crate::tr;
 
 use serde::Serialize;
 
@@ -201,15 +202,23 @@ impl BackupStore {
         agents: &[String],
     ) -> Result<BackupSnapshot, AppError> {
         if skill.trim().is_empty() {
-            return Err(AppError::backup_failed("备份缺少 skill 标识。"));
+            return Err(AppError::backup_failed(tr!("backup.missing_skill_id")));
         }
         fs::create_dir_all(&self.root).map_err(|error| {
-            AppError::backup_failed(format!("无法创建备份目录 {}：{error}", self.root.display()))
+            AppError::backup_failed(tr!(
+                "backup.dir_create_failed",
+                path = self.root.display(),
+                error = error
+            ))
         })?;
 
         let directory = self.unique_directory(action, skill);
         fs::create_dir_all(&directory).map_err(|error| {
-            AppError::backup_failed(format!("无法创建备份 {}：{error}", directory.display()))
+            AppError::backup_failed(tr!(
+                "backup.create_failed",
+                path = directory.display(),
+                error = error
+            ))
         })?;
 
         match self.write_snapshot(&directory, action, skill, canonical, attachments, agents) {
@@ -241,9 +250,10 @@ impl BackupStore {
                 false
             }
             Err(error) => {
-                return Err(AppError::backup_failed(format!(
-                    "无法备份 lock {}：{error}",
-                    self.lock_path.display()
+                return Err(AppError::backup_failed(tr!(
+                    "backup.lock_failed",
+                    path = self.lock_path.display(),
+                    error = error
                 )));
             }
         };
@@ -323,7 +333,7 @@ impl BackupStore {
             attachments: manifest_attachments.clone(),
         };
         let serialized = serde_json::to_string_pretty(&manifest).map_err(|error| {
-            AppError::backup_failed(format!("无法序列化备份 manifest：{error}"))
+            AppError::backup_failed(tr!("backup.manifest_serialize_failed", error = error))
         })?;
         fs::write(directory.join(BACKUP_MANIFEST_FILE), serialized)
             .map_err(|error| io_backup_error(directory, error))?;
@@ -372,16 +382,20 @@ struct Manifest {
 
 fn ensure_directory(path: &Path) -> Result<(), AppError> {
     let metadata = fs::symlink_metadata(path).map_err(|error| {
-        AppError::backup_failed(format!("无法读取待备份目录 {}：{error}", path.display()))
+        AppError::backup_failed(tr!(
+            "backup.read_dir_failed",
+            path = path.display(),
+            error = error
+        ))
     })?;
     let is_dir = fs::metadata(path)
         .map(|metadata| metadata.is_dir())
         .unwrap_or(false)
         || metadata.file_type().is_symlink();
     if !is_dir {
-        return Err(AppError::backup_failed(format!(
-            "待备份路径不是目录：{}",
-            path.display()
+        return Err(AppError::backup_failed(tr!(
+            "backup.not_a_directory",
+            path = path.display()
         )));
     }
     Ok(())

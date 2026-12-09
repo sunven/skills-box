@@ -1,4 +1,5 @@
 import { useId, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronDown, Folder, FolderPen, Globe2, Plus, X } from "lucide-react";
 import { Badge } from "./ui/badge";
 import type { ProjectEntry, ScopeId } from "../lib/types";
@@ -29,6 +30,7 @@ function ProjectRow({
   onRelocate: (project: ProjectEntry) => void;
   onForget: (project: ProjectEntry) => void;
 }) {
+  const { t } = useTranslation("scope");
   const { project } = entry;
   const unavailable = entry.unavailable;
   const failed = entry.error;
@@ -36,7 +38,7 @@ function ProjectRow({
     <div className="scope-project" data-active={entry.active ? "true" : "false"}>
       <button
         type="button"
-        aria-label={`切换到项目 ${project.displayName}`}
+        aria-label={t("switchToProjectNamed", { name: project.displayName })}
         aria-pressed={entry.active}
         title={project.root}
         onClick={() => onSelect(entry.scope)}
@@ -52,7 +54,7 @@ function ProjectRow({
             <Badge
               className="scope-badge"
               data-testid="scope-update-badge"
-              aria-label={`${entry.updateCount} 个更新`}
+              aria-label={t("updateCount", { count: entry.updateCount })}
             >
               {entry.updateCount}
             </Badge>
@@ -63,7 +65,7 @@ function ProjectRow({
               variant="warning"
               data-testid="scope-unavailable-badge"
             >
-              不可用
+              {t("unavailable")}
             </Badge>
           ) : null}
           {failed ? (
@@ -72,7 +74,7 @@ function ProjectRow({
               variant="destructive"
               data-testid="scope-error-badge"
             >
-              错误
+              {t("error")}
             </Badge>
           ) : null}
         </span>
@@ -82,8 +84,8 @@ function ProjectRow({
           <button
             type="button"
             className="scope-icon-button"
-            aria-label={`重新定位项目 ${project.displayName}`}
-            title="重新定位项目"
+            aria-label={t("relocateNamed", { name: project.displayName })}
+            title={t("relocate")}
             onClick={() => onRelocate(project)}
           >
             <FolderPen className="size-4" aria-hidden="true" />
@@ -92,8 +94,8 @@ function ProjectRow({
         <button
           type="button"
           className="scope-icon-button"
-          aria-label={`遗忘项目 ${project.displayName}`}
-          title="从列表移除（不删除文件）"
+          aria-label={t("forgetNamed", { name: project.displayName })}
+          title={t("forgetTitle")}
           onClick={() => onForget(project)}
         >
           <X className="size-4" aria-hidden="true" />
@@ -116,6 +118,7 @@ export function ScopeSwitcher({
   onRelocate,
   onForget,
 }: ScopeSwitcherProps) {
+  const { t } = useTranslation("scope");
   const menuId = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const activeProject = projects.find((entry) => entry.active);
@@ -126,22 +129,22 @@ export function ScopeSwitcher({
   };
 
   return (
-    <section aria-label="作用域" className="scope-switcher">
+    <section aria-label={t("label")} className="scope-switcher">
       <fieldset className="contents" disabled={disabled}>
       <button
         type="button"
-        aria-label="切换到全局"
+        aria-label={t("switchToGlobal")}
         aria-pressed={activeScope === GLOBAL_SCOPE}
         onClick={() => selectScope(GLOBAL_SCOPE)}
         className="scope-tab"
-        title={purpose !== "skills" ? "全局 · 原生用户配置" : "全局 · ~/.agents/skills"}
+        title={t(purpose !== "skills" ? "globalPurpose.user" : "globalPurpose.skills")}
       >
         <Globe2 className="size-4 shrink-0" aria-hidden="true" />
-        全局
+        {t("global")}
       </button>
       <button
         type="button"
-        aria-label="切换项目"
+        aria-label={t("switchToProject")}
         aria-pressed={activeScope !== GLOBAL_SCOPE}
         aria-haspopup="dialog"
         popoverTarget={menuId}
@@ -149,11 +152,11 @@ export function ScopeSwitcher({
         title={
           activeProject
             ? `${activeProject.project.displayName} · ${activeProject.project.root}`
-            : "选择项目"
+            : t("selectProject")
         }
       >
         <Folder className="size-4 shrink-0" aria-hidden="true" />
-        项目
+        {t("project")}
         <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
       </button>
 
@@ -162,12 +165,12 @@ export function ScopeSwitcher({
         id={menuId}
         popover="auto"
         role="dialog"
-        aria-label="选择项目"
+        aria-label={t("selectProject")}
         className="scope-menu"
       >
-        <h3 className="filter-label">项目</h3>
+        <h3 className="filter-label">{t("project")}</h3>
         {projects.length === 0 ? (
-          <p className="filter-note">尚未添加项目</p>
+          <p className="filter-note">{t("noProjects")}</p>
         ) : (
           projects.map((entry) => (
             <ProjectRow
@@ -187,7 +190,7 @@ export function ScopeSwitcher({
         )}
         <button
           type="button"
-          aria-label="添加项目"
+          aria-label={t("addProject")}
           onClick={() => {
             closeMenu();
             onAddProject();
@@ -195,7 +198,7 @@ export function ScopeSwitcher({
           className="scope-add-button"
         >
           <Plus className="size-4" aria-hidden="true" />
-          添加项目
+          {t("addProject")}
         </button>
       </div>
       {notice || warnings.length > 0 ? (

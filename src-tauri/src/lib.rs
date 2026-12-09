@@ -1,6 +1,10 @@
 pub mod native_plugins;
 pub mod independent_mcp;
 pub mod agents;
+
+// Backend copy lives in `locales/`; `t!` resolves against the crate root.
+// A key missing from `en` falls back to the Chinese it was migrated from.
+rust_i18n::i18n!("locales", fallback = "zh-CN");
 mod app_data;
 pub mod app_update;
 pub mod attach;
@@ -19,6 +23,7 @@ pub mod expert_packs;
 pub mod extra_agent_guard;
 mod fsutil;
 pub mod git_tree;
+pub mod i18n;
 pub mod interrupted;
 pub mod inventory;
 pub mod lock;
@@ -185,7 +190,12 @@ fn spawn_graceful_shutdown(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let paths = AppPaths::discover();
+    // Resolved before the Builder so the renderer reads the locale from the
+    // plugin's initialization script synchronously and never paints a frame in
+    // the wrong language.
+    let locale = i18n::init(settings::saved_locale(&paths).as_deref());
     let app = tauri::Builder::default()
+        .plugin(i18n::LocalePlugin::new(locale))
         // Must be registered first (plugin docs): a second instance only
         // forwards its argv and focuses the existing window.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -255,6 +265,8 @@ pub fn run() {
             native_plugins::verify_native_plugin_host,
             commands::get_app_data,
             commands::save_data_preferences,
+            commands::get_locale,
+            commands::set_locale,
             commands::preview_app_data_cleanup,
             commands::clean_app_data,
             commands::reveal_backup,

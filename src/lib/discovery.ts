@@ -1,3 +1,5 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { discovery } from "../i18n/locales/zh-CN/discovery";
 import type { AppError, ScopeId } from "./types";
 
 export interface DiscoveryId { source: string; name: string }
@@ -20,9 +22,13 @@ export interface DiscoveryState {
 export interface DiscoveryInstallSeed { source: string; name: string }
 export type DiscoveryFilter = "uninstalled" | "available" | "all" | "new" | "ignored";
 export const discoveryQueryKey = ["discovery"] as const;
-export const installationLabels: Record<InstallationStatus, string> = {
-  installed: "已安装", notInstalled: "未安装", conflict: "同名冲突", stale: "安装记录异常", unknown: "安装状态未知",
-};
+export const installationLabels = {
+  installed: "installation.installed",
+  notInstalled: "installation.not_installed",
+  conflict: "installation.conflict",
+  stale: "installation.stale",
+  unknown: "installation.unknown",
+} as const satisfies Record<InstallationStatus, LeafKeys<typeof discovery>>;
 export function installationFor(skill: DiscoveredSkill, scope: ScopeId): InstallationStatus {
   return skill.installations.find((s) => s.scope === scope)?.status ?? "unknown";
 }

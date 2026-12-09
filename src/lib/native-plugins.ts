@@ -1,3 +1,5 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { plugin } from "../i18n/locales/zh-CN/plugin";
 import type { ScopeId } from "./types";
 export type PluginHost = "codex" | "claude";
 export type PluginAction =
@@ -10,21 +12,21 @@ export type PluginAction =
   | "update"
   | "reinstall"
   | "uninstall";
-export const pluginActionLabels: Record<PluginAction, string> = {
-  add_market: "添加市场",
-  sync_market: "同步市场",
-  remove_market: "移除市场",
-  install: "安装",
-  enable: "启用",
-  disable: "禁用",
-  update: "更新",
-  reinstall: "重新安装",
-  uninstall: "卸载",
-};
-export const pluginHostLabels: Record<PluginHost, string> = {
-  codex: "Codex",
-  claude: "Claude Code",
-};
+export const pluginActionLabels = {
+  add_market: "action.add_market",
+  sync_market: "action.sync_market",
+  remove_market: "action.remove_market",
+  install: "action.install",
+  enable: "action.enable",
+  disable: "action.disable",
+  update: "action.update",
+  reinstall: "action.reinstall",
+  uninstall: "action.uninstall",
+} as const satisfies Record<PluginAction, LeafKeys<typeof plugin>>;
+export const pluginHostLabels = {
+  codex: "host.codex",
+  claude: "host.claude",
+} as const satisfies Record<PluginHost, LeafKeys<typeof plugin>>;
 export type PluginLayer = "user" | "project" | "local";
 export interface PluginContext {
   scope: ScopeId;
@@ -39,15 +41,19 @@ export const globalPluginContext: PluginContext = {
   scope: "global",
   layer: "user",
 };
-export const pluginLayerLabels: Record<PluginLayer, string> = {
-  user: "全局",
-  project: "项目共享",
-  local: "仅自己在此项目",
-};
-export function pluginContextLabel(context?: ResolvedPluginContext) {
+export const pluginLayerKeys = {
+  user: "layer.user",
+  project: "layer.project",
+  local: "layer.local",
+} as const satisfies Record<PluginLayer, LeafKeys<typeof plugin>>;
+/**
+ * Split so the caller translates the layer at render time. Without a project
+ * name the label is the global layer alone, matching the old single string.
+ */
+export function pluginContextLabelParts(context?: ResolvedPluginContext) {
   return context?.projectName
-    ? `${context.projectName} · ${pluginLayerLabels[context.layer]}`
-    : "全局";
+    ? { projectName: context.projectName, layerKey: pluginLayerKeys[context.layer] }
+    : { projectName: null, layerKey: pluginLayerKeys.user };
 }
 export interface PluginRequest {
   context: PluginContext;
@@ -180,11 +186,14 @@ export const pluginRequest = (
   reference: "",
   sparsePaths: [],
 });
-export const pluginOutcomeLabels: Record<PluginOutcome["status"], string> = {
-  succeeded: "已完成并核对",
-  conflict: "确认已失效",
-  partial: "部分完成",
-  failed: "执行失败",
-  needs_host: "需要宿主处理",
-  unconfirmed: "结果待核对",
-};
+export const pluginOutcomeLabels = {
+  succeeded: "outcome.succeeded",
+  conflict: "outcome.conflict",
+  partial: "outcome.partial",
+  failed: "outcome.failed",
+  needs_host: "outcome.needs_host",
+  unconfirmed: "outcome.unconfirmed",
+} as const satisfies Record<
+  PluginOutcome["status"],
+  LeafKeys<typeof plugin>
+>;

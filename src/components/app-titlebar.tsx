@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 import { ArrowLeft, Settings } from "lucide-react";
 import { Button } from "./ui/button";
 
@@ -38,10 +39,11 @@ interface AppTitlebarProps {
 }
 
 export function AppTitlebar({ settingsOpen, disabled, onOpenSettings, onBack }: AppTitlebarProps) {
+  const { t } = useTranslation("app");
   const pageBack = useContext(BackActionContext);
-  const backAction = pageBack ?? (onBack ? { label: "返回 skills", onBack } : null);
+  const backAction = pageBack ?? (onBack ? { label: t("backToSkills"), onBack } : null);
   return (
-    <div className="app-titlebar" role="toolbar" aria-label="窗口标题栏">
+    <div className="app-titlebar" role="toolbar" aria-label={t("windowTitlebar")}>
       <span className="app-titlebar-name" data-tauri-drag-region>Skills Box</span>
       {backAction ? (
         <Button variant="ghost" size="sm" className="titlebar-back" disabled={disabled} onClick={backAction.onBack}>
@@ -54,9 +56,9 @@ export function AppTitlebar({ settingsOpen, disabled, onOpenSettings, onBack }: 
         variant="ghost"
         size="icon"
         className="titlebar-settings"
-        aria-label="设置"
+        aria-label={t("settings")}
         aria-pressed={settingsOpen}
-        title="设置"
+        title={t("settings")}
         disabled={disabled}
         onClick={onOpenSettings}
       >

@@ -1,4 +1,5 @@
-import { UPDATE_LABELS } from "../lib/inventory-view";
+import { useTranslation } from "react-i18next";
+import { UPDATE_STATE_KEYS } from "../lib/inventory-view";
 import { updateBadgeTitle } from "../lib/update-view";
 import type { UpdateViewSkill } from "../lib/types";
 
@@ -10,6 +11,7 @@ export function UpdateStatus({
   skill: UpdateViewSkill;
   testId: string;
 }) {
+  const { t } = useTranslation("update");
   const tone =
     skill.update === "update"
       ? "accent"
@@ -21,9 +23,9 @@ export function UpdateStatus({
       data-testid={testId}
       className="status-chip"
       data-tone={tone}
-      title={updateBadgeTitle(skill)}
+      title={updateBadgeTitle(skill, t)}
     >
-      {UPDATE_LABELS[skill.update]}
+      {t(UPDATE_STATE_KEYS[skill.update])}
     </span>
   );
 }

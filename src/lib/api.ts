@@ -139,6 +139,8 @@ export const API_COMMANDS = {
   revealAppData: "reveal_app_data",
   getAppData: "get_app_data",
   saveDataPreferences: "save_data_preferences",
+  getLocale: "get_locale",
+  setLocale: "set_locale",
   previewAppDataCleanup: "preview_app_data_cleanup",
   cleanAppData: "clean_app_data",
   revealBackup: "reveal_backup",
@@ -573,6 +575,15 @@ export function getAppData(): Promise<import("./types").AppDataReport> {
 }
 export function saveDataPreferences(preferences: import("./types").DataPreferences): Promise<import("./types").DataPreferences> {
   return invoke(API_COMMANDS.saveDataPreferences, { preferences });
+}
+
+export function getLocale(): Promise<import("./types").LocaleState> {
+  return invoke(API_COMMANDS.getLocale);
+}
+
+/** `null` returns the app to following the system language. */
+export function setLocale(preference: import("./types").SupportedLocale | null): Promise<import("./types").LocaleState> {
+  return invoke(API_COMMANDS.setLocale, { preference });
 }
 export function previewAppDataCleanup(selection: import("./types").AppDataSelection): Promise<import("./types").AppDataPreview> {
   return invoke(API_COMMANDS.previewAppDataCleanup, { selection });

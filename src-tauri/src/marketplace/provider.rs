@@ -1,6 +1,7 @@
 //! Anonymous official SkillHub catalog. No CLI dependency or ambient source configuration.
 use super::{Coordinate, MarketplaceSource, original_name, validate_version};
 use crate::error::AppError;
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -70,7 +71,7 @@ pub async fn categories() -> Result<Vec<Category>, AppError> {
 fn parse_categories(value: &Value) -> Result<Vec<Category>, AppError> {
     let mut items: Vec<_> = value["items"]
         .as_array()
-        .ok_or_else(|| AppError::marketplace_unavailable("分类响应缺少 items"))?
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("provider.categories_missing_items")))?
         .iter()
         .filter(|item| item["active"] == true)
         .collect();
@@ -81,7 +82,7 @@ fn parse_categories(value: &Value) -> Result<Vec<Category>, AppError> {
             let key = text(item, &["key"]);
             let name = text(item, &["name"]);
             if key.is_empty() || name.is_empty() {
-                return Err(AppError::marketplace_unavailable("分类缺少标识或名称"));
+                return Err(AppError::marketplace_unavailable(tr!("provider.category_missing_identity")));
             }
             Ok(Category {
                 key: key.into(),
@@ -143,7 +144,7 @@ pub(crate) fn coordinate(v: &Value) -> Result<Coordinate, AppError> {
     };
     value.validate()?;
     if text(ns, &["canonicalName"]) != value.canonical() {
-        return Err(AppError::marketplace_unavailable("平台坐标不一致"));
+        return Err(AppError::marketplace_unavailable(tr!("provider.coordinate_mismatch")));
     }
     Ok(value)
 }
@@ -172,7 +173,7 @@ fn trending_listing(
     let keyword = keyword.trim().to_lowercase();
     let matches: Vec<_> = value["skills"]
         .as_array()
-        .ok_or_else(|| AppError::marketplace_unavailable("榜单响应缺少 skills"))?
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("provider.ranking_missing_skills")))?
         .iter()
         .filter(|skill| {
             if !category.is_empty() && skill["category"].as_str() != Some(category) {
@@ -217,7 +218,7 @@ pub async fn list(
     api_key: ApiKeyFilter,
 ) -> Result<Listing, AppError> {
     if page == 0 || page > 100_000 || keyword.len() > 400 || category.len() > 200 {
-        return Err(AppError::marketplace_unavailable("无效的分页或关键词"));
+        return Err(AppError::marketplace_unavailable(tr!("provider.invalid_pagination")));
     }
     let client = client()?;
     let request = if sort == Sort::Trending {
@@ -261,7 +262,7 @@ pub async fn list(
     let data = &value["data"];
     let skills = data["skills"]
         .as_array()
-        .ok_or_else(|| AppError::marketplace_unavailable("目录响应缺少 skills"))?
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("provider.catalog_missing_skills")))?
         .iter()
         .map(summary)
         .collect::<Result<Vec<_>, AppError>>()?;
@@ -269,7 +270,7 @@ pub async fn list(
         skills,
         total: data["total"]
             .as_u64()
-            .ok_or_else(|| AppError::marketplace_unavailable("目录响应缺少 total"))?,
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("provider.catalog_missing_total")))?,
         page,
         page_size: PAGE_SIZE,
     })
@@ -287,7 +288,7 @@ async fn metadata(c: &Coordinate) -> Result<Value, AppError> {
         .await
         .map_err(AppError::marketplace_unavailable)?;
     if coordinate(&value)? != *c {
-        return Err(AppError::marketplace_unavailable("返回了其他市场坐标"));
+        return Err(AppError::marketplace_unavailable(tr!("provider.other_coordinate")));
     }
     Ok(value)
 }
@@ -308,7 +309,7 @@ pub async fn detail(c: &Coordinate) -> Result<Detail, AppError> {
         Err(e) => (None, Some(e)),
     };
     let requirements = if skill["labels"]["requires_api_key"] == "true" {
-        vec!["运行此技能需要 API Key；请按技能说明配置。".into()]
+        vec![tr!("provider.requires_api_key").into()]
     } else {
         vec![]
     };
@@ -353,7 +354,7 @@ pub async fn release_markdown(c: &Coordinate, version: &str) -> Result<String, A
     let bytes = super::read_bounded(response, MAX_PACKAGE as u64)
         .await
         .map_err(AppError::marketplace_unavailable)?
-        .ok_or_else(|| AppError::marketplace_unavailable("技能包超过 32 MB 预览限制"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("provider.package_too_large")))?;
     tokio::task::spawn_blocking(move || markdown_from_zip(&bytes))
         .await
         .map_err(AppError::marketplace_unavailable)?
@@ -363,10 +364,10 @@ pub(crate) fn markdown_from_zip(bytes: &[u8]) -> Result<String, AppError> {
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(AppError::marketplace_unavailable)?;
     let file = archive
         .by_name("SKILL.md")
-        .map_err(|_| AppError::marketplace_unavailable("技能包根目录缺少 SKILL.md"))?;
+        .map_err(|_| AppError::marketplace_unavailable(tr!("provider.root_missing_skill_md")))?;
     if file.is_symlink() || file.size() > 2 * 1024 * 1024 {
         return Err(AppError::marketplace_unavailable(
-            "SKILL.md 类型或大小不受支持",
+            tr!("provider.skill_md_unsupported"),
         ));
     }
     let mut text = String::new();
@@ -374,7 +375,7 @@ pub(crate) fn markdown_from_zip(bytes: &[u8]) -> Result<String, AppError> {
         .read_to_string(&mut text)
         .map_err(AppError::marketplace_unavailable)?;
     if text.len() > 2 * 1024 * 1024 {
-        return Err(AppError::marketplace_unavailable("SKILL.md 超过大小限制"));
+        return Err(AppError::marketplace_unavailable(tr!("provider.skill_md_too_large")));
     }
     Ok(text)
 }

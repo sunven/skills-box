@@ -17,6 +17,7 @@ use crate::error::AppError;
 use crate::fsutil::write_atomic;
 use crate::paths::AppPaths;
 use crate::scope::ScopeId;
+use crate::tr;
 
 pub const PROJECTS_VERSION: u32 = 1;
 
@@ -78,7 +79,7 @@ impl ProjectEntry {
             &self.project.display_name,
             self.unavailable_reason
                 .clone()
-                .unwrap_or_else(|| "目录不可用".to_string()),
+                .unwrap_or_else(|| tr!("projects.directory_unavailable")),
         ))
     }
 }
@@ -367,20 +368,29 @@ impl ProjectRegistry {
             Ok(raw) => raw,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Loaded::Missing,
             Err(error) => {
-                return Loaded::Unusable(format!("无法读取 {}：{error}", path.display()));
+                return Loaded::Unusable(tr!(
+                    "projects.read_failed",
+                    path = path.display(),
+                    error = error
+                ));
             }
         };
         let file: ProjectsFile = match serde_json::from_str(&raw) {
             Ok(file) => file,
             Err(error) => {
-                return Loaded::Unusable(format!("无法解析 {}：{error}", path.display()));
+                return Loaded::Unusable(tr!(
+                    "projects.parse_failed",
+                    path = path.display(),
+                    error = error
+                ));
             }
         };
         if file.version != PROJECTS_VERSION {
-            return Loaded::Unusable(format!(
-                "{} 的版本 v{} 不受支持（需要 v{PROJECTS_VERSION}）。",
-                path.display(),
-                file.version
+            return Loaded::Unusable(tr!(
+                "projects.unsupported_version",
+                path = path.display(),
+                version = file.version,
+                required = PROJECTS_VERSION
             ));
         }
         Loaded::Ready(file)
@@ -417,43 +427,58 @@ impl ProjectRegistry {
     ) -> Result<PathBuf, AppError> {
         let candidate = Path::new(raw);
         if raw.is_empty() || !candidate.is_absolute() {
-            return Err(AppError::project_invalid_root(format!(
-                "必须提供绝对路径：{raw:?}"
+            return Err(AppError::project_invalid_root(tr!(
+                "projects.absolute_path_required",
+                raw = format!("{raw:?}")
             )));
         }
         let metadata = fs::metadata(candidate).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => {
-                AppError::project_invalid_root(format!("目录不存在：{}", candidate.display()))
-            }
-            _ => AppError::project_invalid_root(format!(
-                "无法读取目录 {}：{error}",
-                candidate.display()
+            io::ErrorKind::NotFound => AppError::project_invalid_root(tr!(
+                "projects.directory_missing",
+                path = candidate.display()
+            )),
+            _ => AppError::project_invalid_root(tr!(
+                "projects.directory_read_failed",
+                path = candidate.display(),
+                error = error
             )),
         })?;
         if !metadata.is_dir() {
-            return Err(AppError::project_invalid_root(format!(
-                "不是目录：{}",
-                candidate.display()
+            return Err(AppError::project_invalid_root(tr!(
+                "projects.not_a_directory",
+                path = candidate.display()
             )));
         }
         fs::read_dir(candidate).map_err(|error| {
-            AppError::project_invalid_root(format!("目录不可读 {}：{error}", candidate.display()))
+            AppError::project_invalid_root(tr!(
+                "projects.directory_unreadable",
+                path = candidate.display(),
+                error = error
+            ))
         })?;
         let canonical = fs::canonicalize(candidate).map_err(|error| {
-            AppError::project_invalid_root(format!("无法解析目录 {}：{error}", candidate.display()))
+            AppError::project_invalid_root(tr!(
+                "projects.directory_parse_failed",
+                path = candidate.display(),
+                error = error
+            ))
         })?;
 
         if canonical == Path::new("/") {
-            return Err(AppError::project_invalid_root("不能添加文件系统根目录 /。"));
+            return Err(AppError::project_invalid_root(tr!(
+                "projects.root_directory_rejected"
+            )));
         }
         if canonical == canonical_or_raw(self.paths.home()) {
-            return Err(AppError::project_invalid_root("不能添加用户 home 目录。"));
+            return Err(AppError::project_invalid_root(tr!(
+                "projects.home_directory_rejected"
+            )));
         }
         let canonical_skills = canonical_or_raw(&self.paths.canonical_skills_dir());
         if canonical == canonical_skills || canonical.starts_with(&canonical_skills) {
-            return Err(AppError::project_invalid_root(format!(
-                "不能添加全局 canonical store 或其内部路径：{}",
-                canonical.display()
+            return Err(AppError::project_invalid_root(tr!(
+                "projects.canonical_store_rejected",
+                path = canonical.display()
             )));
         }
         if let Some(existing) = existing
@@ -503,13 +528,13 @@ fn display_name(root: &Path) -> String {
 
 fn availability(root: &Path) -> Result<(), String> {
     let metadata = fs::metadata(root).map_err(|error| match error.kind() {
-        io::ErrorKind::NotFound => "目录不存在".to_string(),
-        _ => format!("无法读取目录：{error}"),
+        io::ErrorKind::NotFound => tr!("projects.root_missing"),
+        _ => tr!("projects.root_read_failed", error = error),
     })?;
     if !metadata.is_dir() {
-        return Err("不是目录".to_string());
+        return Err(tr!("projects.root_not_directory"));
     }
-    fs::read_dir(root).map_err(|error| format!("目录不可读：{error}"))?;
+    fs::read_dir(root).map_err(|error| tr!("projects.root_unreadable", error = error))?;
     Ok(())
 }
 
@@ -526,9 +551,10 @@ fn canonical_or_raw(path: &Path) -> PathBuf {
 }
 
 fn warning_message(path: &Path, detail: &str) -> String {
-    format!(
-        "项目注册表不可用，已按空列表处理，原文件保持不变（{}）。{detail}",
-        path.display()
+    tr!(
+        "projects.registry_unavailable",
+        path = path.display(),
+        detail = detail
     )
 }
 

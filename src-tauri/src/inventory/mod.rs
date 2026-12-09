@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::agents::extras::{self, AgentOrigin};
+use crate::tr;
 use crate::agents::{
     AgentDefinition, DetectedAgent, DetectionContext, detect_agents, detect_definitions,
 };
@@ -412,7 +413,7 @@ fn build_catalog_from(
         if canonical.insert(name.clone(), path).is_some() {
             return Err(AppError::skill_conflict(
                 &name,
-                "多个目录对应同一技能记录。",
+                tr!("inventory.multiple_dirs_same_record"),
             ));
         }
     }
@@ -449,7 +450,7 @@ fn build_catalog_from(
                 {
                     return Err(AppError::skill_conflict(
                         &entry.name,
-                        "同一 Agent 的多个目录对应同一技能记录。",
+                        tr!("inventory.multiple_agent_dirs_same_record"),
                     ));
                 }
                 if entry.mode != AttachmentMode::Broken {
@@ -515,40 +516,27 @@ fn scan_canonical(
     if let Some(root) = project_root {
         match project_path::existing(root, canonical_dir) {
             Err(PathError::InvalidRoot | PathError::InvalidPath | PathError::LexicalEscape(_)) => {
-                warnings.push(format!(
-                    "canonical store 不在项目根内，已跳过：{}",
-                    canonical_dir.display()
-                ));
+                warnings.push(tr!("inventory.canonical_outside_root", path = canonical_dir.display()));
                 escapes.push("canonical store".to_string());
                 return canonical;
             }
             Err(PathError::Missing(_)) => return canonical,
             Err(PathError::PhysicalEscape(target)) => {
-                warnings.push(format!(
-                    "canonical store 符号链接逃逸项目根：{} -> {}",
-                    canonical_dir.display(),
-                    target.display()
-                ));
+                warnings.push(tr!("inventory.canonical_symlink_escape", path = canonical_dir.display(), target = target.display()));
                 escapes.push("canonical store".to_string());
                 return canonical;
             }
             Err(PathError::Resolve { error, .. }) => {
-                warnings.push(format!(
-                    "canonical store 符号链接不可解析：{}（{error}）",
-                    canonical_dir.display()
-                ));
+                warnings.push(tr!("inventory.canonical_symlink_unresolvable", path = canonical_dir.display(), error = error));
                 return canonical;
             }
             Err(PathError::Inspect { error, .. }) => {
-                warnings.push(format!("无法检查 canonical store：{error}"));
+                warnings.push(tr!("inventory.canonical_check_failed", error = error));
                 return canonical;
             }
             Err(PathError::NoAncestor) => return canonical,
             Ok(facts) if !facts.is_dir() => {
-                warnings.push(format!(
-                    "canonical store 不是目录：{}",
-                    canonical_dir.display()
-                ));
+                warnings.push(tr!("inventory.canonical_not_directory", path = canonical_dir.display()));
                 return canonical;
             }
             Ok(_) => {}
@@ -559,7 +547,7 @@ fn scan_canonical(
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return canonical,
         Err(error) => {
-            warnings.push(format!("无法读取 canonical store：{error}"));
+            warnings.push(tr!("inventory.canonical_read_failed", error = error));
             return canonical;
         }
     };
@@ -573,10 +561,7 @@ fn scan_canonical(
             if let Some(root) = project_root
                 && project_path::existing(root, &path).is_err()
             {
-                warnings.push(format!(
-                    "skill「{name}」的 canonical 路径解析到项目根之外：{}",
-                    path.display()
-                ));
+                warnings.push(tr!("inventory.skill_canonical_outside_root", name = name, path = path.display()));
                 escapes.push(name.clone());
             }
             canonical.insert(name, path);
@@ -615,11 +600,7 @@ fn scan_agents<'a>(
                         | PathError::InvalidPath
                         | PathError::LexicalEscape(_),
                     ) => {
-                        warnings.push(format!(
-                            "{} 的项目目录不在项目根内，已跳过：{}",
-                            agent.display_name,
-                            agent.skills_dir.display()
-                        ));
+                        warnings.push(tr!("inventory.agent_dir_outside_root", agent = agent.display_name, path = agent.skills_dir.display()));
                         escapes.push(format!(
                             "{} · {}",
                             agent.display_name,
@@ -629,26 +610,15 @@ fn scan_agents<'a>(
                     }
                     Err(PathError::Missing(_) | PathError::NoAncestor) => false,
                     Err(PathError::Inspect { error, .. }) => {
-                        warnings.push(format!(
-                            "无法检查 {} 的项目目录：{error}",
-                            agent.display_name
-                        ));
+                        warnings.push(tr!("inventory.agent_dir_check_failed", agent = agent.display_name, error = error));
                         false
                     }
                     Err(PathError::Resolve { error, .. }) => {
-                        warnings.push(format!(
-                            "{} 的项目目录符号链接不可解析：{error}",
-                            agent.display_name
-                        ));
+                        warnings.push(tr!("inventory.agent_dir_symlink_unresolvable", agent = agent.display_name, error = error));
                         false
                     }
                     Err(PathError::PhysicalEscape(target)) => {
-                        warnings.push(format!(
-                            "{} 的项目目录逃逸项目根：{} -> {}",
-                            agent.display_name,
-                            agent.skills_dir.display(),
-                            target.display()
-                        ));
+                        warnings.push(tr!("inventory.agent_dir_escape", agent = agent.display_name, path = agent.skills_dir.display(), target = target.display()));
                         escapes.push(format!(
                             "{} · {}",
                             agent.display_name,
@@ -657,11 +627,7 @@ fn scan_agents<'a>(
                         false
                     }
                     Ok(facts) if !facts.is_dir() => {
-                        warnings.push(format!(
-                            "{} 的项目目录不是目录：{}",
-                            agent.display_name,
-                            agent.skills_dir.display()
-                        ));
+                        warnings.push(tr!("inventory.agent_dir_not_directory", agent = agent.display_name, path = agent.skills_dir.display()));
                         false
                     }
                     Ok(_) => true,
@@ -701,21 +667,14 @@ fn scan_agents<'a>(
                             && let Err(PathError::PhysicalEscape(_) | PathError::LexicalEscape(_)) =
                                 project_path::existing(root, &path)
                         {
-                            warnings.push(format!(
-                                "skill「{name}」在 {} 上的链接解析到项目根之外：{}",
-                                agent.display_name,
-                                path.display()
-                            ));
+                            warnings.push(tr!("inventory.skill_link_outside_root", name = name, agent = agent.display_name, path = path.display()));
                             escapes.push(format!("{name} · {}", agent.display_name));
                         }
                         entries.push(ScannedEntry { name, path, mode });
                     }
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => warnings.push(format!(
-                    "无法读取 {} 的 skill 目录：{error}",
-                    agent.display_name
-                )),
+                Err(error) => warnings.push(tr!("inventory.agent_skill_dir_read_failed", agent = agent.display_name, error = error)),
             }
             ScannedAgent {
                 agent,

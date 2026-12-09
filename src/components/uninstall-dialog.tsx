@@ -1,5 +1,6 @@
 import { AffectedPacks } from "./expert-pack-context";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, Trash2, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
@@ -29,6 +30,7 @@ export function UninstallDialog({
   skill,
   onClose,
 }: UninstallDialogProps) {
+  const { t } = useTranslation("attachment");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -186,7 +188,7 @@ export function UninstallDialog({
                                 {attachment.agentName}
                               </span>
                               <span className="ml-1 text-muted-foreground">
-                                {ATTACHMENT_LABELS[attachment.mode]}
+                                {t(ATTACHMENT_LABELS[attachment.mode])}
                               </span>
                               <span className="mono ml-1 text-muted-foreground">
                                 {attachment.path}

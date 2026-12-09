@@ -1,3 +1,6 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { attachment } from "../i18n/locales/zh-CN/attachment";
+import type { update } from "../i18n/locales/zh-CN/update";
 import type {
   AgentAttachment,
   AgentOrigin,
@@ -59,20 +62,23 @@ export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: "source", label: "来源" },
 ];
 
-export const UPDATE_LABELS: Record<UpdateState, string> = {
-  current: "已是最新",
-  update: "可更新",
-  unknown: "未知",
-  error: "检查失败",
-  path_missing: "源路径缺失",
-};
+export const UPDATE_STATE_KEYS = {
+  current: "state.current",
+  update: "state.update",
+  unknown: "state.unknown",
+  error: "state.error",
+  path_missing: "state.path_missing",
+} as const satisfies Record<UpdateState, LeafKeys<typeof update>>;
 
-export const ATTACHMENT_LABELS: Record<AgentAttachment["mode"], string> = {
-  link: "链接",
-  copy: "副本",
-  native: "共享",
-  broken: "断链",
-};
+export const ATTACHMENT_LABELS = {
+  link: "mode.link",
+  copy: "mode.copy",
+  native: "mode.native",
+  broken: "mode.broken",
+} as const satisfies Record<
+  AgentAttachment["mode"],
+  LeafKeys<typeof attachment>
+>;
 
 export const LOCAL_MODIFICATION_LABELS: Record<
   InventorySkill["localModification"],

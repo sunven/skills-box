@@ -1,5 +1,6 @@
 import { AffectedPacks } from "./expert-pack-context";
 import { useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, FolderOpen, Loader2, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { ActualCliCommands, CliCommandPreviewList } from "./cli-command-display";
@@ -62,6 +63,7 @@ export function BatchDialog({
   onCompleted,
   onClose,
 }: BatchDialogProps) {
+  const { t } = useTranslation("batch");
   const canChooseTarget = selection.action === "attach" && scope === "global";
   const canChooseRemoval = selection.action === "uninstall";
   const [uninstallMode, setUninstallMode] = useState<"agents" | "all">("all");
@@ -71,7 +73,7 @@ export function BatchDialog({
   const action: BatchAction = canChooseRemoval && uninstallMode === "agents" ? "uninstall_agents"
     : canChooseTarget && targetScope === "project" ? "copy_to_project" : selection.action;
   const isAgentRemoval = action === "uninstall_agents";
-  const actionLabel = action === "uninstall" ? "完全卸载" : BATCH_ACTION_LABELS[action];
+  const actionLabel = action === "uninstall" ? "完全卸载" : t(BATCH_ACTION_LABELS[action]);
   const isCopy = action === "copy_to_project";
   const isRestore = action === "restore";
   const isClean = action === "clean_records";
@@ -156,7 +158,7 @@ export function BatchDialog({
         <div className="modal-head">
           <div>
             <h2 id="batch-dialog-title" className="modal-title">
-              批量{canChooseRemoval ? "卸载" : BATCH_ACTION_LABELS[action]}
+              批量{canChooseRemoval ? "卸载" : t(BATCH_ACTION_LABELS[action])}
             </h2>
             <p className="modal-sub">
               {isCopy ? "全局 → 项目" : scopeLabel ?? (scope === "global" ? "全局" : "项目")} · 已选{" "}

@@ -1,0 +1,23 @@
+export const scope = {
+  label: "作用域",
+  global: "全局",
+  project: "项目",
+  switchToGlobal: "切换到全局",
+  switchToProject: "切换项目",
+  switchToProjectNamed: "切换到项目 {{name}}",
+  selectProject: "选择项目",
+  addProject: "添加项目",
+  noProjects: "尚未添加项目",
+  unavailable: "不可用",
+  error: "错误",
+  updateCount: "{{count}} 个更新",
+  relocate: "重新定位项目",
+  relocateNamed: "重新定位项目 {{name}}",
+  forget: "遗忘项目",
+  forgetNamed: "遗忘项目 {{name}}",
+  forgetTitle: "从列表移除（不删除文件）",
+  globalPurpose: {
+    user: "全局 · 原生用户配置",
+    skills: "全局 · ~/.agents/skills",
+  },
+} as const;

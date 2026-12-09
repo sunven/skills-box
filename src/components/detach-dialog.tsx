@@ -1,5 +1,6 @@
 import { AffectedPacks } from "./expert-pack-context";
 import { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { HardDrive, ShieldAlert, Unlink, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
@@ -40,6 +41,7 @@ export function DetachDialog({
   onClose,
   onConfirm,
 }: DetachDialogProps) {
+  const { t } = useTranslation("attachment");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -111,7 +113,7 @@ export function DetachDialog({
             </div>
             <div className="kv-row">
               <dt>挂载模式</dt>
-              <dd data-testid="detach-mode">{ATTACHMENT_LABELS[target.mode]}</dd>
+              <dd data-testid="detach-mode">{t(ATTACHMENT_LABELS[target.mode])}</dd>
             </div>
             <div className="kv-row">
               <dt>挂载路径</dt>

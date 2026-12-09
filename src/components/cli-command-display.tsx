@@ -1,4 +1,5 @@
 import { MarketplaceCliHelp } from "./marketplace-cli-help";
+import { formatDateTime } from "../i18n/format";
 import { useCliCommandRecords, useCliCommandPreview } from "../hooks/use-cli-commands";
 import type { CliCommandEntry, CliCommandRequest } from "../lib/cli-commands";
 import type { ScopeId } from "../lib/types";
@@ -52,7 +53,7 @@ export function ActualCliCommands({ taskId, origin, source }: { taskId?: string 
           <CliCommandDisplay
             key={record.id}
             command={record.command}
-            label={`${origin ? "最近实际调用 · " : ""}${new Date(record.startedAt).toLocaleString("zh-CN")} · ${labels[record.status]}`}
+            label={`${origin ? "最近实际调用 · " : ""}${formatDateTime(record.startedAt)} · ${labels[record.status]}`}
           />
         ))}
       </CommandHelp>

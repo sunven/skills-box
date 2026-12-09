@@ -228,13 +228,13 @@ describe("computeUpdateSummary", () => {
       "unknown",
       "copy",
     ]);
-    expect(summary.skipped.map((entry) => entry.label)).toEqual([
-      "本地改动",
-      "本地改动?",
-      "源路径缺失",
-      "检查失败",
-      "未知",
-      "仅副本",
+    expect(summary.skipped.map((entry) => entry.labelKey)).toEqual([
+      "skip.local_modified",
+      "skip.local_unknown",
+      "skip.path_missing",
+      "skip.error",
+      "skip.unknown",
+      "skip.copy_only",
     ]);
   });
 
@@ -248,7 +248,7 @@ describe("computeUpdateSummary", () => {
         }),
       ]),
     );
-    expect(computeUpdateSummary(view).skipped[0]?.label).toBe("未检查");
+    expect(computeUpdateSummary(view).skipped[0]?.labelKey).toBe("skip.not_checked");
   });
 });
 
@@ -262,9 +262,9 @@ describe("badges and formatting", () => {
         error: { code: "network.offline", message: "无法连接 GitHub", retryable: true },
       }),
     };
-    const title = updateBadgeTitle(failed);
+    const title = updateBadgeTitle(failed, (key) => key);
     expect(title).toContain("无法连接 GitHub");
-    expect(title).toContain("上次结果：可更新");
+    expect(title).toContain("上次结果：state.update");
     expect(title).toContain("缓存");
 
     const missing = {
@@ -273,7 +273,7 @@ describe("badges and formatting", () => {
         note: "来源中已找不到记录的 skillPath。",
       }),
     };
-    expect(updateBadgeTitle(missing)).toContain("找不到");
+    expect(updateBadgeTitle(missing, (key) => key)).toContain("找不到");
   });
 
   it("formats epoch times deterministically and handles invalid values", () => {

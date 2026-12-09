@@ -1,0 +1,62 @@
+import type { Catalog } from "../../catalog";
+import type { zhCN } from "../zh-CN";
+
+export const settings = {
+  language: {
+    label: "Language",
+    followSystem: "Follow system",
+    // Language names stay in their own language in both catalogs.
+    zhCn: "简体中文",
+    en: "English",
+    saveFailed: "Could not save the language setting.",
+  },
+  title: "Settings",
+  menuLabel: "Settings menu",
+  section: {
+    github: "GitHub authentication",
+    extraAgent: "Extra agents",
+    appUpdate: "App update",
+    skillAutoUpdate: "Skill auto-update",
+    appData: "App data",
+  },
+  tokenSource: {
+    settings: "Configured in Settings",
+    environment: "GITHUB_TOKEN environment variable",
+    anonymous: "Anonymous requests",
+  },
+  github: {
+    description: "Use a token to raise the API quota for update checks. Public repositories need no private repository access.",
+    reading: "Reading configuration…",
+    currentSource: "Current authentication source: {{source}}",
+    readFailed: "Could not read the authentication configuration",
+    envDetected: "GITHUB_TOKEN detected. The Settings configuration takes precedence; after deleting it, the environment variable is used.",
+    tokenLabel: "GitHub token",
+    placeholderSaved: "A token is saved; enter a new one to replace it",
+    placeholderNew: "Enter a GitHub personal access token",
+    tokenHelp: "The token is stored in plain text in the local app configuration file, readable and writable only by the current user. A saved value is never echoed back.",
+    saving: "Saving…",
+    save: "Save",
+    deleteSaved: "Delete saved token",
+    createToken: "Create token",
+    testing: "Testing…",
+    testCurrent: "Test current authentication",
+    testHelp: "Tests the configuration currently in effect; save a new token first.",
+    anonymousSuccess: "Anonymous connection succeeded",
+    authSuccess: "GitHub authentication succeeded",
+    remainingQuota: "Remaining quota: {{remaining}} / {{limit}}",
+    quotaResetAt: "Quota resets at: {{time}}",
+    envNote: "The environment variable is only read from the GITHUB_TOKEN inherited at app launch; restart the app after changing it. When launching from Finder, configuring the token here is recommended.",
+    savedNotice: "Token saved; later requests use it immediately.",
+    deletedNotice: "The saved token was deleted. Later requests use the environment variable or anonymous access.",
+    saveFailed: "Could not save the GitHub authentication configuration.",
+    testFailed: "Could not test GitHub authentication.",
+    readFailedDetail: "Could not read the GitHub authentication configuration. Save it again or delete it.",
+    openTokenPageFailed: "Could not open the token creation page.",
+  },
+  extraAgent: {
+    description: "Add Agents outside the built-in list for installing and attaching Skills. Built-in definitions are read-only; custom ones can be edited or deleted.",
+    readFailed: "Could not read the Extra agent configuration.",
+    reread: "Re-read Extra agents",
+    reading: "Reading Extra agents…",
+  },
+} as const satisfies Catalog<typeof zhCN.settings>;

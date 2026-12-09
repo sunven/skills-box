@@ -1,3 +1,5 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { attachment } from "../i18n/locales/zh-CN/attachment";
 import type {
   AgentAttachment,
   InventoryAgent,
@@ -210,17 +212,17 @@ export function filterGapRows(
   return gapsOnly ? rows.filter((row) => row.gap) : rows;
 }
 
-const MODE_LABELS: Record<MatrixCellMode, string> = {
-  link: "已挂载（链接）",
-  copy: "已挂载（副本）",
-  native: "共享 canonical",
-  broken: "断链",
-  missing: "未挂载",
-};
+const MODE_KEYS = {
+  link: "cell.link",
+  copy: "cell.copy",
+  native: "cell.native",
+  broken: "cell.broken",
+  missing: "cell.missing",
+} as const satisfies Record<MatrixCellMode, LeafKeys<typeof attachment>>;
 
-export function matrixCellLabel(cell: MatrixCell): string {
+export function matrixCellKey(cell: MatrixCell) {
   if (cell.mode === "missing" && cell.action === "attach") {
-    return "未挂载，可挂载";
+    return "cell.missing_attachable" as const;
   }
-  return MODE_LABELS[cell.mode];
+  return MODE_KEYS[cell.mode];
 }

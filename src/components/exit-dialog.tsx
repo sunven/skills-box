@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, LogOut, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { useModalFocus } from "../hooks/use-modal-focus";
@@ -28,6 +29,7 @@ export function ExitDialog({
   onCancel,
   onConfirm,
 }: ExitDialogProps) {
+  const { t } = useTranslation("mutation");
   const panelRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -44,7 +46,7 @@ export function ExitDialog({
 
   const native = info?.kind === "native_plugin" || info?.kind === "independent_mcp";
   const title = info
-    ? `${KIND_LABELS[info.kind]}任务正在运行`
+    ? `${t(KIND_LABELS[info.kind])}任务正在运行`
     : "变更任务正在运行";
 
   return (
@@ -118,7 +120,7 @@ export function ExitDialog({
             >
               <p>
                 <span className="text-muted-foreground">任务：</span>
-                <strong>{KIND_LABELS[info.kind]}</strong>
+                <strong>{t(KIND_LABELS[info.kind])}</strong>
               </p>
               <p className="mt-1 break-all">
                 <span className="text-muted-foreground">{native ? "目标：" : "Skill："}</span>

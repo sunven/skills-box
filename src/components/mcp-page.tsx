@@ -1,4 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { formatDateTime } from "../i18n/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   cancelMcpAction,
@@ -18,7 +20,7 @@ import {
   type McpRuntimeResult,
 } from "../lib/agents";
 import {
-  pluginLayerLabels,
+  pluginLayerKeys,
   type PluginContext,
   type PluginHost,
   type PluginLayer,
@@ -89,6 +91,7 @@ export function McpPage({
   project?: ProjectEntry;
   disabled: boolean;
 }) {
+  const { t } = useTranslation("plugin");
   const client = useQueryClient();
   const [layer, setLayer] = useState<PluginLayer>(
     scope === "global" ? "user" : "project",
@@ -307,7 +310,7 @@ export function McpPage({
         <div className="notice">
           {outcome.items.map((item) => (
             <p key={`${item.layer}:${item.name}`}>
-              {item.name} · {pluginLayerLabels[item.layer]} · {item.status}
+              {item.name} · {t(pluginLayerKeys[item.layer])} · {item.status}
             </p>
           ))}
           <p className="mono break-all">备份目录 {outcome.backupDirectory}</p>
@@ -331,7 +334,7 @@ export function McpPage({
             <div className="min-w-0">
               <strong>{entry.name}</strong>
               <p>
-                {pluginLayerLabels[entry.layer]}
+                {t(pluginLayerKeys[entry.layer])}
                 {inherited ? "来源" : ""} · 已配置 ·{" "}
                 {entry.enabled === null
                   ? "启用状态未知"
@@ -350,13 +353,13 @@ export function McpPage({
               <p>
                 最近检测 ·{" "}
                 {latest
-                  ? `${new Date(latest.checkedAt).toLocaleString()} · ${latest.message}${latest.fingerprint !== snapshot.fingerprint ? "（配置已变更，请重新检测）" : ""}`
+                  ? `${formatDateTime(latest.checkedAt)} · ${latest.message}${latest.fingerprint !== snapshot.fingerprint ? "（配置已变更，请重新检测）" : ""}`
                   : "尚未检测"}
               </p>
               <p>
                 最近授权操作 ·{" "}
                 {authorization
-                  ? `${new Date(authorization.checkedAt).toLocaleString()} · ${authorization.message}`
+                  ? `${formatDateTime(authorization.checkedAt)} · ${authorization.message}`
                   : "尚无记录"}
               </p>
             </div>
@@ -488,7 +491,7 @@ export function McpPage({
             {preview.changes.map((c) => (
               <section key={`${c.layer}:${c.name}`} className="mcp-diff">
                 <h3>
-                  {c.name} · {pluginLayerLabels[c.layer]}
+                  {c.name} · {t(pluginLayerKeys[c.layer])}
                 </h3>
                 <div>
                   <pre aria-label="变更前">{json(c.before)}</pre>
@@ -566,6 +569,7 @@ function McpEditor({
   busy: boolean;
   onSubmit: (changes: McpChange[]) => Promise<void>;
 }) {
+  const { t } = useTranslation("plugin");
   const original =
     entry?.definition.command || entry?.definition.url
       ? entry.definition
@@ -653,7 +657,7 @@ function McpEditor({
   return (
     <form onSubmit={submit}>
       <fieldset className="modal-body mcp-form" disabled={busy}>
-        <p>写入 {pluginLayerLabels[targetLayer]}</p>
+        <p>写入 {t(pluginLayerKeys[targetLayer])}</p>
         <label>
           服务名称
           <Input
@@ -768,6 +772,7 @@ function McpImport({
   busy: boolean;
   onSubmit: (changes: McpChange[]) => Promise<void>;
 }) {
+  const { t } = useTranslation("plugin");
   const [text, setText] = useState("");
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [error, setError] = useState<string>();
@@ -805,7 +810,7 @@ function McpImport({
           {host === "codex"
             ? "Codex TOML · [mcp_servers.名称]"
             : 'Claude JSON · { "mcpServers": { … } }'}{" "}
-          · 写入{pluginLayerLabels[layer]}
+          · 写入{t(pluginLayerKeys[layer])}
         </p>
         {rows.length === 0 ? (
           <>

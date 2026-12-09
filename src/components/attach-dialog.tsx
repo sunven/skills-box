@@ -104,13 +104,13 @@ export function AttachDialog({
               rows.push({
                 name: agent.displayName,
                 status: "success",
-                statusLabel: "已挂载",
+                statusKey: "row.attached",
               });
             } catch (cause) {
               rows.push({
                 name: agent.displayName,
                 status: "failed",
-                statusLabel: "挂载失败",
+                statusKey: "row.attach_failed",
                 error: asAppError(cause) ?? fallbackError("挂载失败。"),
               });
             }

@@ -14,6 +14,7 @@ use crate::{
     marketplace::{Coordinate, clawhub, original_name},
     paths::AppPaths,
     scope_layout::ScopeLayout,
+    tr,
     tasks::{
         install::{InstallTarget, validate_selected_agents},
         manager::{TaskAction, TaskPhase, TaskSkillResult, TaskSkillStatus},
@@ -124,11 +125,7 @@ impl CommandPlan for Plan {
             vec![CliCommandEntry {
                 name: self.publication.name.clone(),
                 command: None,
-                reason: Some(format!(
-                    "由应用原生下载并校验 ClawHub {} {}，不执行 CLI 命令。",
-                    self.publication.coordinate.canonical(),
-                    self.reference_label()
-                )),
+                reason: Some(tr!("clawhub.native_download_reason", coordinate = self.publication.coordinate.canonical(), reference = self.reference_label())),
             }],
         )
     }
@@ -179,7 +176,7 @@ async fn build_plan(
         Ok(plan)
     })
     .await
-    .map_err(|error| AppError::task_internal("ClawHub 安装预览", error))?
+    .map_err(|error| AppError::task_internal(&tr!("clawhub.context.install_preview"), error))?
 }
 
 pub(crate) async fn prepare_plan(
@@ -198,7 +195,7 @@ pub(crate) async fn prepare_plan(
             gate?;
             if !listing.files.iter().any(|file| file.path == "SKILL.md") {
                 return Err(AppError::clawhub_package_invalid(
-                    "目标版本的文件列表缺少 SKILL.md",
+                    tr!("clawhub.file_list_missing_skill_md"),
                 ));
             }
             let skill_md =
@@ -208,12 +205,12 @@ pub(crate) async fn prepare_plan(
                 || skill_md.kind != crate::content::SkillFileKind::Markdown
             {
                 return Err(AppError::clawhub_package_invalid(
-                    "无法读取目标版本的 SKILL.md",
+                    tr!("clawhub.skill_md_read_failed"),
                 ));
             }
             let markdown = skill_md
                 .content
-                .ok_or_else(|| AppError::clawhub_package_invalid("SKILL.md 内容不可用"))?;
+                .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.skill_md_unavailable")))?;
             let name = original_name(&markdown)
                 .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
             build_plan(paths, layout, coordinate, agents, name, version, None).await
@@ -284,7 +281,7 @@ pub(crate) async fn prepare_update_plan(
             gate?;
             if !listing.files.iter().any(|file| file.path == "SKILL.md") {
                 return Err(AppError::clawhub_package_invalid(
-                    "目标版本的文件列表缺少 SKILL.md",
+                    tr!("clawhub.file_list_missing_skill_md"),
                 ));
             }
             let skill_md =
@@ -294,18 +291,16 @@ pub(crate) async fn prepare_update_plan(
                 || skill_md.kind != crate::content::SkillFileKind::Markdown
             {
                 return Err(AppError::clawhub_package_invalid(
-                    "无法读取目标版本的 SKILL.md",
+                    tr!("clawhub.skill_md_read_failed"),
                 ));
             }
             let markdown = skill_md
                 .content
-                .ok_or_else(|| AppError::clawhub_package_invalid("SKILL.md 内容不可用"))?;
+                .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.skill_md_unavailable")))?;
             let new_name = original_name(&markdown)
                 .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
             if new_name != name {
-                return Err(AppError::marketplace_unavailable(format!(
-                    "新版本的原始技能名已变化（原名 {new_name}），请卸载后重新安装。"
-                )));
+                return Err(AppError::marketplace_unavailable(tr!("clawhub.original_name_changed", new_name = new_name)));
             }
             (version, None)
         }
@@ -314,9 +309,7 @@ pub(crate) async fn prepare_update_plan(
             let new_name = original_name(&markdown)
                 .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
             if new_name != name {
-                return Err(AppError::marketplace_unavailable(format!(
-                    "新版本的原始技能名已变化（原名 {new_name}），请卸载后重新安装。"
-                )));
+                return Err(AppError::marketplace_unavailable(tr!("clawhub.original_name_changed", new_name = new_name)));
             }
             clawhub::ensure_installable_at(&coordinate, None).await?;
             (reference.commit.clone(), Some(reference))
@@ -355,7 +348,7 @@ pub(crate) async fn prepare_update_plan(
         Ok(plan)
     })
     .await
-    .map_err(|error| AppError::task_internal("ClawHub 更新预览", error))?
+    .map_err(|error| AppError::task_internal(&tr!("clawhub.context.update_preview"), error))?
 }
 
 pub(crate) fn publish_plan(
@@ -370,13 +363,13 @@ pub(crate) fn publish_plan(
 ) -> Result<UnitOutcome, AppError> {
     reporter.progress(
         TaskPhase::Verifying,
-        "正在校验与发布技能…",
+        tr!("clawhub.verifying_publishing"),
         Some(plan.name()),
     );
     let staged = plan
         .staged
         .as_ref()
-        .ok_or_else(|| AppError::clawhub_package_invalid("安装包暂存内容缺失"))?;
+        .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.staging_content_missing")))?;
     let result = publication::publish(
         paths,
         Publication::Marketplace {
@@ -441,7 +434,7 @@ impl MutationAction for Action {
     fn profile(&self, _plan: &Plan) -> SessionProfile {
         SessionProfile {
             action: TaskAction::Install,
-            initial_message: "正在准备 ClawHub 安装…".into(),
+            initial_message: tr!("clawhub.preparing_install").into(),
             success_status: TaskSkillStatus::Installed,
             total: 1,
             cancellation: CancellationPolicy::SealOnly,

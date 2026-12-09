@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { TASK_PHASE_LABELS } from "../../lib/task-labels";
@@ -32,6 +33,7 @@ export function MutationProgress({
   label,
   actions,
 }: MutationProgressProps) {
+  const { t } = useTranslation("mutation");
   const safeTotal = total > 0 ? total : 1;
   const percent = Math.min(100, Math.round((completed / safeTotal) * 100));
   return (
@@ -43,8 +45,8 @@ export function MutationProgress({
         />
         <span className="font-medium">
           {phase
-            ? TASK_PHASE_LABELS[phase]
-            : (label ?? TASK_PHASE_LABELS.preparing)}
+            ? t(TASK_PHASE_LABELS[phase])
+            : (label ?? t(TASK_PHASE_LABELS.preparing))}
         </span>
         {indeterminate ? null : (
           <span className="num text-[12px] text-muted-foreground">

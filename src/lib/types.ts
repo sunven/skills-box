@@ -658,3 +658,12 @@ export interface SkillDetail {
   attachments: AgentAttachment[];
   warnings: string[];
 }
+
+export type SupportedLocale = "zh-CN" | "en";
+
+export interface LocaleState {
+  /** The locale the backend is producing copy in right now. */
+  locale: SupportedLocale;
+  /** The saved preference; `null` means the app follows the system language. */
+  preference: SupportedLocale | null;
+}

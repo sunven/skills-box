@@ -50,14 +50,15 @@ fn directories(paths: &AppPaths, layout: &ScopeLayout) -> Result<BTreeSet<PathBu
     if !extras.warnings.is_empty() || !layout.warnings.is_empty() || !layout.escapes.is_empty() {
         return Err(AppError::path_invalid(format!(
             "目录检查不完整：{}",
-            extras
-                .warnings
-                .iter()
-                .chain(&layout.warnings)
-                .chain(&layout.escapes)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("；")
+            crate::i18n::join_clauses(
+                &extras
+                    .warnings
+                    .iter()
+                    .chain(&layout.warnings)
+                    .chain(&layout.escapes)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )
         )));
     }
     let mut dirs = BTreeSet::from([layout.canonical_dir.clone()]);

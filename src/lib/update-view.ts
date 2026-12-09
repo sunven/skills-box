@@ -4,6 +4,8 @@
 //! orthogonal to management/local-modification state, forces copy-only and
 //! unmanaged rows to `unknown`, and derives the "更新全部" candidate/skip view.
 
+import type { LeafKeys } from "../i18n/catalog";
+import type { update } from "../i18n/locales/zh-CN/update";
 import type {
   AnomalyGroup,
   AnomalySummary,
@@ -17,7 +19,7 @@ import type {
   UpdateCheckState,
   UpdateViewSkill,
 } from "./types";
-import { UPDATE_LABELS } from "./inventory-view";
+import { UPDATE_STATE_KEYS } from "./inventory-view";
 
 export const updateReportQueryKey = (scope: ScopeId) =>
   ["updateReport", scope] as const;
@@ -31,20 +33,24 @@ export type UpdateSkipReason =
   | "error"
   | "copy_only";
 
-export const UPDATE_SKIP_LABELS: Record<UpdateSkipReason, string> = {
-  local_modified: "本地改动",
-  local_unknown: "本地改动?",
-  unknown: "未知",
-  not_checked: "未检查",
-  path_missing: "源路径缺失",
-  error: "检查失败",
-  copy_only: "仅副本",
-};
+export const UPDATE_SKIP_KEYS = {
+  local_modified: "skip.local_modified",
+  local_unknown: "skip.local_unknown",
+  unknown: "skip.unknown",
+  not_checked: "skip.not_checked",
+  path_missing: "skip.path_missing",
+  error: "skip.error",
+  copy_only: "skip.copy_only",
+} as const satisfies Record<UpdateSkipReason, LeafKeys<typeof update>>;
+
+/** Every leaf of the update catalog; the badge composes several of them. */
+export type UpdateLabelKey = LeafKeys<typeof update>;
+type Translate = (key: UpdateLabelKey) => string;
 
 export interface UpdateSkipItem {
   name: string;
   reason: UpdateSkipReason;
-  label: string;
+  labelKey: UpdateLabelKey;
   detail: string;
 }
 
@@ -294,7 +300,10 @@ export function markSkillsCurrent(
   };
 }
 
-export function updateBadgeTitle(skill: UpdateViewSkill): string | undefined {
+export function updateBadgeTitle(
+  skill: UpdateViewSkill,
+  t: Translate,
+): string | undefined {
   const result = skill.updateResult;
   if (!result) return undefined;
   const parts: string[] = [];
@@ -308,7 +317,7 @@ export function updateBadgeTitle(skill: UpdateViewSkill): string | undefined {
     parts.push(`上次成功检查：${formatEpochDateTime(result.lastSuccessAtEpochMs)}`);
   }
   if (result.previousState && result.previousState !== "current") {
-    parts.push(`上次结果：${UPDATE_LABELS[result.previousState]}`);
+    parts.push(`上次结果：${t(UPDATE_STATE_KEYS[result.previousState])}`);
   }
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -401,7 +410,7 @@ function skip(
   reason: UpdateSkipReason,
   detail: string,
 ): UpdateSkipItem {
-  return { name: skill.name, reason, label: UPDATE_SKIP_LABELS[reason], detail };
+  return { name: skill.name, reason, labelKey: UPDATE_SKIP_KEYS[reason], detail };
 }
 
 export function formatEpochDateTime(value: number | null): string {

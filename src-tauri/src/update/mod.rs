@@ -10,6 +10,8 @@ pub mod archive;
 mod attempt;
 pub mod cache;
 mod content_check;
+
+use crate::tr;
 pub mod content_hash;
 pub mod git;
 pub mod github;
@@ -282,7 +284,7 @@ impl UpdateService {
             if let Err(error) = self.state.store(&crate::scope::ScopeId::Global, &state) {
                 report
                     .warnings
-                    .push(format!("无法写入更新检查状态：{error}"));
+                    .push(tr!("update.warning.state_write_failed", error = error));
             }
         }
         Ok(report)
@@ -412,11 +414,11 @@ impl UpdateService {
                     self.cache
                         .store(&group.source, group.reference.as_deref(), &tree, fetched_at)
                 {
-                    warnings.push(format!("无法写入更新检查缓存：{error}"));
+                    warnings.push(tr!("update.warning.cache_write_failed", error = error));
                 }
                 let truncated_note = tree
                     .truncated
-                    .then(|| "GitHub tree 响应被截断，无法可靠比较。".to_string());
+                    .then(|| tr!("update.note.tree_truncated"));
                 let skills = group
                     .targets
                     .iter()
@@ -463,7 +465,7 @@ impl UpdateService {
                             previous_state: previous,
                             error: Some(app_error.clone()),
                             note: previous_checked_at
-                                .map(|_| "已保留上次成功检查结果。".to_string()),
+                                .map(|_| tr!("update.note.last_success_retained")),
                         }
                     })
                     .collect();
@@ -490,7 +492,7 @@ impl UpdateService {
         let truncated_note = cached
             .tree
             .truncated
-            .then(|| "GitHub tree 响应被截断，无法可靠比较。".to_string());
+            .then(|| tr!("update.note.tree_truncated"));
         let skills = group
             .targets
             .iter()
@@ -527,7 +529,7 @@ impl UpdateService {
         cached: Option<&CachedSourceTree>,
         max_sources: usize,
     ) -> GroupOutcome {
-        let note = format!("本次检查达到来源上限（{max_sources} 个），该来源尚未检查。");
+        let note = tr!("update.note.source_cap_reached", max_sources = max_sources);
         let last_success_at_epoch_ms = cached.map(|cached| cached.fetched_at_epoch_ms);
         let skills = group
             .targets
@@ -570,7 +572,7 @@ impl UpdateService {
     }
 
     fn timeout_outcome(&self, group: Group, cached: Option<&CachedSourceTree>) -> GroupOutcome {
-        let error = AppError::network_error("检查更新超时，已停止本次网络请求。");
+        let error = AppError::network_error(tr!("update.detail.check_timeout"));
         let last_success_at_epoch_ms = cached.map(|cached| cached.fetched_at_epoch_ms);
         let skills = group
             .targets
@@ -591,7 +593,7 @@ impl UpdateService {
                     last_success_at_epoch_ms,
                     previous_state: previous,
                     error: Some(error.clone()),
-                    note: last_success_at_epoch_ms.map(|_| "已保留上次成功检查结果。".to_string()),
+                    note: last_success_at_epoch_ms.map(|_| tr!("update.note.last_success_retained")),
                 }
             })
             .collect();
@@ -682,37 +684,37 @@ struct Evaluation {
 
 fn checkable_target(entry: &LockEntry) -> Result<Target, String> {
     if !crate::update_target::supported_type(&entry.source_type) {
-        return Err("仅支持公开 HTTPS Git 来源，无法检查更新。".to_string());
+        return Err(tr!("update.error.source_not_git"));
     }
     let hash = entry.skill_folder_hash.trim();
     if hash.is_empty() {
-        return Err("未记录版本指纹，无法检查更新。".to_string());
+        return Err(tr!("update.error.fingerprint_missing"));
     }
     if !entry.source_type.eq_ignore_ascii_case("github") {
         if !content_hash::is_content_hash(hash) {
-            return Err("版本指纹不是 64 位 SHA-256 内容指纹，无法比较。".to_string());
+            return Err(tr!("update.error.fingerprint_not_content_hash"));
         }
     } else if !crate::git_tree::is_git_tree_hash(hash) {
         if content_hash::is_content_hash(hash) {
             return Err(
-                "记录的是 64 位内容指纹（SHA-256），无法与 Git tree SHA 比较。".to_string(),
+                tr!("update.error.content_hash_not_tree_sha"),
             );
         }
-        return Err("版本指纹不是 40 位 Git tree SHA，无法比较。".to_string());
+        return Err(tr!("update.error.fingerprint_not_tree_sha"));
     }
     let Some(skill_path) = entry
         .skill_path
         .as_deref()
         .and_then(github::normalize_tree_path)
     else {
-        return Err("lock 未记录有效的 skillPath。".to_string());
+        return Err(tr!("update.error.lock_skill_path_missing"));
     };
     let target = crate::update_target::resolve(entry).map_err(|error| match error {
         crate::update_target::UpdateTargetError::Source { .. } => {
-            "来源不是公开 HTTPS Git 仓库，无法检查更新。".to_string()
+            tr!("update.error.source_not_public_git")
         }
         crate::update_target::UpdateTargetError::Reference { .. } => {
-            "lock ref 不是安全的分支/标签名，无法检查更新。".to_string()
+            tr!("update.error.unsafe_lock_ref")
         }
     })?;
     Ok(Target {
@@ -746,14 +748,14 @@ fn evaluate(target: &Target, tree: &RemoteTree) -> Evaluation {
         return Evaluation {
             state: UpdateState::Unknown,
             remote_hash: None,
-            note: Some("GitHub tree 响应被截断，无法可靠比较。".to_string()),
+            note: Some(tr!("update.note.tree_truncated")),
         };
     }
     let Some(entry) = tree.entry(&target.skill_path) else {
         return Evaluation {
             state: UpdateState::PathMissing,
             remote_hash: None,
-            note: Some("来源中已找不到记录的 skillPath，可能已被删除或移动。".to_string()),
+            note: Some(tr!("update.note.skill_path_gone")),
         };
     };
     let folder = if entry.kind == "tree" {
@@ -777,12 +779,12 @@ fn evaluate(target: &Target, tree: &RemoteTree) -> Evaluation {
         None if !folder.is_empty() && !tree.has_tree(&folder) => Evaluation {
             state: UpdateState::PathMissing,
             remote_hash: None,
-            note: Some("来源中已找不到 skill 文件夹，可能已被删除或移动。".to_string()),
+            note: Some(tr!("update.note.skill_folder_gone")),
         },
         None => Evaluation {
             state: UpdateState::Unknown,
             remote_hash: None,
-            note: Some("无法计算目标文件夹的 tree SHA，无法比较。".to_string()),
+            note: Some(tr!("update.note.tree_sha_unavailable")),
         },
     }
 }

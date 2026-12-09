@@ -311,7 +311,7 @@ export function ExpertPackInstallDialog({
                   ...result,
                   rows: result.rows.map((row) =>
                     row.status === "skipped"
-                      ? { ...row, statusLabel: "未执行" }
+                      ? { ...row, statusKey: "row.not_executed" }
                       : row,
                   ),
                 }}

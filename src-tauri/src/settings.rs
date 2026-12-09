@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
+use crate::i18n::Locale;
 use crate::paths::AppPaths;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -37,6 +38,8 @@ struct SettingsFile {
     github_token: Option<String>,
     #[serde(default)]
     data_management: DataPreferences,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    locale: Option<String>,
     #[serde(flatten)]
     extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -61,6 +64,7 @@ impl Default for SettingsFile {
             version: 1,
             github_token: None,
             data_management: DataPreferences::default(),
+            locale: None,
             extra: Default::default(),
         }
     }
@@ -70,6 +74,13 @@ pub(crate) fn data_preferences(paths: &AppPaths) -> DataPreferences {
     load(&paths.settings_path())
         .map(|config| config.data_management)
         .unwrap_or_default()
+}
+
+/// The saved locale preference, read before the app state exists so the
+/// startup locale can be resolved and injected into the renderer. An unreadable
+/// settings file leaves the preference unset rather than failing startup.
+pub(crate) fn saved_locale(paths: &AppPaths) -> Option<String> {
+    load(&paths.settings_path()).ok().and_then(|config| config.locale)
 }
 
 pub(crate) struct Credentials {
@@ -161,6 +172,21 @@ impl SettingsService {
         persist(&self.paths.settings_path(), &config)?;
         *saved = Ok(config);
         Ok(preferences)
+    }
+
+    /// The saved preference, or `None` when the app follows the system language.
+    pub fn locale_preference(&self) -> Result<Option<String>, AppError> {
+        let saved = self.saved.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(saved.as_ref().map_err(Clone::clone)?.locale.clone())
+    }
+
+    pub fn save_locale_preference(&self, locale: Option<Locale>) -> Result<(), AppError> {
+        let mut saved = self.saved.lock().unwrap_or_else(|p| p.into_inner());
+        let mut config = saved.as_ref().map_err(Clone::clone)?.clone();
+        config.locale = locale.map(|locale| locale.as_str().to_string());
+        persist(&self.paths.settings_path(), &config)?;
+        *saved = Ok(config);
+        Ok(())
     }
 
     pub fn save(&self, token: &str) -> Result<GitHubSettingsStatus, AppError> {

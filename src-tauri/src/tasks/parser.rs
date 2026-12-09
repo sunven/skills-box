@@ -7,6 +7,7 @@
 //! not print them.
 
 use serde::{Deserialize, Serialize};
+use crate::tr;
 
 /// Names and descriptions can be long; keep raw fallback payloads bounded.
 const RAW_OUTPUT_LIMIT: usize = 16 * 1024;
@@ -150,7 +151,7 @@ pub fn truncate_chars(input: &str, limit: usize) -> String {
         return input.to_string();
     }
     let mut truncated: String = input.chars().take(limit).collect();
-    truncated.push_str("\n…（输出已截断）");
+    truncated.push_str(&tr!("task.parser.output_truncated"));
     truncated
 }
 

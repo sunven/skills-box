@@ -9,6 +9,7 @@ use semver::Version;
 
 use crate::agents::{DetectionContext, detect_agents};
 use crate::cli::CliRuntime;
+use crate::tr;
 use crate::error::AppError;
 use crate::paths::AppPaths;
 use crate::process::{
@@ -139,7 +140,7 @@ impl EnvResolver {
             AppError::env_git_missing(
                 git.status
                     .detail
-                    .unwrap_or_else(|| "未找到 Git".to_string()),
+                    .unwrap_or_else(|| tr!("env.git_not_found").to_string()),
             )
         })?;
         Ok(super::GitRuntime {
@@ -256,7 +257,7 @@ impl EnvResolver {
             issues.push(error);
         }
         if lock.status == LockStatus::Unreadable && lock.error.is_none() {
-            issues.push(AppError::lock_read_failed("无法读取 lock 文件"));
+            issues.push(AppError::lock_read_failed(tr!("env.lock_read_failed_detail")));
         }
 
         let mutations_enabled = issues.is_empty();
@@ -324,7 +325,7 @@ impl EnvResolver {
             return vec![NodeCandidate {
                 path: override_path.clone(),
                 source: PathSource::Override,
-                detail: "用户指定（SKILLS_BOX_NODE）".to_string(),
+                detail: tr!("env.node_source.user_override").to_string(),
             }];
         }
 
@@ -340,7 +341,7 @@ impl EnvResolver {
             candidates.push(NodeCandidate {
                 path: base.join("aliases/default/bin/node"),
                 source: PathSource::Fnm,
-                detail: "fnm 默认别名".to_string(),
+                detail: tr!("env.node_source.fnm_default").to_string(),
             });
         }
         if let Some(nvm_dir) = &self.config.search.nvm_dir {
@@ -357,7 +358,7 @@ impl EnvResolver {
             candidates.push(NodeCandidate {
                 path: path.clone(),
                 source: PathSource::System,
-                detail: "系统路径".to_string(),
+                detail: tr!("env.node_source.system_path").to_string(),
             });
         }
         dedupe_candidates(&mut candidates);
@@ -385,7 +386,7 @@ impl EnvResolver {
             candidates.push(NodeCandidate {
                 path,
                 source: PathSource::LoginShell,
-                detail: format!("登录 shell PATH（{}）", dir.display()),
+                detail: tr!("env.node_source.login_shell_path", path = dir.display()),
             });
         }
         dedupe_candidates(&mut candidates);
@@ -413,24 +414,24 @@ impl EnvResolver {
             Ok(output) if output.success() => match parse_login_path(&output.stdout) {
                 Some(dirs) if !dirs.is_empty() => LoginShellOutcome {
                     dirs,
-                    warning: Some("已通过登录 shell 回退解析 PATH。".to_string()),
+                    warning: Some(tr!("env.login_shell.resolved").to_string()),
                 },
                 _ => LoginShellOutcome {
                     dirs: Vec::new(),
-                    warning: Some("登录 shell 未返回可解析的 PATH。".to_string()),
+                    warning: Some(tr!("env.login_shell.no_path").to_string()),
                 },
             },
             Ok(_) => LoginShellOutcome {
                 dirs: Vec::new(),
-                warning: Some("登录 shell 返回非零退出码，已跳过回退。".to_string()),
+                warning: Some(tr!("env.login_shell.nonzero_exit").to_string()),
             },
             Err(ExecError::Timeout(_)) => LoginShellOutcome {
                 dirs: Vec::new(),
-                warning: Some("登录 shell 回退超时，已跳过。".to_string()),
+                warning: Some(tr!("env.login_shell.timeout").to_string()),
             },
             Err(_) => LoginShellOutcome {
                 dirs: Vec::new(),
-                warning: Some("登录 shell 回退失败，已跳过。".to_string()),
+                warning: Some(tr!("env.login_shell.failed").to_string()),
             },
         }
     }
@@ -451,7 +452,7 @@ impl EnvResolver {
                         version: None,
                         source: Some(PathSource::Override),
                         source_detail: Some(candidate.detail.clone()),
-                        detail: format!("{} 不存在或不可执行", self.paths.display(&candidate.path)),
+                        detail: tr!("env.node_missing_or_not_executable", path = self.paths.display(&candidate.path)),
                     });
                 }
                 continue;
@@ -466,7 +467,7 @@ impl EnvResolver {
                     if result.node.is_none() {
                         result.node = Some(node.clone());
                         result.source = Some(candidate.source);
-                        result.source_detail = Some(format!("{}（{}）", candidate.detail, version));
+                        result.source_detail = Some(tr!("env.source_detail_with_version", detail = candidate.detail, version = version));
                     }
 
                     let node_dir = candidate.path.parent().unwrap_or(Path::new("/"));
@@ -477,8 +478,8 @@ impl EnvResolver {
                             path: Some(npx_path.clone()),
                             version: None,
                             source: Some(candidate.source),
-                            source_detail: Some(format!("{}（{}）", candidate.detail, version)),
-                            detail: format!("{} 不存在", self.paths.display(&npx_path)),
+                            source_detail: Some(tr!("env.source_detail_with_version", detail = candidate.detail, version = version)),
+                            detail: tr!("env.path_missing", path = self.paths.display(&npx_path)),
                         });
                         continue;
                     }
@@ -492,7 +493,7 @@ impl EnvResolver {
                             });
                             result.source = Some(candidate.source);
                             result.source_detail =
-                                Some(format!("{}（{}）", candidate.detail, version));
+                                Some(tr!("env.source_detail_with_version", detail = candidate.detail, version = version));
                             return result;
                         }
                         Err(detail) => {
@@ -501,28 +502,22 @@ impl EnvResolver {
                                 path: Some(npx_path),
                                 version: None,
                                 source: Some(candidate.source),
-                                source_detail: Some(format!("{}（{}）", candidate.detail, version)),
+                                source_detail: Some(tr!("env.source_detail_with_version", detail = candidate.detail, version = version)),
                                 detail,
                             });
                         }
                     }
                 }
                 NodeProbe::TooOld(version) => {
-                    result.warnings.push(format!(
-                        "已跳过版本过低的 Node：{version}（{}）",
-                        self.paths.display(&candidate.path)
-                    ));
+                    result.warnings.push(tr!("env.node_skipped_too_old", version = version, path = self.paths.display(&candidate.path)));
                     if result.node.is_none() {
                         result.record_failure(NodeFailure {
                             kind: NodeFailureKind::TooOld,
                             path: Some(candidate.path.clone()),
                             version: Some(version.clone()),
                             source: Some(candidate.source),
-                            source_detail: Some(format!(
-                                "{}（{}，版本过低）",
-                                candidate.detail, version
-                            )),
-                            detail: format!("{}（{version}）", self.paths.display(&candidate.path)),
+                            source_detail: Some(tr!("env.node_too_old_source", detail = candidate.detail, version = version)),
+                            detail: tr!("env.node_too_old_detail", path = self.paths.display(&candidate.path), version = version),
                         });
                     }
                 }
@@ -533,7 +528,7 @@ impl EnvResolver {
                             path: Some(candidate.path.clone()),
                             version: None,
                             source: Some(candidate.source),
-                            source_detail: Some(format!("{}（探测超时）", candidate.detail)),
+                            source_detail: Some(tr!("env.probe_timeout_detail", detail = candidate.detail)),
                             detail,
                         });
                     }
@@ -545,7 +540,7 @@ impl EnvResolver {
                             path: Some(candidate.path.clone()),
                             version: None,
                             source: Some(candidate.source),
-                            source_detail: Some(format!("{}（探测失败）", candidate.detail)),
+                            source_detail: Some(tr!("env.probe_failed_detail", detail = candidate.detail)),
                             detail,
                         });
                     }
@@ -570,18 +565,11 @@ impl EnvResolver {
                     NodeProbe::Ok(format!("v{version}"))
                 }
                 Some(version) => NodeProbe::TooOld(format!("v{version}")),
-                None => NodeProbe::Failed(format!(
-                    "无法解析 node --version 输出：{:?}",
-                    output.stdout_trimmed()
-                )),
+                None => NodeProbe::Failed(tr!("env.node_version_parse_failed", output = format!("{:?}", output.stdout_trimmed()))),
             },
-            Ok(output) => NodeProbe::Failed(format!(
-                "node --version 退出码 {:?}：{}",
-                output.code,
-                output.stderr_trimmed()
-            )),
+            Ok(output) => NodeProbe::Failed(tr!("env.node_version_exit_code", code = format!("{:?}", output.code), stderr = output.stderr_trimmed())),
             Err(ExecError::Timeout(timeout)) => {
-                NodeProbe::Timeout(format!("node --version 超时（{timeout:?}）"))
+                NodeProbe::Timeout(tr!("env.node_version_timeout", timeout = format!("{timeout:?}")))
             }
             Err(error) => NodeProbe::Failed(error.to_string()),
         }
@@ -598,13 +586,9 @@ impl EnvResolver {
         match self.executor.run(spec, CancelToken::new()).await {
             Ok(output) if output.success() => first_nonempty_line(&output.stdout)
                 .map(str::to_string)
-                .ok_or_else(|| "npx --version 输出为空".to_string()),
-            Ok(output) => Err(format!(
-                "npx --version 退出码 {:?}：{}",
-                output.code,
-                output.stderr_trimmed()
-            )),
-            Err(ExecError::Timeout(timeout)) => Err(format!("npx --version 超时（{timeout:?}）")),
+                .ok_or_else(|| tr!("env.npx_version_empty").to_string()),
+            Ok(output) => Err(tr!("env.npx_version_exit_code", code = format!("{:?}", output.code), stderr = output.stderr_trimmed())),
+            Err(ExecError::Timeout(timeout)) => Err(tr!("env.npx_version_timeout", timeout = format!("{timeout:?}"))),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -624,7 +608,7 @@ impl EnvResolver {
         }
 
         let Some(failure) = &result.failure else {
-            let detail = "已尝试：用户覆盖、Volta、fnm、nvm、Homebrew、系统路径与登录 shell。";
+            let detail = tr!("env.node_search_attempted");
             return (
                 ToolStatus {
                     found: false,
@@ -686,7 +670,7 @@ impl EnvResolver {
             NodeFailureKind::NpxMissing | NodeFailureKind::NpxProbeFailed => {
                 // A valid node is present in every npx failure path.
                 (
-                    ToolStatus::missing("Node 已找到，但 npx 不可用"),
+                    ToolStatus::missing(tr!("env.npx_unavailable")),
                     Some(AppError::env_npx_missing(failure.detail.clone())),
                 )
             }
@@ -707,7 +691,7 @@ impl EnvResolver {
             );
         }
         let Some(node) = &result.node else {
-            return (ToolStatus::not_checked("Node 未就绪，未检测 npx"), None);
+            return (ToolStatus::not_checked(tr!("env.npx_not_checked")), None);
         };
 
         let node_dir = node.path.parent().unwrap_or(Path::new("/"));
@@ -718,7 +702,7 @@ impl EnvResolver {
                     .failure
                     .as_ref()
                     .map(|failure| failure.detail.clone())
-                    .unwrap_or_else(|| "npx 无法执行".to_string());
+                    .unwrap_or_else(|| tr!("env.npx_not_executable").to_string());
                 (
                     ToolStatus {
                         found: true,
@@ -731,7 +715,7 @@ impl EnvResolver {
                 )
             }
             _ => {
-                let detail = format!("{} 不存在", self.paths.display(&expected));
+                let detail = tr!("env.path_missing", path = self.paths.display(&expected));
                 (
                     ToolStatus {
                         found: false,
@@ -784,30 +768,29 @@ impl EnvResolver {
                     };
                 }
                 Ok(output) => {
-                    failure_detail = Some(format!(
-                        "git --version 退出码 {:?}：{}",
-                        output.code,
-                        output.stderr_trimmed()
-                    ));
+                    failure_detail = Some(tr!("env.git_version_exit_code", code = format!("{:?}", output.code), stderr = output.stderr_trimmed()));
                 }
                 Err(error) => failure_detail = Some(error.to_string()),
             }
         }
 
-        let detail = failure_detail.unwrap_or_else(|| {
-            "已检查 /opt/homebrew/bin、/usr/local/bin、/usr/bin 与登录 shell PATH。".to_string()
-        });
+        // A candidate that ran but failed is an error; never finding one is
+        // missing. Inferring this from the detail text would break once the
+        // detail is translated.
+        let (detail, state) = match failure_detail {
+            Some(detail) => (detail, ToolState::Error),
+            None => (
+                tr!("env.git_search_attempted").to_string(),
+                ToolState::Missing,
+            ),
+        };
         GitOutcome {
             info: None,
             status: ToolStatus {
                 found: false,
                 path: None,
                 version: None,
-                status: if detail.starts_with("已检查") {
-                    ToolState::Missing
-                } else {
-                    ToolState::Error
-                },
+                status: state,
                 detail: Some(detail.clone()),
             },
             issue: Some(AppError::env_git_missing(detail)),
@@ -827,7 +810,7 @@ impl EnvResolver {
                     version: None,
                     pinned_version: pinned,
                     status: ToolState::NotChecked,
-                    detail: Some("Node 未就绪，未检测 skills CLI".to_string()),
+                    detail: Some(tr!("env.cli_not_checked_node").to_string()),
                 },
                 None,
             );
@@ -839,7 +822,7 @@ impl EnvResolver {
                     version: None,
                     pinned_version: pinned,
                     status: ToolState::NotChecked,
-                    detail: Some("npx 未就绪，未检测 skills CLI".to_string()),
+                    detail: Some(tr!("env.cli_not_checked_npx").to_string()),
                 },
                 None,
             );
@@ -895,7 +878,7 @@ impl EnvResolver {
                         None,
                     )
                 } else {
-                    let detail = format!("期望 skills@{pinned}，实际输出 {version:?}");
+                    let detail = tr!("env.cli_version_mismatch", pinned = pinned, version = format!("{version:?}"));
                     (
                         error_status(detail),
                         Some(AppError::env_version_unsupported(&pinned, &version)),
@@ -904,7 +887,7 @@ impl EnvResolver {
             }
             Ok(output) => {
                 let detail = if output.stderr_trimmed().is_empty() {
-                    format!("skills --version 退出码 {:?}", output.code)
+                    tr!("env.cli_version_exit_code", code = format!("{:?}", output.code))
                 } else {
                     output.stderr_trimmed().to_string()
                 };
@@ -914,7 +897,7 @@ impl EnvResolver {
                 )
             }
             Err(ExecError::Timeout(timeout)) => {
-                let detail = format!("skills CLI 探测超时（{timeout:?}）");
+                let detail = tr!("env.cli_probe_timeout", timeout = format!("{timeout:?}"));
                 (
                     error_status(detail.clone()),
                     Some(AppError::env_cli_missing(detail)),
@@ -1090,7 +1073,7 @@ fn nvm_candidates(nvm_dir: &Path) -> Vec<NodeCandidate> {
             candidates.push(NodeCandidate {
                 path: path.clone(),
                 source: PathSource::Nvm,
-                detail: format!("nvm 默认别名 {alias}"),
+                detail: tr!("env.node_source.nvm_default", alias = alias),
             });
         }
     }
@@ -1098,7 +1081,7 @@ fn nvm_candidates(nvm_dir: &Path) -> Vec<NodeCandidate> {
         candidates.push(NodeCandidate {
             path,
             source: PathSource::Nvm,
-            detail: format!("nvm 版本 v{version}"),
+            detail: tr!("env.node_source.nvm_version", version = version),
         });
     }
     candidates

@@ -177,7 +177,7 @@ impl Configuration {
                             if let Some(servers) =
                                 project["mcpServers"].as_object().filter(|s| !s.is_empty())
                             {
-                                warnings.push(format!("其他路径的项目个人 MCP 仍保存在 {} · {}：{}。项目重新定位不会迁移这些配置。", self.user_file.display(), path, servers.keys().cloned().collect::<Vec<_>>().join("、")));
+                                warnings.push(format!("其他路径的项目个人 MCP 仍保存在 {} · {}：{}。项目重新定位不会迁移这些配置。", self.user_file.display(), path, crate::i18n::join_list(&servers.keys().cloned().collect::<Vec<_>>())));
                             }
                         }
                     }

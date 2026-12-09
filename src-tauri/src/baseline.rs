@@ -22,6 +22,8 @@ use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::tr;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -177,7 +179,7 @@ impl BaselineStore {
         let Some(path) = path else {
             return LocalModificationAssessment {
                 state: LocalModification::Unknown,
-                detail: Some("没有可读取的 skill 目录。".to_string()),
+                detail: Some(tr!("baseline.no_readable_skill_dir")),
                 baseline_created: false,
                 baseline_updated: false,
             };
@@ -187,7 +189,7 @@ impl BaselineStore {
             Err(error) => {
                 return LocalModificationAssessment {
                     state: LocalModification::Unknown,
-                    detail: Some(format!("无法计算本地指纹：{error}")),
+                    detail: Some(tr!("baseline.fingerprint_failed", error = error)),
                     baseline_created: false,
                     baseline_updated: false,
                 };
@@ -248,17 +250,15 @@ impl BaselineStore {
 
         let detail = match state {
             LocalModification::Clean => None,
-            LocalModification::Modified => Some("当前文件与基线指纹不一致。".to_string()),
+            LocalModification::Modified => Some(tr!("baseline.modified")),
             LocalModification::Unknown => {
                 let reason = match lock_hash {
-                    None => "没有 lock 条目可比对",
-                    Some("") => "lock 未记录可比较的 hash",
-                    Some(hash) if is_git_tree_hash(hash) => "lock hash 与当前目录不一致",
-                    Some(_) => "lock hash 不是 40 位 Git tree hash，无法可靠比对",
+                    None => tr!("baseline.reason.no_lock_entry"),
+                    Some("") => tr!("baseline.reason.no_comparable_hash"),
+                    Some(hash) if is_git_tree_hash(hash) => tr!("baseline.reason.hash_mismatch"),
+                    Some(_) => tr!("baseline.reason.not_tree_hash"),
                 };
-                Some(format!(
-                    "{reason}；首次扫描已记录基线但尚未校验，可能是安装器排除项造成的误报，请确认本地改动。"
-                ))
+                Some(tr!("baseline.first_scan_unverified", reason = reason))
             }
         };
 
