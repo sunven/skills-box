@@ -2,17 +2,22 @@
 
 **Repo:** `/Users/sunven/github/skills-box` — Tauri 2 + React 19 + Vite 8 desktop app.
 **Branch:** `main`, clean working tree.
-**Last commit:** `fc8b94a feat: add Chinese and English UI copy across the app` (123 files, +4071/−1475). **Not pushed.**
+**Last commit:** see `git log` — `fc8b94a` (first copy batch) plus a second frontend batch
+(`native-plugins-page`, `install-wizard`, `mcp-page`, `detail-pane`, `batch-dialog`). Push status
+per `git status`.
 
 ## Where things stand
 
 The user asked (in Chinese) for multi-language support, with technical nouns allowed to stay
-English. Work is **partially done and committed**; a large amount of copy is still untranslated.
+English. Two frontend batches are **done and committed**; a large amount of copy is still
+untranslated (heaviest leftovers: `update-dialog`, `expert-pack-page`, `extra-agent-settings`,
+`skill-auto-update-settings`, `app-data-settings`, `skill-list-pane`, …).
 
-Verified: frontend `598` tests pass, backend `cargo test --lib` `962` pass, `tsc --noEmit` clean.
+Verified after each batch: frontend `598` tests pass, `tsc --noEmit` clean, residual scan
+(Han + full-width punctuation) clean on every migrated file, `grep -rn "%{" src/i18n/` = 0.
 **Not verified:** rendering and language switching in a real Tauri window. The user ran the app
-once and reported the settings page and top bar were still Chinese; that batch was then migrated,
-but **the user has not re-checked since.** Ask them to look before continuing.
+once (first batch) and reported the settings page and top bar were still Chinese; that batch was
+then migrated, but **no one has re-checked since.** Ask them to look before continuing.
 
 ## Read these first — do not re-derive them
 
@@ -22,22 +27,26 @@ but **the user has not re-checked since.** Ask them to look before continuing.
 | Canonical terms + `_Avoid_` lists + per-term zh/en UI labels | `GLOSSARY.md` (95 terms, bilingual label blocks) |
 | Backend catalogs (501 keys each) | `src-tauri/locales/{zh-CN,en}.json` |
 | Backend locale global, `LocalePlugin`, `tr!`, `join_list`/`join_clauses`, parity tests | `src-tauri/src/i18n.rs` |
-| Frontend catalogs (11 namespaces × 2) | `src/i18n/locales/{zh-CN,en}/*.ts` |
+| Frontend catalogs (13 namespaces × 2; `install` + `detail` added in batch 2) | `src/i18n/locales/{zh-CN,en}/*.ts` |
 | Frontend init, `LeafKeys`/`Catalog` types, `formatNumber`/`formatDateTime` | `src/i18n/{index,catalog,format}.ts`, `src/i18n/i18next.d.ts` |
 
 ## What remains
 
-**Frontend — the visible part, and it is the furthest behind. Prioritise this.**
-~1700 Chinese lines across 73 files. Heaviest:
+**Frontend — the visible part. Prioritise this.** ~1443 Chinese lines across 82 files (incl. test
+helpers like `src/test/fake-backend.ts:77` and `src/preview/main.tsx:39`, which need decisions).
+Done in batch 2: `native-plugins-page`, `install-wizard`, `mcp-page`, `detail-pane`, `batch-dialog`.
+Heaviest remaining:
 
 ```
-119 components/native-plugins-page.tsx   115 components/install-wizard.tsx
- 80 components/mcp-page.tsx               79 components/detail-pane.tsx
- 70 components/batch-dialog.tsx           61 components/update-dialog.tsx
- 60 components/expert-pack-page.tsx       57 components/extra-agent-settings.tsx
- 52 components/skill-auto-update-settings.tsx  48 components/app-data-settings.tsx
- 47 components/skill-list-pane.tsx        43 components/skill-content-tab.tsx
- 41 components/uninstall-dialog.tsx       37 components/mount-matrix.tsx
+ 61 components/update-dialog.tsx            60 components/expert-pack-page.tsx
+ 57 components/extra-agent-settings.tsx     52 components/skill-auto-update-settings.tsx
+ 48 components/app-data-settings.tsx        47 components/skill-list-pane.tsx
+ 43 components/skill-content-tab.tsx        41 components/uninstall-dialog.tsx
+ 37 components/mount-matrix.tsx             34 components/project-dialogs.tsx
+ 32 components/discovery-page.tsx           32 components/clawhub-page.tsx
+ 31 components/marketplace-page.tsx         31 components/expert-pack-install-dialog.tsx
+ 30 components/marketplace-content-browser/clawhub.tsx
+ 30 components/anomaly-panel.tsx            29 components/update-changes.tsx
 ```
 
 **Backend** — ~1232 Chinese lines across 110 files (task progress/completion messages, diff notes,
@@ -64,7 +73,24 @@ Of these, only 3 still have Chinese assertions as a safety net:
   (identity label, outside the Q3 boundary).
 - **English uses glossary canonical terms** even where Chinese differs: 「挂载」→ Attach,
   「移除」→ Remove from Agents, 「清理记录」→ Clean stale records. Chinese copy is **not** changed by
-  the migration; unification of competing Chinese labels is deferred.
+  the migration; unification of competing Chinese labels is deferred. Example: `install` ns has
+  `management.managed` zh「已安装」→ en "Managed" and `management.installed` zh「已安装」→
+  en "Installed" (the recorded collision) — two keys, same zh value.
+- **New namespaces (batch 2):** `install` (install wizard; other install dialogs may adopt it) and
+  `detail` (detail pane chrome/meta). `mcp-page` copy went under `plugin.mcp.*` because the page
+  already hooks `useTranslation("plugin")` for `pluginLayerKeys`. `detail-pane` hooks both
+  `detail` and `update` (`tUpdate` for `UPDATE_STATE_KEYS` / `localModification.*`).
+- **Shared label maps stay in `lib/` and return keys**, translated at render
+  (`pluginActionLabels`, `BATCH_ACTION_LABELS`, new `actionKeys` in `mcp-page`).
+  `batchTargetLabel(target, copyTag)` now takes the translated copy tag; `mutation.ts`
+  (`normalizeTaskResult`) still passes the Chinese default — a known残留 for the mutation-surface
+  batch (view models must carry keys, not translated strings).
+- **i18next reserved option names:** never use `context` (or `count` for non-plural strings) as an
+  interpolation parameter name — `{{context}}` was rejected by the typed `t` and would trigger
+  context-variant lookup at runtime. Renamed to `{{source}}`.
+- **Module-level helpers** (`message`, `errorMessage`, `managementKey`, `conflictKey`,
+  `enabledStateKey`, `localModificationKey`) return raw text or key literals; components translate
+  at render with `?? t("….generic")` fallbacks. Working/seed-issue state stores keys, not copy.
 
 ## Traps this work has already hit — do not repeat them
 
@@ -88,18 +114,28 @@ Of these, only 3 still have Chinese assertions as a safety net:
 7. **Two pre-existing flaky tests**, unrelated to i18n, fail under parallel load and pass in
    isolation: `app_update::tests::installed_restart_retry_does_not_download_or_install_again` and the
    `native_plugins::transport` login-shell probe tests. Not fixed; not caused by this work.
+8. **JSX line-wrap joins lines with one space** — when a Chinese sentence spans two source lines
+   (`…全部 Agent\n挂载，…`), the catalog string must contain the single joined space, not a newline.
+   Conversely, prefixes rendered outside a ternary (`最近检测 ·{" "}{value}`) must stay a separate
+   `…Prefix` key or the empty branch loses the prefix.
 
 ## Suggested next steps
 
-1. Ask the user to relaunch the app in English and confirm the settings page, top bar, nav and scope
-   switcher are fully translated. That batch (`settings-page`, `app-header`, `scope-switcher`,
-   `App`, `app-titlebar`) is the only thing visually checked so far.
-2. Then continue the **frontend** page batches, heaviest and most visible first
-   (`detail-pane`, `install-wizard`, `batch-dialog`, `update-dialog`, `skill-list-pane`).
-3. Backend remainder after that.
+1. Ask the user to relaunch the app in **both** languages and confirm rendering + language
+   switching (settings page, top bar, nav, plugin page, install wizard, detail drawer). Nothing
+   has been verified in a real window; this is the biggest open risk.
+2. Then continue the **frontend** batches, heaviest first: `update-dialog` (+ `update-changes`),
+   `expert-pack-page`, `extra-agent-settings`, `skill-auto-update-settings`, `app-data-settings`.
+3. Decide what to do with `src/test/fake-backend.ts` and `src/preview/main.tsx` copy (test fixtures
+   / preview harness — likely stay Chinese, but record the decision).
+4. Backend remainder after that.
 
 The backend batch recipe that worked: read all Chinese lines for a file → design semantic key names
 per call site → append to both catalogs → rewrite call sites → `cargo test` + residual scan.
+Frontend batch recipe (batch 2): pick namespace → write zh (verbatim) + en (glossary terms)
+catalogs with `as const` / `as const satisfies Catalog<typeof zhCN.X>` → rewrite call sites to
+`t()` at render → `tsc --noEmit` + targeted tests + full `vitest run` + residual scan (Han +
+full-width punctuation) per file.
 
 ## Suggested skills
 

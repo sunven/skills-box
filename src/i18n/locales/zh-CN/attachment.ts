@@ -13,4 +13,10 @@ export const attachment = {
     missing: "未挂载",
     missing_attachable: "未挂载，可挂载",
   },
+  row: {
+    brokenNote: "链接目标缺失；只读提示，不自动修复。",
+    nativeNote: "共享 canonical store，不产生独立挂载。",
+    detachAria: "断开 {{name}}",
+    detach: "断开",
+  },
 } as const;

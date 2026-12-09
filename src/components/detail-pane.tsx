@@ -35,12 +35,12 @@ import type {
   AgentAttachment,
   DetachResult,
   InventoryAgent,
+  InventorySkill,
   ScopeId,
   SkillDetail,
 } from "../lib/types";
 import {
   ATTACHMENT_LABELS,
-  LOCAL_MODIFICATION_LABELS,
   UPDATE_STATE_KEYS,
   formatEpochMs,
   formatUpdatedAt,
@@ -61,6 +61,13 @@ const SkillContentTab = lazy(() =>
 );
 
 const NO_AGENTS: InventoryAgent[] = [];
+
+const localModificationKey = (m: InventorySkill["localModification"]) =>
+  m === "clean"
+    ? ("localModification.clean" as const)
+    : m === "modified"
+      ? ("localModification.modified" as const)
+      : ("localModification.unknown" as const);
 
 interface DetailPaneProps {
   scope: ScopeId;
@@ -100,6 +107,7 @@ function MetaRow({
 }
 
 function HashValue({ hash }: { hash: string }) {
+  const { t } = useTranslation("detail");
   const [expandedHash, setExpandedHash] = useState<string | null>(null);
   const expanded = expandedHash === hash;
   return (
@@ -111,10 +119,10 @@ function HashValue({ hash }: { hash: string }) {
         <button
           type="button"
           className="text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          aria-label={expanded ? "收起完整 hash" : "查看完整 hash"}
+          aria-label={expanded ? t("hash.collapseAria") : t("hash.expandAria")}
           onClick={() => setExpandedHash(expanded ? null : hash)}
         >
-          {expanded ? "收起" : "完整"}
+          {expanded ? t("collapse") : t("hash.full")}
         </button>
       ) : null}
     </span>
@@ -124,6 +132,7 @@ function HashValue({ hash }: { hash: string }) {
 const DESCRIPTION_COLLAPSE_LENGTH = 200;
 
 function ClampedDescription({ text }: { text: string }) {
+  const { t } = useTranslation("detail");
   const [expandedText, setExpandedText] = useState<string | null>(null);
   const [overflowing, setOverflowing] = useState(false);
   const textRef = useRef<HTMLParagraphElement>(null);
@@ -175,7 +184,7 @@ function ClampedDescription({ text }: { text: string }) {
           aria-expanded={expanded}
           onClick={() => setExpandedText(expanded ? null : text)}
         >
-          {expanded ? "收起" : "展开"}
+          {expanded ? t("collapse") : t("expand")}
         </button>
       ) : null}
     </div>
@@ -224,12 +233,12 @@ function AgentAttachmentRow({
         </p>
         {broken ? (
           <p className="mt-1 text-[12px] text-destructive">
-            链接目标缺失；只读提示，不自动修复。
+            {t("row.brokenNote")}
           </p>
         ) : null}
         {attachment.mode === "native" ? (
           <p className="mt-1 text-[12px] text-muted-foreground">
-            共享 canonical store，不产生独立挂载。
+            {t("row.nativeNote")}
           </p>
         ) : null}
       </div>
@@ -238,12 +247,12 @@ function AgentAttachmentRow({
           variant="ghost"
           size="sm"
           className="ml-auto h-7 shrink-0 px-2 text-[12px]"
-          aria-label={`断开 ${attachment.agentName}`}
+          aria-label={t("row.detachAria", { name: attachment.agentName })}
           disabled={disabled}
           onClick={() => onDetach(attachment)}
         >
           <Unlink aria-hidden="true" />
-          断开
+          {t("row.detach")}
         </Button>
       ) : null}
     </li>
@@ -262,7 +271,8 @@ export const DetailPane = memo(function DetailPane({
   onUninstall,
   onClose,
 }: DetailPaneProps) {
-  const { t } = useTranslation("update");
+  const { t } = useTranslation("detail");
+  const { t: tUpdate } = useTranslation("update");
   const skillId = skill.id;
   const query = useSkillDetailQuery(scope, skillId);
   const detail = query.data ?? null;
@@ -278,8 +288,8 @@ export const DetailPane = memo(function DetailPane({
     action: "detach",
     scope,
     skillId,
-    fallbackFailure: "断开失败，请刷新后重试。",
-    fallbackStart: "断开失败，请刷新后重试。",
+    fallbackFailure: t("error.detachFailed"),
+    fallbackStart: t("error.detachFailed"),
   });
 
   // Selecting another skill restarts the drawer UI. Adjusting state during
@@ -348,7 +358,7 @@ export const DetailPane = memo(function DetailPane({
     frontmatterWarning,
   } = detailView;
   const directoryLabel =
-    management === "copy_only" ? "agent 路径" : "canonical 路径";
+    management === "copy_only" ? t("meta.agentPath") : t("meta.canonicalPath");
 
   const openDetach = (attachment: AgentAttachment) => {
     detachMutation.reset();
@@ -361,7 +371,7 @@ export const DetailPane = memo(function DetailPane({
     await detachMutation.start(
       promiseDriver({
         total: 0,
-        message: `正在断开 ${target.agentName}…`,
+        message: t("progress.detaching", { name: target.agentName }),
         indeterminate: true,
         run: async () => {
           const detached = await detachAgent(
@@ -402,7 +412,7 @@ export const DetailPane = memo(function DetailPane({
   const sourceLabel = detail?.source ?? skill.source;
   const sourceTypeLabel =
     detail?.sourceType === "github"
-      ? " · 公开 GitHub"
+      ? t("sourceType.github")
       : detail?.sourceType
         ? ` · ${detail.sourceType}`
         : "";
@@ -418,19 +428,19 @@ export const DetailPane = memo(function DetailPane({
         onClick={onClose}
       />
       <aside
-        aria-label="详情"
+        aria-label={t("title")}
         aria-busy={query.isPending}
         data-testid="detail-drawer"
         className="detail-pane"
       >
         <div className="detail-head">
-          <h2 className="sr-only">详情</h2>
+          <h2 className="sr-only">{t("title")}</h2>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
             className="detail-close size-7"
-            aria-label="关闭详情"
+            aria-label={t("close")}
             onClick={onClose}
           >
             <X className="size-4" aria-hidden="true" />
@@ -443,11 +453,11 @@ export const DetailPane = memo(function DetailPane({
                 testId="detail-update-badge"
               />
               {management === "copy_only" ? (
-                <span className="skill-note">仅副本</span>
+                <span className="skill-note">{t("management.copyOnly")}</span>
               ) : null}
               {management === "unmanaged" ? (
                 <span className="skill-note" data-tone="warning">
-                  未受管
+                  {t("management.unmanaged")}
                 </span>
               ) : null}
               {localWarning ? (
@@ -458,22 +468,22 @@ export const DetailPane = memo(function DetailPane({
                   }
                   title={
                     localModification === "modified"
-                      ? "当前文件与基线指纹不一致；更新或卸载前请确认并备份。"
-                      : "首次扫描没有可比较的基线或 lock hash；更新或卸载前请确认。"
+                      ? t("warn.modifiedTitle")
+                      : t("warn.unknownTitle")
                   }
                 >
-                  {LOCAL_MODIFICATION_LABELS[localModification]}
+                  {tUpdate(localModificationKey(localModification))}
                 </span>
               ) : null}
-              {unattached ? <span className="skill-note">未挂载</span> : null}
+              {unattached ? <span className="skill-note">{t("unattached")}</span> : null}
               {broken ? (
                 <span className="skill-note" data-tone="negative">
-                  断链
+                  {t("brokenBadge")}
                 </span>
               ) : null}
               {warnings.length > 0 ? (
                 <Badge variant="warning" title={warnings.join("\n")}>
-                  警告
+                  {t("warningBadge")}
                 </Badge>
               ) : null}
             </div>
@@ -481,15 +491,15 @@ export const DetailPane = memo(function DetailPane({
               className="detail-update-summary"
               data-testid="detail-update-summary"
             >
-              {skill.sourceType === "skillhub-pack" ? <p className="text-[12px] text-muted-foreground">专家包工作流使用已确认的安装快照，不提供上游更新。</p> : management !== "managed" ? (
+              {skill.sourceType === "skillhub-pack" ? <p className="text-[12px] text-muted-foreground">{t("packNote")}</p> : management !== "managed" ? (
                 <p className="text-[12px] leading-relaxed text-muted-foreground">
                   {management === "copy_only"
-                    ? "仅副本 skill 不提供更新检查。"
-                    : "未受管 skill 不提供更新检查。"}
+                    ? t("copyOnlyNote")
+                    : t("unmanagedNote")}
                 </p>
               ) : null}
               <dl className="detail-update-meta">
-                <MetaRow label="上次检查">
+                <MetaRow label={t("meta.lastCheck")}>
                   <span
                     data-testid="detail-last-update-check"
                     title={
@@ -500,9 +510,9 @@ export const DetailPane = memo(function DetailPane({
                   >
                     {updateInfo?.lastSuccessAtEpochMs
                       ? `${formatEpochDateTime(updateInfo.lastSuccessAtEpochMs)}${
-                          updateInfo.cached ? "（缓存）" : ""
+                          updateInfo.cached ? t("cachedSuffix") : ""
                         }`
-                      : "尚未检查"}
+                      : t("notChecked")}
                   </span>
                 </MetaRow>
               </dl>
@@ -511,9 +521,9 @@ export const DetailPane = memo(function DetailPane({
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label="更新"
+                    aria-label={t("action.update")}
                     onClick={() => onUpdate(skill.name)}
-                    title="更新"
+                    title={t("action.update")}
                   >
                     <ArrowUpCircle className="size-4" aria-hidden="true" />
                   </Button>
@@ -522,11 +532,11 @@ export const DetailPane = memo(function DetailPane({
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label="检查更新"
+                    aria-label={t("action.checkUpdates")}
                     disabled={checkingUpdates}
                     aria-busy={checkingUpdates}
                     onClick={() => onCheckUpdates([skill.id])}
-                    title="检查更新"
+                    title={t("action.checkUpdates")}
                   >
                     <RefreshCw
                       className={
@@ -542,10 +552,10 @@ export const DetailPane = memo(function DetailPane({
                   <Button
                     variant="outline"
                     size="icon"
-                    aria-label="彻底卸载"
+                    aria-label={t("action.uninstall")}
                     className="shrink-0 border-destructive/35 text-destructive hover:bg-destructive-soft hover:text-destructive"
                     onClick={() => onUninstall(skill.name)}
-                    title="删除 canonical、所有 agent 挂载、lock 条目与基线；先备份，不自动回滚"
+                    title={t("action.uninstallHint")}
                   >
                     <Trash2 className="size-4" aria-hidden="true" />
                   </Button>
@@ -566,14 +576,14 @@ export const DetailPane = memo(function DetailPane({
                 className="flex items-center gap-1.5 text-[12px] text-muted-foreground"
               >
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                正在读取详情…
+                {t("loading")}
               </div>
             ) : null}
 
             {detailError ? (
               <div role="alert" className="notice" data-tone="negative">
                 <div>
-                  <p className="font-medium">详情读取失败</p>
+                  <p className="font-medium">{t("error.readFailed")}</p>
                   <p className="mt-0.5">{detailError.message}</p>
                   {detailError.hint ? (
                     <p className="mt-0.5">{detailError.hint}</p>
@@ -585,7 +595,7 @@ export const DetailPane = memo(function DetailPane({
                     onClick={() => void query.refetch()}
                     disabled={query.isFetching}
                   >
-                    重试读取
+                    {t("error.retry")}
                   </Button>
                 </div>
               </div>
@@ -593,18 +603,18 @@ export const DetailPane = memo(function DetailPane({
 
             {management === "unmanaged" ? (
               <div className="notice" data-tone="warning">
-                未受管：该目录没有安装记录，无法更新或管理挂载；可先备份再彻底卸载。
+                {t("alert.unmanaged")}
               </div>
             ) : null}
             {management === "copy_only" ? (
               <div className="notice">
-                仅副本：没有 canonical 目录；不可更新或断开，可彻底卸载。
+                {t("alert.copyOnly")}
               </div>
             ) : null}
             {localModification === "modified" ? (
               <div className="notice" data-tone="warning">
                 <div>
-                  检测到本地改动：共享副本与基线记录不一致。更新会覆盖修改，请先备份。
+                  {t("alert.localModified")}
                   {detail?.localModificationDetail
                     ? ` ${detail.localModificationDetail}`
                     : ""}
@@ -614,8 +624,7 @@ export const DetailPane = memo(function DetailPane({
             {localModification === "unknown" && management !== "unmanaged" ? (
               <div className="notice">
                 <div>
-                  无法确认本地改动：首次扫描没有可比较的基线，lock hash
-                  也无法比对。更新或卸载前需要你确认。
+                  {t("alert.localUnknown")}
                   {detail?.localModificationDetail
                     ? ` ${detail.localModificationDetail}`
                     : ""}
@@ -632,7 +641,7 @@ export const DetailPane = memo(function DetailPane({
               >
                 <div>
                   <p className="font-medium">
-                    检查失败：{updateInfo.error.message}
+                    {t("error.checkFailed", { message: updateInfo.error.message })}
                   </p>
                   {updateInfo.error.detail ? (
                     <p className="mono mt-0.5 break-all">
@@ -644,13 +653,21 @@ export const DetailPane = memo(function DetailPane({
                   ) : null}
                   <p className="mt-0.5">
                     {updateInfo.lastSuccessAtEpochMs
-                      ? `上次成功检查：${formatEpochDateTime(updateInfo.lastSuccessAtEpochMs)}${
-                          updateInfo.previousState &&
-                          updateInfo.previousState !== "current"
-                            ? ` · 上次结果：${t(UPDATE_STATE_KEYS[updateInfo.previousState])}`
-                            : ""
-                        }`
-                      : "尚未成功检查过该来源；不会显示为已是最新。"}
+                      ? t("error.lastSuccess", {
+                          time: formatEpochDateTime(
+                            updateInfo.lastSuccessAtEpochMs,
+                          ),
+                          suffix:
+                            updateInfo.previousState &&
+                            updateInfo.previousState !== "current"
+                              ? t("error.prevResult", {
+                                  state: tUpdate(
+                                    UPDATE_STATE_KEYS[updateInfo.previousState],
+                                  ),
+                                })
+                              : "",
+                        })
+                      : t("error.neverSucceeded")}
                   </p>
                 </div>
               </div>
@@ -662,8 +679,7 @@ export const DetailPane = memo(function DetailPane({
                 className="notice"
                 data-tone="negative"
               >
-                {updateInfo?.note ??
-                  "来源中已找不到该 skill，可能已被删除或移动；更新已禁用。"}
+                {updateInfo?.note ?? t("error.pathMissing")}
               </div>
             ) : null}
 
@@ -676,13 +692,13 @@ export const DetailPane = memo(function DetailPane({
 
             {warnings.length > 0 ? (
               <section
-                aria-label="详情警告"
+                aria-label={t("warningsLabel")}
                 data-testid="detail-warnings"
                 className="notice"
                 data-tone="warning"
               >
                 <div>
-                  <p className="font-medium">警告</p>
+                  <p className="font-medium">{t("warningBadge")}</p>
                   <ul className="mt-0.5 list-disc pl-4">
                     {warnings.map((warning) => (
                       <li key={warning}>{warning}</li>
@@ -697,7 +713,7 @@ export const DetailPane = memo(function DetailPane({
         <div
           className="detail-tabs"
           role="tablist"
-          aria-label="详情分区"
+          aria-label={t("tabsLabel")}
           onKeyDown={handleTabKeyDown}
         >
           <button
@@ -711,7 +727,7 @@ export const DetailPane = memo(function DetailPane({
             data-selected={tab === "actions" ? "true" : "false"}
             onClick={() => selectTab("actions")}
           >
-            操作
+            {t("tab.actions")}
           </button>
           <button
             type="button"
@@ -724,7 +740,7 @@ export const DetailPane = memo(function DetailPane({
             data-selected={tab === "content" ? "true" : "false"}
             onClick={() => selectTab("content")}
           >
-            内容
+            {t("tab.content")}
           </button>
         </div>
 
@@ -746,7 +762,7 @@ export const DetailPane = memo(function DetailPane({
                         className="size-4 animate-spin"
                         aria-hidden="true"
                       />
-                      <p>正在加载内容视图…</p>
+                      <p>{t("loadingContent")}</p>
                     </div>
                   }
                 >
@@ -778,25 +794,25 @@ export const DetailPane = memo(function DetailPane({
               >
                 <div>
                   <p className="font-medium">
-                    已从 {detachNotice.agentName} 断开；canonical 与 lock 已保留。
+                    {t("detach.done", { name: detachNotice.agentName })}
                   </p>
                   {detachNotice.unattached ? (
-                    <p className="mt-0.5">已无 agent 挂载，显示「未挂载」。</p>
+                    <p className="mt-0.5">{t("detach.noAttachments")}</p>
                   ) : null}
                   {detachNotice.backupPath ? (
                     <p className="mono mt-0.5 break-all">
-                      备份：{detachNotice.backupPath}
+                      {t("detach.backup", { path: detachNotice.backupPath })}
                     </p>
                   ) : null}
                 </div>
               </div>
             ) : null}
 
-            <section ref={attachmentsRef} tabIndex={-1} aria-label="Agent 挂载" className="detail-section">
+            <section ref={attachmentsRef} tabIndex={-1} aria-label={t("attachments.title")} className="detail-section">
               <div className="flex items-center justify-between gap-2">
                 <h4 className="detail-section-title">
-                  Agent 挂载{" "}
-                  <span className="count">{attachments.length} 个</span>
+                  {t("attachments.title")}{" "}
+                  <span className="count">{t("attachments.count", { count: attachments.length })}</span>
                 </h4>
                 {management === "managed" ? (
                   <Button
@@ -807,21 +823,21 @@ export const DetailPane = memo(function DetailPane({
                     disabled={actionsDisabled || attachableAgents.length === 0}
                     title={
                       actionsDisabled
-                        ? "当前作用域不可用，挂载已禁用"
+                        ? t("attachments.disabledScope")
                         : attachableAgents.length === 0
-                          ? "没有可挂载的 agent（需已检测、未挂载且不共享 canonical）"
-                          : "为这个 skill 追加一个 agent 挂载"
+                          ? t("attachments.noneAttachable")
+                          : t("attachments.addHint")
                     }
                     onClick={() => setAttachOpen(true)}
                   >
                     <Link2 aria-hidden="true" />
-                    挂载到…
+                    {t("attachments.button")}
                   </Button>
                 ) : null}
               </div>
               {attachments.length === 0 ? (
                 <p className="notice mt-2.5">
-                  未挂载任何 agent。共享副本仍保留，可在安装向导中重新挂载。
+                  {t("attachments.emptyNote")}
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2">
@@ -845,17 +861,17 @@ export const DetailPane = memo(function DetailPane({
 
             {detail ? (
               <section className="detail-section">
-                <h4 className="detail-section-title">概览</h4>
+                <h4 className="detail-section-title">{t("meta.overview")}</h4>
                 <dl className="meta-list">
-                  <MetaRow label="来源">
-                    <span>{sourceLabel ?? "来源未知"}</span>
+                  <MetaRow label={t("meta.source")}>
+                    <span>{sourceLabel ?? t("meta.sourceUnknown")}</span>
                     {sourceTypeLabel ? (
                       <span className="text-muted-foreground">
                         {sourceTypeLabel}
                       </span>
                     ) : null}
                   </MetaRow>
-                  <MetaRow label={isMarketplaceRecordSource(detail.sourceType) ? "平台版本" : "ref"}>{detail.ref ?? "—"}</MetaRow>
+                  <MetaRow label={isMarketplaceRecordSource(detail.sourceType) ? t("meta.marketplaceVersion") : "ref"}>{detail.ref ?? "—"}</MetaRow>
                   <MetaRow label="skillPath" mono>
                     <span
                       className="path-value"
@@ -864,12 +880,12 @@ export const DetailPane = memo(function DetailPane({
                       {detail.skillPath ?? "—"}
                     </span>
                   </MetaRow>
-                  <MetaRow label="安装时间">
+                  <MetaRow label={t("meta.installedAt")}>
                     <span title={detail.installedAt ?? undefined}>
                       {formatUpdatedAt(detail.installedAt)}
                     </span>
                   </MetaRow>
-                  <MetaRow label="更新时间">
+                  <MetaRow label={t("meta.updatedAt")}>
                     <span title={detail.updatedAt ?? undefined}>
                       {formatUpdatedAt(detail.updatedAt)}
                     </span>
@@ -882,26 +898,26 @@ export const DetailPane = memo(function DetailPane({
                       {detail.directoryPath ?? "—"}
                     </span>
                   </MetaRow>
-                  <MetaRow label="目录修改时间">
+                  <MetaRow label={t("meta.directoryMtime")}>
                     {formatEpochMs(detail.directoryMtimeEpochMs)}
                   </MetaRow>
-                  <MetaRow label={isMarketplaceRecordSource(detail.sourceType) ? "安装内容基线" : "版本指纹"} mono>
+                  <MetaRow label={isMarketplaceRecordSource(detail.sourceType) ? t("meta.installationBaseline") : t("meta.versionFingerprint")} mono>
                     {detail.hash ? <HashValue hash={detail.hash} /> : "—"}
                   </MetaRow>
-                  <MetaRow label="本地改动">
+                  <MetaRow label={t("meta.localModification")}>
                     {management === "unmanaged"
                       ? "—"
                       : localModification === "clean"
-                        ? "未检测到改动"
-                        : LOCAL_MODIFICATION_LABELS[localModification]}
+                        ? tUpdate("localModification.noneDetected")
+                        : tUpdate(localModificationKey(localModification))}
                   </MetaRow>
-                  <MetaRow label="更新状态">{t(UPDATE_STATE_KEYS[update])}</MetaRow>
-                  <MetaRow label="管理状态">
+                  <MetaRow label={t("meta.updateState")}>{tUpdate(UPDATE_STATE_KEYS[update])}</MetaRow>
+                  <MetaRow label={t("meta.management")}>
                     {management === "managed"
-                      ? "受管"
+                      ? t("management.managed")
                       : management === "copy_only"
-                        ? "仅副本"
-                        : "未受管"}
+                        ? t("management.copyOnly")
+                        : t("management.unmanaged")}
                   </MetaRow>
                 </dl>
               </section>

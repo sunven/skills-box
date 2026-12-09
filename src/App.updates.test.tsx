@@ -281,7 +281,8 @@ describe("manual update checking", () => {
       expect.stringContaining("启动和每 6 小时自动检查"),
     );
     expect(
-      header().getByRole("button", { name: /更新全部 \(1\)/ }),
+      within(screen.getByRole("region", { name: "Skill 列表" }))
+        .getByRole("button", { name: "更新全部 (1)" }),
     ).toBeInTheDocument();
 
     // Window focus must not start a second check.
@@ -700,9 +701,8 @@ describe("manual update checking", () => {
     await screen.findByText("candidate");
     fireEvent.click(header().getByRole("button", { name: "检查更新" }));
 
-    const updateAll = await header().findByRole("button", {
-      name: /更新全部 \(1\)/,
-    });
+    const updateAll = await within(screen.getByRole("region", { name: "Skill 列表" }))
+      .findByRole("button", { name: "更新全部 (1)" });
     updateAll.focus();
     fireEvent.click(updateAll);
 

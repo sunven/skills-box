@@ -16,4 +16,10 @@ export const attachment = {
     missing: "Not attached",
     missing_attachable: "Not attached, can attach",
   },
+  row: {
+    brokenNote: "Link target missing; read-only notice, no automatic repair.",
+    nativeNote: "Shared canonical store; no separate attachment.",
+    detachAria: "Detach {{name}}",
+    detach: "Detach",
+  },
 } as const satisfies Catalog<typeof zhCN.attachment>;

@@ -15,4 +15,10 @@ export const update = {
     error: "检查失败",
     copy_only: "仅副本",
   },
+  localModification: {
+    clean: "干净",
+    modified: "本地改动",
+    unknown: "本地改动?",
+    noneDetected: "未检测到改动",
+  },
 } as const;

@@ -1,8 +1,10 @@
 import { app } from "./app";
 import { attachment } from "./attachment";
 import { batch } from "./batch";
+import { detail } from "./detail";
 import { discovery } from "./discovery";
 import { environment } from "./environment";
+import { install } from "./install";
 import { mutation } from "./mutation";
 import { nav } from "./nav";
 import { plugin } from "./plugin";
@@ -14,8 +16,10 @@ export const en = {
   app,
   attachment,
   batch,
+  detail,
   discovery,
   environment,
+  install,
   mutation,
   nav,
   plugin,

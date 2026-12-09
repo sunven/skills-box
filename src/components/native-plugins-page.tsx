@@ -45,9 +45,17 @@ const message = (error: unknown) =>
     ? error.message
     : typeof error === "string"
       ? error
-      : "操作未完成，请重新读取并核对原生状态。";
-const enabledLabel = (v: boolean | null) =>
-  v === null ? "未设置" : v ? "启用" : "禁用";
+      : null;
+const enabledStateKey = (v: boolean | null) =>
+  v === null
+    ? ("enabledState.unset" as const)
+    : v
+      ? ("enabledState.enabled" as const)
+      : ("enabledState.disabled" as const);
+type WorkingKey =
+  | "working.preparing"
+  | "working.executing"
+  | "working.checking";
 
 function Dialog({
   title,
@@ -61,6 +69,7 @@ function Dialog({
   busy?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation("plugin");
   useModalFocus({ open: true, panelRef, onClose, canClose: () => !busy });
   return (
     <div
@@ -83,7 +92,7 @@ function Dialog({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="关闭插件对话框"
+            aria-label={t("dialog.close")}
             disabled={busy}
             onClick={onClose}
           >
@@ -173,7 +182,7 @@ function NativeHostPage({
   const [preview, setPreview] = useState<PluginPreview | null>(null);
   const [result, setResult] = useState<PluginOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [working, setWorking] = useState<string | null>(null);
+  const [working, setWorking] = useState<WorkingKey | null>(null);
   const key = pluginQueryKey(host, context, rootRevision);
   const projectMode = context.scope !== "global";
   const query = useQuery({
@@ -200,7 +209,7 @@ function NativeHostPage({
     data?.capabilities.find((c) => c.action === action)?.blockedReason ??
     (data?.capabilities.some((c) => c.action === action)
       ? null
-      : "当前操作不可用");
+      : t("actionUnavailable"));
   const visible = (data?.plugins ?? []).filter(
     (p) =>
       (market === "all" || p.marketplace === market) &&
@@ -217,14 +226,14 @@ function NativeHostPage({
   const incomplete = data?.markets.some((m) => m.catalogError);
   async function prepare(request: PluginRequest) {
     setError(null);
-    setWorking("正在核对操作范围…");
+    setWorking("working.preparing");
     setResult(null);
     try {
       setPreview(await prepareNativePlugin({ ...request, context }));
       setAdding(false);
       setSelected(null);
     } catch (e) {
-      setError(message(e));
+      setError(message(e) ?? t("error.generic"));
     } finally {
       setWorking(null);
     }
@@ -233,7 +242,7 @@ function NativeHostPage({
     if (!preview || busy) return;
     const confirmed = preview;
     setPreview(null);
-    setWorking("正在执行原生命令；随后核验状态…");
+    setWorking("working.executing");
     setError(null);
     try {
       const outcome = await executeNativePlugin(confirmed.token);
@@ -249,7 +258,7 @@ function NativeHostPage({
         },
       });
     } catch (e) {
-      setError(message(e));
+      setError(message(e) ?? t("error.generic"));
     } finally {
       setWorking(null);
       await Promise.all([
@@ -260,13 +269,13 @@ function NativeHostPage({
     }
   }
   async function verify() {
-    setWorking("正在临时目录检查插件操作兼容性…");
+    setWorking("working.checking");
     setError(null);
     try {
       await verifyNativePluginHost(host);
       await client.invalidateQueries({ queryKey: ["native-plugins"] });
     } catch (e) {
-      setError(message(e));
+      setError(message(e) ?? t("error.generic"));
     } finally {
       setWorking(null);
     }
@@ -319,14 +328,14 @@ function NativeHostPage({
     <main className="native-plugin-page" aria-labelledby="native-plugin-title">
       <div className="native-plugin-heading">
         <div>
-          <h1 id="native-plugin-title">插件</h1>
-          <p>管理 Codex 与 Claude Code 的原生插件与市场</p>
+          <h1 id="native-plugin-title">{t("title")}</h1>
+          <p>{t("subtitle")}</p>
         </div>
         <div className="native-host-context">
           <div
             className="native-host-switch"
             role="group"
-            aria-label="插件宿主"
+            aria-label={t("hostGroupLabel")}
           >
             {(onHost ? ["codex", "claude"] as const : []).map((h) => (
               <Button
@@ -343,28 +352,28 @@ function NativeHostPage({
           </div>
           {projectMode && host === "claude" ? (
             <label className="native-layer-control">
-              配置层
+              {t("layerLabel")}
               <select
-                aria-label="插件配置层"
+                aria-label={t("layerSelectLabel")}
                 value={context.layer}
                 disabled={running}
                 onChange={(event) => onLayer(event.target.value as PluginLayer)}
               >
-                <option value="project">项目共享</option>
-                <option value="local">仅自己在此项目</option>
+                <option value="project">{t(pluginLayerKeys.project)}</option>
+                <option value="local">{t(pluginLayerKeys.local)}</option>
               </select>
             </label>
           ) : (
             <span className="native-user-scope">
-              {projectMode ? "项目共享 · 只读" : "用户级"}
+              {projectMode ? t("projectReadOnlyBadge") : t("userBadge")}
             </span>
           )}
         </div>
       </div>
       {projectMode && (
         <div className="native-project-context">
-          <strong>{project?.displayName ?? "当前项目"}</strong>
-          <span className="mono">{project?.root ?? "项目不可用"}</span>
+          <strong>{project?.displayName ?? t("currentProject")}</strong>
+          <span className="mono">{project?.root ?? t("projectUnavailable")}</span>
           <span>{t(pluginLayerKeys[context.layer])}</span>
         </div>
       )}
@@ -387,7 +396,7 @@ function NativeHostPage({
             <RefreshCw
               className={query.isFetching ? "animate-spin" : undefined}
             />
-            重新读取
+            {t("reload")}
           </Button>
           <Button
             size="sm"
@@ -397,18 +406,18 @@ function NativeHostPage({
             onClick={() => setAdding(true)}
           >
             <Plus />
-            添加市场
+            {t(pluginActionLabels.add_market)}
           </Button>
         </div>
       </div>
       {query.isPending && (
         <p className="notice" role="status">
-          正在读取原生配置与市场目录…
+          {t("loading")}
         </p>
       )}
       {(error || query.isError || query.data?.error) && (
         <p className="notice" data-tone="negative" role="alert">
-          {error ?? query.data?.error ?? message(query.error)}
+          {error ?? query.data?.error ?? message(query.error) ?? t("error.generic")}
         </p>
       )}
       {data?.warnings.map((w) => (
@@ -418,11 +427,13 @@ function NativeHostPage({
       ))}
       {running && (
         <p className="notice" role="status">
-          {working ??
-            (operation?.phase === "verifying"
-              ? "写入已结束，正在核对原生状态…"
-              : "原生命令正在执行…")}{" "}
-          正常退出会等待操作完成。
+          {t(
+            working ??
+              (operation?.phase === "verifying"
+                ? "working.verifying"
+                : "working.running"),
+          )}{" "}
+          {t("runningNote")}
         </p>
       )}
       {operation?.phase === "interrupted" && (
@@ -442,32 +453,39 @@ function NativeHostPage({
           <span>{contextLabel(shownResult.preview.context)}</span>
           <span>{shownResult.message}</span>
           <span className="text-muted-foreground">
-            命令：
-            {shownResult.commandSucceeded === null
-              ? "未知／未执行"
-              : shownResult.commandSucceeded
-                ? "退出成功"
-                : "退出失败"}{" "}
-            · 核验：
-            {shownResult.verification === "verified" ? "通过" : "需要核对"}
+            {t("result.line", {
+              status: t(
+                shownResult.commandSucceeded === null
+                  ? "result.commandUnknown"
+                  : shownResult.commandSucceeded
+                    ? "result.commandSucceeded"
+                    : "result.commandFailed",
+              ),
+              verification: t(
+                shownResult.verification === "verified"
+                  ? "result.verifyPassed"
+                  : "result.verifyPending",
+              ),
+            })}
           </span>
         </div>
       )}
       {data?.capabilities.some((c) => c.blockedReason) && (
         <div className="notice native-compatibility">
           <div>
-            <strong>部分操作暂不可用</strong>
+            <strong>{t("blocked.title")}</strong>
             <p>
-              {projectMode
-                ? "当前检查只验证用户层基本操作，不能解除项目层限制。项目操作若因异常停用，请在宿主中核对。"
-                : "可在临时配置中重新检查基本插件操作。此检查不覆盖远程来源、市场同步或移除市场的连带影响；这些操作若因异常停用，请在宿主中核对。"}
+              {projectMode ? t("blocked.projectNote") : t("blocked.globalNote")}
             </p>
             <ul>
               {data.capabilities
                 .filter((c) => c.blockedReason)
                 .map((c) => (
                   <li key={c.action}>
-                    {t(pluginActionLabels[c.action])}：{c.blockedReason}
+                    {t("blocked.item", {
+                      action: t(pluginActionLabels[c.action]),
+                      reason: c.blockedReason ?? "",
+                    })}
                   </li>
                 ))}
             </ul>
@@ -478,15 +496,15 @@ function NativeHostPage({
             disabled={busy}
             onClick={() => void verify()}
           >
-            检查兼容性
+            {t("blocked.recheck")}
           </Button>
         </div>
       )}
       {data && (
         <div className="native-plugin-layout">
-          <aside className="native-market-list" aria-label="插件市场">
+          <aside className="native-market-list" aria-label={t("markets.label")}>
             <h2>
-              已配置市场
+              {t("markets.title")}
               <span className="native-plugin-count">{data.markets.length}</span>
             </h2>
             <button
@@ -495,7 +513,7 @@ function NativeHostPage({
               aria-pressed={market === "all"}
               onClick={() => setMarket("all")}
             >
-              <span>全部市场与安装记录</span>
+              <span>{t("markets.all")}</span>
               <span className="native-plugin-count">{data.plugins.length}</span>
             </button>
             {data.markets.map((m) => (
@@ -510,15 +528,15 @@ function NativeHostPage({
                   <strong>{m.name}</strong>
                   <small>
                     {m.catalogError
-                      ? "目录读取失败"
+                      ? t("markets.catalogError")
                       : m.readOnlyReason
-                        ? "只读来源"
+                        ? t("markets.readOnly")
                         : m.sourceKind === "git"
-                          ? "Git 仓库"
+                          ? t("markets.sourceGit")
                           : m.sourceKind === "local"
-                            ? "本地来源"
+                            ? t("markets.sourceLocal")
                             : m.sourceKind === "url"
-                              ? "JSON 地址"
+                              ? t("markets.sourceUrl")
                               : m.sourceKind}
                   </small>
                 </span>
@@ -526,30 +544,36 @@ function NativeHostPage({
               </button>
             ))}
             {data.markets.length === 0 && (
-              <p className="native-empty-note">
-                还没有市场，添加本地来源或 Git 仓库开始浏览
-              </p>
+              <p className="native-empty-note">{t("markets.empty")}</p>
             )}
-            <p className="native-empty-note">
-              仅搜索已配置市场；市场缺失时仍保留安装记录
-            </p>
+            <p className="native-empty-note">{t("markets.searchNote")}</p>
           </aside>
-          <section className="native-plugin-list" aria-label="原生插件列表">
+          <section className="native-plugin-list" aria-label={t("markets.listLabel")}>
             {selectedMarket && (
               <div className="native-market-detail">
                 <div>
                   <h2>{selectedMarket.name}</h2>
                   <p className="mono break-all">{selectedMarket.source}</p>
                   <p>
-                    市场声明：
-                    {selectedMarket.declarations.join("；") ||
-                      "共享缓存，当前未发现声明"}
+                    {t("marketDetail.declarations", {
+                      list:
+                        selectedMarket.declarations.join(t("sep.list")) ||
+                        t("marketDetail.declarationFallback"),
+                    })}
                   </p>
                   {selectedMarket.reference && (
-                    <p>分支／标签：{selectedMarket.reference}</p>
+                    <p>
+                      {t("marketDetail.reference", {
+                        value: selectedMarket.reference,
+                      })}
+                    </p>
                   )}
                   {selectedMarket.sparsePaths.length > 0 && (
-                    <p>部分目录：{selectedMarket.sparsePaths.join("、")}</p>
+                    <p>
+                      {t("marketDetail.sparsePaths", {
+                        list: selectedMarket.sparsePaths.join(t("sep.clause")),
+                      })}
+                    </p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -562,7 +586,7 @@ function NativeHostPage({
                       (action === "sync_market"
                         ? (selectedMarket.syncBlockedReason ??
                           (selectedMarket.catalogError
-                            ? "市场目录读取不完整，无法确认同步影响。"
+                            ? t("marketDetail.syncBlocked")
                             : null))
                         : selectedMarket.removeBlockedReason);
                     return (
@@ -601,12 +625,15 @@ function NativeHostPage({
                 className="notice native-catalog-warning"
                 data-tone="warning"
               >
-                市场目录读取不完整，搜索结果可能缺失。
+                {t("catalogIncomplete")}
                 {data.markets
                   .filter((m) => m.catalogError)
                   .map((m) => (
                     <p key={m.name}>
-                      {m.name}：{m.catalogError}
+                      {t("catalogErrorItem", {
+                        name: m.name,
+                        error: m.catalogError ?? "",
+                      })}
                     </p>
                   ))}
               </div>
@@ -615,23 +642,23 @@ function NativeHostPage({
               <label className="native-search">
                 <Search />
                 <Input
-                  aria-label="搜索已配置市场中的插件"
-                  placeholder="搜索插件"
+                  aria-label={t("search.label")}
+                  placeholder={t("search.placeholder")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>
               <select
-                aria-label="插件安装状态"
+                aria-label={t("filter.label")}
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
               >
-                <option value="all">全部状态</option>
-                <option value="installed">已安装／待核对</option>
-                <option value="absent">未安装</option>
+                <option value="all">{t("filter.all")}</option>
+                <option value="installed">{t("filter.installed")}</option>
+                <option value="absent">{t("filter.absent")}</option>
               </select>
               <span className="native-plugin-count">
-                {visible.length} 个插件
+                {t("pluginCount", { count: visible.length })}
               </span>
             </div>
             {visible.length === 0 && (
@@ -639,15 +666,15 @@ function NativeHostPage({
                 <Package />
                 <h3>
                   {search || filter !== "all"
-                    ? "没有匹配的插件"
-                    : "此处还没有插件"}
+                    ? t("empty.noMatchTitle")
+                    : t("empty.noneTitle")}
                 </h3>
                 <p>
                   {incomplete
-                    ? "部分目录未能读取，请修复来源后重新读取。"
+                    ? t("empty.incompleteHint")
                     : search || filter !== "all"
-                      ? "调整搜索词或安装状态筛选"
-                      : "选择其他市场或添加一个来源"}
+                      ? t("empty.noMatchHint")
+                      : t("empty.noneHint")}
                 </p>
               </div>
             )}
@@ -666,14 +693,14 @@ function NativeHostPage({
                       <span>{p.id}</span>
                       {p.version && (
                         <span className="native-plugin-version">
-                          <span className="sr-only">版本 </span>
+                          <span className="sr-only">{t("versionLabel")}</span>
                           {p.version}
                         </span>
                       )}
                     </p>
                   </div>
                   <p className="native-plugin-description">
-                    {p.description ?? "目录未提供介绍"}
+                    {p.description ?? t("noDescription")}
                   </p>
                   <div className="native-plugin-state">
                     <span
@@ -682,11 +709,11 @@ function NativeHostPage({
                     >
                       {p.installationState === "installed"
                         ? p.installedInTarget
-                          ? "当前层已安装"
-                          : "继承的安装"
+                          ? t("installState.installedHere")
+                          : t("installState.inherited")
                         : p.installationState === "unconfirmed"
-                          ? "配置仍在 · 安装待核对"
-                          : "当前范围未安装"}
+                          ? t("installState.unconfirmed")
+                          : t("installState.absent")}
                     </span>
                     {p.installationState !== "absent" && (
                       <span
@@ -697,26 +724,37 @@ function NativeHostPage({
                             : String(p.selectedEnabled)
                         }
                       >
-                        {projectMode ? "当前层设置" : "用户设置"}：
-                        {p.selectedEnabled === null && projectMode
-                          ? "继承"
-                          : enabledLabel(p.selectedEnabled)}
+                        {projectMode
+                          ? t("enabledState.layer", {
+                              value:
+                                p.selectedEnabled === null
+                                  ? t("enabledState.inherited")
+                                  : t(enabledStateKey(p.selectedEnabled)),
+                            })
+                          : t("enabledState.user", {
+                              value: t(enabledStateKey(p.selectedEnabled)),
+                            })}
                       </span>
                     )}
                     {p.enabledSource && projectMode && (
                       <span>
                         {p.enabledOverridden
-                          ? "被覆盖，生效配置来源"
-                          : "配置来源"}
-                        ：{p.enabledSource}
+                          ? t("enabledSource.overridden", {
+                              source: p.enabledSource,
+                            })
+                          : t("enabledSource.plain", {
+                              source: p.enabledSource,
+                            })}
                       </span>
                     )}
                     {projectMode && (
                       <span>
-                        宿主报告：
-                        {p.effectiveEnabled === null
-                          ? "未知"
-                          : enabledLabel(p.effectiveEnabled)}
+                        {t("hostReport", {
+                          value:
+                            p.effectiveEnabled === null
+                              ? t("enabledState.unknown")
+                              : t(enabledStateKey(p.effectiveEnabled)),
+                        })}
                       </span>
                     )}
                   </div>
@@ -733,9 +771,7 @@ function NativeHostPage({
               </article>
             ))}
             <p className="native-plugin-footnote">
-              配置设置可能与已有会话的实际加载状态不同，请在{" "}
-              {t(pluginHostLabels[host])} 新会话中核对。认证、信任与安装批准需在{" "}
-              {t(pluginHostLabels[host])} 中完成。
+              {t("footnote", { host: t(pluginHostLabels[host]) })}
             </p>
           </section>
         </div>
@@ -752,26 +788,28 @@ function NativeHostPage({
       )}
       {preview && (
         <Dialog
-          title={`确认${t(pluginActionLabels[preview.request.action])}`}
+          title={t("confirmTitle", {
+            action: t(pluginActionLabels[preview.request.action]),
+          })}
           onClose={() => setPreview(null)}
           busy={busy}
         >
           <div className="modal-body native-confirm">
             <dl>
-              <dt>宿主与范围</dt>
+              <dt>{t("confirm.hostScope")}</dt>
               <dd>
                 {t(pluginHostLabels[preview.request.host])} ·{" "}
                 {contextLabel(preview.context)}
               </dd>
               {preview.context.projectRoot && (
                 <>
-                  <dt>项目根目录</dt>
+                  <dt>{t("confirm.projectRoot")}</dt>
                   <dd className="mono">{preview.context.projectRoot}</dd>
                 </>
               )}
-              <dt>目标</dt>
+              <dt>{t("confirm.target")}</dt>
               <dd>{preview.request.target || preview.request.source}</dd>
-              <dt>配置目录</dt>
+              <dt>{t("confirm.configRoot")}</dt>
               <dd className="mono">{preview.configRoot}</dd>
             </dl>
             <ul>
@@ -781,7 +819,7 @@ function NativeHostPage({
             </ul>
             {preview.affectedPlugins.length > 0 && (
               <div>
-                <h3>受影响插件</h3>
+                <h3>{t("confirm.affectedPlugins")}</h3>
                 <ul>
                   {preview.affectedPlugins.map((p) => (
                     <li className="mono" key={p}>
@@ -792,7 +830,7 @@ function NativeHostPage({
               </div>
             )}
             <details open>
-              <summary>将执行的命令或配置操作</summary>
+              <summary>{t("confirm.commandSummary")}</summary>
               <pre>{preview.command}</pre>
             </details>
           </div>
@@ -803,10 +841,10 @@ function NativeHostPage({
               disabled={busy}
               onClick={() => setPreview(null)}
             >
-              取消
+              {t("cancel")}
             </Button>
             <Button size="sm" disabled={busy} onClick={() => void execute()}>
-              确认执行
+              {t("confirm.execute")}
             </Button>
           </div>
         </Dialog>
@@ -845,7 +883,7 @@ function AddMarket({
   const [sparse, setSparse] = useState("");
   return (
     <Dialog
-      title={`添加 ${t(pluginHostLabels[host])} 市场`}
+      title={t("addMarket.title", { host: t(pluginHostLabels[host]) })}
       onClose={onClose}
       busy={busy}
     >
@@ -869,56 +907,56 @@ function AddMarket({
       >
         <div className="modal-body native-source-form">
           <label>
-            来源格式
+            {t("addMarket.sourceKindLabel")}
             <select
-              aria-label="来源格式"
+              aria-label={t("addMarket.sourceKindLabel")}
               value={kind}
               onChange={(e) => setKind(e.target.value)}
             >
               {formats.map((f) => (
                 <option key={f} value={f}>
                   {f === "git"
-                    ? "Git 仓库"
+                    ? t("addMarket.kindGit")
                     : f === "url"
-                      ? "市场 JSON URL"
+                      ? t("addMarket.kindUrl")
                       : host === "claude"
-                        ? "本地目录／JSON 文件"
-                        : "本地目录"}
+                        ? t("addMarket.kindLocalClaude")
+                        : t("addMarket.kindLocal")}
                 </option>
               ))}
             </select>
           </label>
           <label>
-            来源
+            {t("addMarket.sourceLabel")}
             <Input
-              aria-label="市场来源"
+              aria-label={t("addMarket.sourceAria")}
               autoFocus
               required
               value={source}
               onChange={(e) => setSource(e.target.value)}
               placeholder={
                 kind === "local"
-                  ? "/绝对路径/marketplace"
+                  ? t("addMarket.placeholderLocal")
                   : kind === "url"
                     ? "https://example.com/marketplace.json"
-                    : "owner/repo 或 Git URL"
+                    : t("addMarket.placeholderGit")
               }
             />
           </label>
           {kind === "git" && (
             <>
               <label>
-                分支／标签（可选）
+                {t("addMarket.referenceLabel")}
                 <Input
-                  aria-label="分支或标签"
+                  aria-label={t("addMarket.referenceAria")}
                   value={reference}
                   onChange={(e) => setReference(e.target.value)}
                 />
               </label>
               <label>
-                仅检出指定目录（可选，每行一个）
+                {t("addMarket.sparseLabel")}
                 <textarea
-                  aria-label="仅检出指定目录"
+                  aria-label={t("addMarket.sparseAria")}
                   rows={3}
                   value={sparse}
                   onChange={(e) => setSparse(e.target.value)}
@@ -926,7 +964,7 @@ function AddMarket({
               </label>
             </>
           )}
-          <p>使用本机已有凭据。下一步查看操作内容与影响，确认后执行。</p>
+          <p>{t("addMarket.credentialNote")}</p>
           {error && (
             <p role="alert" className="text-destructive">
               {error}
@@ -941,10 +979,10 @@ function AddMarket({
             disabled={busy}
             onClick={onClose}
           >
-            取消
+            {t("cancel")}
           </Button>
           <Button type="submit" size="sm" disabled={busy || !source.trim()}>
-            {busy ? "正在核对…" : "查看操作"}
+            {busy ? t("addMarket.checking") : t("addMarket.review")}
           </Button>
         </div>
       </form>
@@ -982,50 +1020,65 @@ function PluginDetail({
     <Dialog title={plugin.name} onClose={onClose}>
       <div className="modal-body native-plugin-detail">
         <p className="mono break-all">{plugin.id}</p>
-        <p>{plugin.description ?? "目录未提供介绍"}</p>
+        <p>{plugin.description ?? t("noDescription")}</p>
         {!!plugin.source && (
           <p className="mono break-all">
-            插件来源：
-            {typeof plugin.source === "string"
-              ? plugin.source
-              : Object.values(plugin.source)
-                  .filter((v) => typeof v === "string")
-                  .join(" · ") || "目录未提供"}
+            {t("detail.pluginSource", {
+              source:
+                typeof plugin.source === "string"
+                  ? plugin.source
+                  : Object.values(plugin.source)
+                      .filter((v) => typeof v === "string")
+                      .join(" · ") || t("notProvided"),
+            })}
           </p>
         )}
         <p>
-          当前层设置：
-          {plugin.selectedEnabled === null
-            ? "继承／未设置"
-            : enabledLabel(plugin.selectedEnabled)}{" "}
-          ·{t(pluginHostLabels[host])} 报告的状态：
-          {plugin.effectiveEnabled === null
-            ? "未知"
-            : enabledLabel(plugin.effectiveEnabled)}
+          {t("detail.enabledLine", {
+            setting:
+              plugin.selectedEnabled === null
+                ? t("detail.inheritedUnset")
+                : t(enabledStateKey(plugin.selectedEnabled)),
+            host: t(pluginHostLabels[host]),
+            state:
+              plugin.effectiveEnabled === null
+                ? t("enabledState.unknown")
+                : t(enabledStateKey(plugin.effectiveEnabled)),
+          })}
         </p>
         {plugin.localRoot && (
-          <p className="mono break-all">本地内容：{plugin.localRoot}</p>
+          <p className="mono break-all">
+            {t("detail.localContent", { path: plugin.localRoot })}
+          </p>
         )}
         {plugin.installations.map((i, n) => (
           <p key={n}>
-            {i.scope} · {i.version ?? "版本未知"}
+            {i.scope} · {i.version ?? t("detail.versionUnknown")}
             {i.projectPath ? ` · ${i.projectPath}` : ""}
           </p>
         ))}
-        {query.isPending && <p role="status">读取本地说明…</p>}
-        {query.isError && <p role="alert">{message(query.error)}</p>}
+        {query.isPending && <p role="status">{t("detail.readingReadme")}</p>}
+        {query.isError && (
+          <p role="alert">{message(query.error) ?? t("error.generic")}</p>
+        )}
         {query.data && (
           <>
             {typeof query.data.manifest.version === "string" && (
-              <p>本地清单版本：{query.data.manifest.version}</p>
+              <p>
+                {t("detail.manifestVersion", {
+                  version: query.data.manifest.version,
+                })}
+              </p>
             )}
-            <h3>组件声明</h3>
-            <p>只读清单；不表示已加载、连接或获得授权。</p>
+            <h3>{t("detail.components")}</h3>
+            <p>{t("detail.componentsNote")}</p>
             <dl className="native-components">
               {Object.entries(query.data.components).map(([kind, entries]) => (
                 <div key={kind}>
                   <dt>{kind}</dt>
-                  <dd>{entries.join("、") || "未发现"}</dd>
+                  <dd>
+                    {entries.join(t("sep.clause")) || t("detail.noneFound")}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -1040,7 +1093,7 @@ function PluginDetail({
       </div>
       <div className="modal-foot justify-end">
         <Button size="sm" variant="outline" onClick={onClose}>
-          关闭详情
+          {t("detail.close")}
         </Button>
       </div>
     </Dialog>

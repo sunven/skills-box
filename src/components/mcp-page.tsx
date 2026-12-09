@@ -26,6 +26,8 @@ import {
   type PluginLayer,
 } from "../lib/native-plugins";
 import type { ProjectEntry, ScopeId } from "../lib/types";
+import type { LeafKeys } from "../i18n/catalog";
+import type { plugin } from "../i18n/locales/zh-CN/plugin";
 import { useModalFocus } from "../hooks/use-modal-focus";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -35,12 +37,12 @@ const errorMessage = (error: unknown) =>
     ? error
     : error instanceof Error
       ? error.message
-      : "操作未完成，请重新读取配置。";
-const actionLabels: Record<McpRuntimeAction, string> = {
-  check: "检测连接",
-  login: "登录授权",
-  logout: "退出授权",
-};
+      : null;
+const actionKeys = {
+  check: "mcp.action.check",
+  login: "mcp.action.login",
+  logout: "mcp.action.logout",
+} as const satisfies Record<McpRuntimeAction, LeafKeys<typeof plugin>>;
 const entryKey = (entry: McpEntry) =>
   JSON.stringify([entry.name, entry.layer, entry.path, entry.sourceId]);
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -56,6 +58,7 @@ function McpDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation("plugin");
   useModalFocus({ open: true, panelRef: ref, onClose, canClose: () => !busy });
   return (
     <div className="modal-overlay">
@@ -71,7 +74,7 @@ function McpDialog({
             {title}
           </h2>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            关闭
+            {t("mcp.close")}
           </Button>
         </div>
         {children}
@@ -151,7 +154,7 @@ export function McpPage({
       setEditor(null);
       setImporting(false);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e) ?? t("mcp.error.generic"));
     } finally {
       setWorking(false);
     }
@@ -166,7 +169,7 @@ export function McpPage({
       setOutcome(outcome);
       setPreview(null);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e) ?? t("mcp.error.generic"));
       setPreview(null);
     } finally {
       setWorking(false);
@@ -195,7 +198,7 @@ export function McpPage({
       setMessage(result.message);
       setRuntime(null);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e) ?? t("mcp.error.generic"));
     } finally {
       setWorking(false);
       await query.refetch();
@@ -219,21 +222,21 @@ export function McpPage({
     ]);
   }
   return (
-    <section className="mcp-page" aria-label="独立 MCP">
+    <section className="mcp-page" aria-label={t("mcp.title")}>
       <div className="agent-resource-toolbar">
-        <h3>独立 MCP</h3>
+        <h3>{t("mcp.title")}</h3>
         <div className="flex flex-wrap gap-2">
           {host === "claude" && scope !== "global" && (
             <label className="native-layer-control">
-              新增配置层
+              {t("mcp.layerLabel")}
               <select
-                aria-label="新增 MCP 配置层"
+                aria-label={t("mcp.layerAria")}
                 value={layer}
                 disabled={busy}
                 onChange={(e) => setLayer(e.target.value as PluginLayer)}
               >
-                <option value="project">项目共享</option>
-                <option value="local">仅自己在此项目</option>
+                <option value="project">{t(pluginLayerKeys.project)}</option>
+                <option value="local">{t(pluginLayerKeys.local)}</option>
               </select>
             </label>
           )}
@@ -243,7 +246,7 @@ export function McpPage({
             disabled={busy}
             onClick={() => void query.refetch()}
           >
-            重新读取
+            {t("mcp.reload")}
           </Button>
           <Button
             size="sm"
@@ -251,25 +254,23 @@ export function McpPage({
             disabled={busy || !snapshot}
             onClick={() => setImporting(true)}
           >
-            粘贴配置
+            {t("mcp.pasteConfig")}
           </Button>
           <Button
             size="sm"
             disabled={busy || !snapshot}
             onClick={() => setEditor({})}
           >
-            添加 MCP
+            {t("mcp.addTitle")}
           </Button>
         </div>
       </div>
       {host === "claude" && scope === "global" && (
-        <p className="notice">
-          Claude Code 的启停设置按项目保存，选择项目后可操作开关。
-        </p>
+        <p className="notice">{t("mcp.claudeProjectNote")}</p>
       )}
       {data?.cliError && (
         <p className="notice">
-          {data.cliError} 配置文件仍可管理，检测与授权需要安装宿主 CLI。
+          {data.cliError} {t("mcp.cliMissing")}
         </p>
       )}
       {snapshot?.warnings.map((w) => (
@@ -277,10 +278,10 @@ export function McpPage({
           {w}
         </p>
       ))}
-      {query.isPending && <p role="status">正在读取 MCP 配置…</p>}
+      {query.isPending && <p role="status">{t("mcp.loading")}</p>}
       {(error || query.isError) && (
         <p role="alert" className="notice">
-          {error ?? errorMessage(query.error)}
+          {error ?? errorMessage(query.error) ?? t("mcp.error.generic")}
         </p>
       )}
       {(message || data?.operation?.message) && (
@@ -290,8 +291,10 @@ export function McpPage({
       )}
       {data?.operation?.inCurrentContext === false && (
         <p className="notice">
-          上次操作属于 {data.operation.context.projectRoot ?? "全局"}
-          ，请核对该来源的记录。
+          {t("mcp.otherContext", {
+            source:
+              data.operation.context.projectRoot ?? t(pluginLayerKeys.user),
+          })}
         </p>
       )}
       {data?.operation?.canCancel && (
@@ -299,11 +302,11 @@ export function McpPage({
           variant="outline"
           onClick={() =>
             void cancelMcpAction(host, context).catch((e) =>
-              setError(errorMessage(e)),
+              setError(errorMessage(e) ?? t("mcp.error.generic")),
             )
           }
         >
-          取消正在执行的检测或授权
+          {t("mcp.cancelRuntime")}
         </Button>
       )}
       {outcome && (
@@ -313,10 +316,12 @@ export function McpPage({
               {item.name} · {t(pluginLayerKeys[item.layer])} · {item.status}
             </p>
           ))}
-          <p className="mono break-all">备份目录 {outcome.backupDirectory}</p>
+          <p className="mono break-all">
+            {t("mcp.backupDirectory", { path: outcome.backupDirectory })}
+          </p>
         </div>
       )}
-      {working && <p role="status">正在执行操作，请等待宿主返回结果…</p>}
+      {working && <p role="status">{t("mcp.working")}</p>}
       {snapshot?.entries.map((entry) => {
         const inherited = scope !== "global" && entry.layer === "user";
         const latest = results.data?.[`${entryKey(entry)}:check`];
@@ -335,32 +340,42 @@ export function McpPage({
               <strong>{entry.name}</strong>
               <p>
                 {t(pluginLayerKeys[entry.layer])}
-                {inherited ? "来源" : ""} · 已配置 ·{" "}
+                {inherited ? t("mcp.sourceSuffix") : ""} · {t("mcp.configured")} ·{" "}
                 {entry.enabled === null
-                  ? "启用状态未知"
+                  ? t("mcp.enabledUnknown")
                   : entry.enabled
-                    ? "启用"
-                    : "禁用"}{" "}
+                    ? t("enabledState.enabled")
+                    : t("enabledState.disabled")}{" "}
                 ·{" "}
                 {entry.effective === null
-                  ? "生效关系未知"
+                  ? t("mcp.effectiveUnknown")
                   : entry.effective
-                    ? "当前配置来源"
-                    : "被更高层覆盖"}
+                    ? t("mcp.effectiveSource")
+                    : t("mcp.overridden")}
               </p>
               <p className="mono break-all">{entry.path}</p>
               {entry.readOnlyReason && <p>{entry.readOnlyReason}</p>}
               <p>
-                最近检测 ·{" "}
+                {t("mcp.lastCheckPrefix")}
                 {latest
-                  ? `${formatDateTime(latest.checkedAt)} · ${latest.message}${latest.fingerprint !== snapshot.fingerprint ? "（配置已变更，请重新检测）" : ""}`
-                  : "尚未检测"}
+                  ? t("mcp.lastCheckValue", {
+                      time: formatDateTime(latest.checkedAt),
+                      message: latest.message,
+                      suffix:
+                        latest.fingerprint !== snapshot.fingerprint
+                          ? t("mcp.configChanged")
+                          : "",
+                    })
+                  : t("mcp.neverChecked")}
               </p>
               <p>
-                最近授权操作 ·{" "}
+                {t("mcp.lastAuthPrefix")}
                 {authorization
-                  ? `${formatDateTime(authorization.checkedAt)} · ${authorization.message}`
-                  : "尚无记录"}
+                  ? t("mcp.lastAuthValue", {
+                      time: formatDateTime(authorization.checkedAt),
+                      message: authorization.message,
+                    })
+                  : t("mcp.noAuthRecord")}
               </p>
             </div>
             <div className="agent-resource-actions">
@@ -371,7 +386,7 @@ export function McpPage({
                 title={entry.readOnlyReason ?? undefined}
                 onClick={() => setEditor({ entry })}
               >
-                {inherited ? "创建项目覆盖" : "编辑"}
+                {inherited ? t("mcp.createOverride") : t("mcp.edit")}
               </Button>
               {(host === "codex" || scope !== "global") && (
                 <Button
@@ -382,8 +397,8 @@ export function McpPage({
                   }
                   onClick={() => toggle(entry)}
                 >
-                  {entry.enabled ? "禁用" : "启用"}
-                  {host === "claude" ? "此项目" : ""}
+                  {t(entry.enabled ? "action.disable" : "action.enable")}
+                  {host === "claude" ? t("mcp.projectSuffix") : ""}
                 </Button>
               )}
               {!inherited && !entry.readOnlyReason && (
@@ -406,8 +421,8 @@ export function McpPage({
                   snapshot.entries.some(
                     (e) => e.name === entry.name && e.layer === "user",
                   )
-                    ? "移除覆盖，恢复继承"
-                    : "移除配置"}
+                    ? t("mcp.removeOverride")
+                    : t("mcp.removeConfig")}
                 </Button>
               )}
               {(["check", "login", "logout"] as const).map((action) => (
@@ -421,7 +436,7 @@ export function McpPage({
                   title={data?.cliError ?? undefined}
                   onClick={() => setRuntime({ entry, action })}
                 >
-                  {actionLabels[action]}
+                  {t(actionKeys[action])}
                 </Button>
               ))}
             </div>
@@ -429,11 +444,11 @@ export function McpPage({
         );
       })}
       {snapshot?.entries.length === 0 && (
-        <p className="empty-state">此 Agent 尚无独立 MCP 配置。</p>
+        <p className="empty-state">{t("mcp.empty")}</p>
       )}
       {editor && (
         <McpDialog
-          title={editor.entry ? "编辑 MCP" : "添加 MCP"}
+          title={editor.entry ? t("mcp.editTitle") : t("mcp.addTitle")}
           busy={working}
           onClose={() => setEditor(null)}
         >
@@ -457,7 +472,7 @@ export function McpPage({
       )}
       {importing && snapshot && (
         <McpDialog
-          title="导入原生 MCP 配置"
+          title={t("mcp.importTitle")}
           busy={working}
           onClose={() => setImporting(false)}
         >
@@ -477,12 +492,12 @@ export function McpPage({
       )}
       {preview && (
         <McpDialog
-          title="确认 MCP 配置变更"
+          title={t("mcp.confirmTitle")}
           busy={working}
           onClose={() => setPreview(null)}
         >
           <div className="modal-body">
-            <p>{preview.context.projectName ?? "全局"}</p>
+            <p>{preview.context.projectName ?? t(pluginLayerKeys.user)}</p>
             {preview.paths.map((p) => (
               <p className="mono break-all" key={p}>
                 {p}
@@ -494,11 +509,15 @@ export function McpPage({
                   {c.name} · {t(pluginLayerKeys[c.layer])}
                 </h3>
                 <div>
-                  <pre aria-label="变更前">{json(c.before)}</pre>
-                  <pre aria-label="变更后">{json(c.after)}</pre>
+                  <pre aria-label={t("mcp.before")}>{json(c.before)}</pre>
+                  <pre aria-label={t("mcp.after")}>{json(c.after)}</pre>
                 </div>
                 {c.enabled !== null && (
-                  <p>设置为{c.enabled ? "启用" : "禁用"}</p>
+                  <p>
+                    {t("mcp.setTo", {
+                      state: t(c.enabled ? "enabledState.enabled" : "enabledState.disabled"),
+                    })}
+                  </p>
                 )}
               </section>
             ))}
@@ -508,45 +527,45 @@ export function McpPage({
           </div>
           <div className="modal-foot">
             <Button disabled={busy} onClick={() => void execute()}>
-              确认写入
+              {t("mcp.confirmWrite")}
             </Button>
           </div>
         </McpDialog>
       )}
       {runtime && (
         <McpDialog
-          title={`${actionLabels[runtime.action]} · ${runtime.entry.name}`}
+          title={`${t(actionKeys[runtime.action])} · ${runtime.entry.name}`}
           busy={working}
           onClose={() => setRuntime(null)}
         >
           <div className="modal-body">
             <p>
-              {scope === "global" ? "全局" : project?.displayName} ·{" "}
+              {scope === "global" ? t(pluginLayerKeys.user) : project?.displayName} ·{" "}
               {runtime.entry.name}
             </p>
             <p>
               {runtime.action === "check"
-                ? "检测将启动此上下文的 MCP 服务或访问远程服务，宿主可能同时初始化其他已启用的 MCP。"
+                ? t("mcp.runtimeNote.check")
                 : runtime.action === "logout"
-                  ? "退出授权可能影响使用同一凭据的其他配置和项目。配置定义保留。"
-                  : "调用宿主授权流程，可能打开浏览器。完成后返回此处核对结果。"}
+                  ? t("mcp.runtimeNote.logout")
+                  : t("mcp.runtimeNote.login")}
             </p>
             {error && <p role="alert">{error}</p>}
           </div>
           <div className="modal-foot">
             <Button disabled={busy} onClick={() => void run()}>
-              {actionLabels[runtime.action]}
+              {t(actionKeys[runtime.action])}
             </Button>
             {working && (
               <Button
                 variant="outline"
                 onClick={() =>
                   void cancelMcpAction(host, context).catch((e) =>
-                    setError(errorMessage(e)),
+                    setError(errorMessage(e) ?? t("mcp.error.generic")),
                   )
                 }
               >
-                取消操作
+                {t("mcp.cancelOperation")}
               </Button>
             )}
           </div>
@@ -614,7 +633,7 @@ function McpEditor({
         Array.isArray(definition) ||
         typeof definition !== "object"
       )
-        throw new Error("高级字段必须是 JSON 对象。");
+        throw new Error(t("mcp.advancedMustBeObject"));
       const previousTransport = original.url ? "remote" : "stdio";
       if ((transport === "stdio" ? "stdio" : "remote") !== previousTransport) {
         const incompatible =
@@ -651,15 +670,15 @@ function McpEditor({
         },
       ]);
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e) ?? t("mcp.error.generic"));
     }
   }
   return (
     <form onSubmit={submit}>
       <fieldset className="modal-body mcp-form" disabled={busy}>
-        <p>写入 {t(pluginLayerKeys[targetLayer])}</p>
+        <p>{t("mcp.writeTo", { layer: t(pluginLayerKeys[targetLayer]) })}</p>
         <label>
-          服务名称
+          {t("mcp.serviceName")}
           <Input
             value={name}
             readOnly={!!entry}
@@ -668,7 +687,7 @@ function McpEditor({
           />
         </label>
         <label>
-          传输方式
+          {t("mcp.transport")}
           <select
             value={transport}
             onChange={(e) => {
@@ -676,18 +695,18 @@ function McpEditor({
               setAddress("");
             }}
           >
-            <option value="stdio">本地命令（stdio）</option>
-            <option value="http">远程 HTTP</option>
+            <option value="stdio">{t("mcp.transportStdio")}</option>
+            <option value="http">{t("mcp.transportHttp")}</option>
             {host === "claude" && (
               <>
-                <option value="sse">远程 SSE</option>
-                <option value="ws">远程 WebSocket</option>
+                <option value="sse">{t("mcp.transportSse")}</option>
+                <option value="ws">{t("mcp.transportWs")}</option>
               </>
             )}
           </select>
         </label>
         <label>
-          {transport === "stdio" ? "命令" : "URL"}
+          {transport === "stdio" ? t("mcp.commandLabel") : "URL"}
           <Input
             type={reveal ? "text" : "password"}
             autoComplete="off"
@@ -702,21 +721,21 @@ function McpEditor({
             checked={reveal}
             onChange={(e) => setReveal(e.target.checked)}
           />
-          显示参数、环境变量及高级配置
+          {t("mcp.revealAdvanced")}
         </label>
         {reveal && (
           <>
             {transport === "stdio" ? (
               <>
                 <label>
-                  参数（JSON 数组）
+                  {t("mcp.argsLabel")}
                   <textarea
                     value={args}
                     onChange={(e) => setArgs(e.target.value)}
                   />
                 </label>
                 <label>
-                  环境变量（JSON 对象）
+                  {t("mcp.envLabel")}
                   <textarea
                     value={env}
                     onChange={(e) => setEnv(e.target.value)}
@@ -725,7 +744,7 @@ function McpEditor({
               </>
             ) : (
               <label>
-                请求头（JSON 对象）
+                {t("mcp.headersLabel")}
                 <textarea
                   value={headers}
                   onChange={(e) => setHeaders(e.target.value)}
@@ -733,7 +752,7 @@ function McpEditor({
               </label>
             )}
             <label>
-              其他原生字段（JSON 对象）
+              {t("mcp.extraLabel")}
               <textarea
                 value={extra}
                 onChange={(e) => setExtra(e.target.value)}
@@ -745,7 +764,7 @@ function McpEditor({
       </fieldset>
       <div className="modal-foot">
         <Button type="submit" disabled={busy}>
-          预览变更
+          {t("mcp.previewChanges")}
         </Button>
       </div>
     </form>
@@ -794,7 +813,7 @@ function McpImport({
       );
       setText("");
     } catch (e) {
-      setError(errorMessage(e));
+      setError(errorMessage(e) ?? t("mcp.error.generic"));
     } finally {
       setParsing(false);
     }
@@ -805,17 +824,18 @@ function McpImport({
   return (
     <>
       <fieldset className="modal-body mcp-form" disabled={busy || parsing}>
-        <p>仅导入命名的 MCP 条目，完整配置文件中的其他设置将跳过。</p>
+        <p>{t("mcp.importNote")}</p>
         <p>
-          {host === "codex"
-            ? "Codex TOML · [mcp_servers.名称]"
-            : 'Claude JSON · { "mcpServers": { … } }'}{" "}
-          · 写入{t(pluginLayerKeys[layer])}
+          {t("mcp.formatLine", {
+            format:
+              host === "codex" ? t("mcp.formatCodex") : t("mcp.formatClaude"),
+            layer: t(pluginLayerKeys[layer]),
+          })}
         </p>
         {rows.length === 0 ? (
           <>
             <label>
-              原生配置
+              {t("mcp.rawConfig")}
               <textarea
                 className="mono"
                 rows={10}
@@ -829,7 +849,7 @@ function McpImport({
               onClick={() => void parse()}
               disabled={!text.trim() || parsing}
             >
-              解析配置
+              {t("mcp.parseConfig")}
             </Button>
           </>
         ) : (
@@ -844,20 +864,20 @@ function McpImport({
                 {row.name}
               </label>
               <select
-                aria-label={`${row.name} 冲突处理`}
+                aria-label={t("mcp.conflictAction", { name: row.name })}
                 value={row.action}
                 onChange={(e) => change(i, { action: e.target.value })}
               >
                 {!entries.some(
                   (e) => e.name === row.name && e.layer === layer,
-                ) && <option value="add">添加</option>}
-                <option value="skip">跳过</option>
-                <option value="rename">重命名</option>
-                <option value="replace">替换</option>
+                ) && <option value="add">{t("mcp.importAction.add")}</option>}
+                <option value="skip">{t("mcp.importAction.skip")}</option>
+                <option value="rename">{t("mcp.importAction.rename")}</option>
+                <option value="replace">{t("mcp.importAction.replace")}</option>
               </select>
               {row.action === "rename" && (
                 <Input
-                  aria-label={`${row.name} 新名称`}
+                  aria-label={t("mcp.newName", { name: row.name })}
                   value={row.renamed}
                   onChange={(e) => change(i, { renamed: e.target.value })}
                 />
@@ -887,7 +907,7 @@ function McpImport({
             )
           }
         >
-          预览导入
+          {t("mcp.previewImport")}
         </Button>
       </div>
     </>

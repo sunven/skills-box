@@ -12,7 +12,7 @@ export const nav = {
   checkFailed: "更新检查失败：{{message}}",
   updateAll: "更新全部",
   updateAllLabel: "更新全部 ({{count}})",
-  updateAllHint: "查看更新候选与跳过项，备份后逐个执行更新",
+  updateAllHint: "更新左侧所选来源中所有符合条件的 skill，无需勾选",
   checkFirst: "请先检查更新",
   installSkill: "安装 skill",
   envNotReady: "环境未就绪，安装等变更操作已禁用",

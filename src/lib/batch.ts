@@ -75,10 +75,15 @@ export interface BatchResult {
   rows: BatchRow[];
 }
 
-export function batchTargetLabel(target: BatchTarget): string {
+/**
+ * Display label for one batch target. `copyTag` is translated by the caller at
+ * render time; the default keeps the reference Chinese label for call sites
+ * that build view models without a translator (the mutation surface).
+ */
+export function batchTargetLabel(target: BatchTarget, copyTag = "复制到项目"): string {
   return target.agentName
     ? `${target.name} · ${target.agentName}`
-    : target.operation === "copy" ? `${target.name} · 复制到项目`
+    : target.operation === "copy" ? `${target.name} · ${copyTag}`
     : target.name;
 }
 

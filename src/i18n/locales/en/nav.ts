@@ -15,7 +15,7 @@ export const nav = {
   checkFailed: "The update check failed: {{message}}",
   updateAll: "Update all",
   updateAllLabel: "Update all ({{count}})",
-  updateAllHint: "Review update candidates and skipped items, then update one by one after a backup",
+  updateAllHint: "Update all eligible skills for the sidebar’s source selection without selecting rows",
   checkFirst: "Check for updates first",
   installSkill: "Install skill",
   envNotReady: "The environment is not ready, so install and other write operations are disabled",

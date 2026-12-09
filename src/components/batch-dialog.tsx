@@ -73,7 +73,7 @@ export function BatchDialog({
   const action: BatchAction = canChooseRemoval && uninstallMode === "agents" ? "uninstall_agents"
     : canChooseTarget && targetScope === "project" ? "copy_to_project" : selection.action;
   const isAgentRemoval = action === "uninstall_agents";
-  const actionLabel = action === "uninstall" ? "完全卸载" : t(BATCH_ACTION_LABELS[action]);
+  const actionLabel = action === "uninstall" ? t("actionLabelFull") : t(BATCH_ACTION_LABELS[action]);
   const isCopy = action === "copy_to_project";
   const isRestore = action === "restore";
   const isClean = action === "clean_records";
@@ -130,7 +130,7 @@ export function BatchDialog({
         setSelectedAgents(new Set());
       }
     } catch (cause) {
-      operation.reportSelectionError(asAppError(cause) ?? fallbackError("无法选择项目目录。"));
+      operation.reportSelectionError(asAppError(cause) ?? fallbackError(t("error.pickFolderFailed")));
     } finally {
       setPicking(false);
     }
@@ -158,12 +158,21 @@ export function BatchDialog({
         <div className="modal-head">
           <div>
             <h2 id="batch-dialog-title" className="modal-title">
-              批量{canChooseRemoval ? "卸载" : t(BATCH_ACTION_LABELS[action])}
+              {t("title", {
+                action: canChooseRemoval
+                  ? t("action.uninstall")
+                  : t(BATCH_ACTION_LABELS[action]),
+              })}
             </h2>
             <p className="modal-sub">
-              {isCopy ? "全局 → 项目" : scopeLabel ?? (scope === "global" ? "全局" : "项目")} · 已选{" "}
-              {selection.skills.length} {isClean ? "条记录" : "个 skill"}
-              {hasAgents ? ` · ${agentIds.length} 个 Agent` : ""}
+              {isCopy
+                ? t("sub.copyToProject")
+                : scopeLabel ?? (scope === "global" ? t("global") : t("project"))}{" "}
+              · {t("sub.selected", {
+                count: selection.skills.length,
+                unit: isClean ? t("sub.records") : t("sub.skills"),
+              })}
+              {hasAgents ? t("sub.agents", { count: agentIds.length }) : ""}
             </p>
             {isCopy && projectRoot ? <p className="mono break-all mt-1 text-xs text-muted-foreground">{preview?.project?.displayName} · {preview?.project?.root ?? projectRoot}</p> : null}
           </div>
@@ -172,7 +181,7 @@ export function BatchDialog({
             variant="ghost"
             size="icon"
             className="size-7 shrink-0"
-            aria-label="关闭批量操作"
+            aria-label={t("dialog.close")}
             disabled={running}
             onClick={onClose}
           >
@@ -184,11 +193,11 @@ export function BatchDialog({
           <ActualCliCommands taskId={taskId} />
           {!running && !viewingResult ? (
             <>
-              {isClean ? <p className="notice mb-4">仅清理所列安装记录和对应基线，保留 skill 文件、挂载与发现历史。执行前备份，不自动回滚。</p> : null}
-              {isRestore ? <p className="notice mb-4">按原来源的指定分支或标签恢复同名 skill；未记录 ref 时使用默认分支。默认只恢复共享目录，可选择 Agent 追加挂载。执行前备份，不自动回滚。</p> : null}
+              {isClean ? <p className="notice mb-4">{t("note.cleanRecords")}</p> : null}
+              {isRestore ? <p className="notice mb-4">{t("note.restore")}</p> : null}
               {canChooseRemoval ? (
                 <fieldset className="mb-4" disabled={disabled || retrying}>
-                  <legend className="field-label">卸载方式</legend>
+                  <legend className="field-label">{t("uninstallMode.legend")}</legend>
                   <div className="flex flex-wrap gap-5 mt-2">
                     {(["all", "agents"] as const).map((value) => (
                       <label key={value} className="flex items-center gap-2 text-sm">
@@ -196,7 +205,9 @@ export function BatchDialog({
                           onChange={() => {
                             setUninstallMode(value);
                           }} />
-                        {value === "agents" ? "按 Agent 移除" : "完全卸载"}
+                        {value === "agents"
+                          ? t("uninstallMode.byAgents")
+                          : t("uninstallMode.all")}
                       </label>
                     ))}
                   </div>
@@ -204,7 +215,7 @@ export function BatchDialog({
               ) : null}
               {canChooseTarget ? (
                 <fieldset className="mb-4" disabled={disabled || retrying || picking}>
-                  <legend className="field-label">挂载位置</legend>
+                  <legend className="field-label">{t("attachTarget.legend")}</legend>
                   <div className="flex gap-5 mt-2">
                     {(["global", "project"] as const).map((value) => (
                       <label key={value} className="flex items-center gap-2 text-sm">
@@ -213,36 +224,42 @@ export function BatchDialog({
                             setTargetScope(value);
                             setSelectedAgents(new Set());
                           }} />
-                        {value === "global" ? "全局" : "项目"}
+                        {value === "global" ? t("global") : t("project")}
                       </label>
                     ))}
                   </div>
                   {isCopy ? (
                     <div className="mt-3">
                       <div className="flex flex-wrap items-center gap-2">
-                        <select className="batch-project-select flex-1 min-w-0" aria-label="选择目标项目"
+                        <select className="batch-project-select flex-1 min-w-0" aria-label={t("copy.selectProjectAria")}
                           value={projectRoot} onChange={(event) => {
                             setProjectRoot(event.target.value);
                             setSelectedAgents(new Set());
                           }}>
-                          <option value="">选择已有项目</option>
+                          <option value="">{t("copy.chooseExisting")}</option>
                           {projects.map((project) => <option key={project.id} value={project.root} disabled={!project.available}>
-                            {project.displayName}{!project.available ? "（不可用）" : ""}
+                            {project.displayName}{!project.available ? t("unavailable") : ""}
                           </option>)}
-                          {projectRoot && !projects.some((p) => p.root === projectRoot) ? <option value={projectRoot}>新项目 · {projectRoot.split("/").pop()}</option> : null}
+                          {projectRoot && !projects.some((p) => p.root === projectRoot) ? (
+                            <option value={projectRoot}>
+                              {t("copy.newProject", {
+                                name: projectRoot.split("/").pop() ?? projectRoot,
+                              })}
+                            </option>
+                          ) : null}
                         </select>
                         <Button variant="outline" size="sm" onClick={() => void chooseDirectory()}>
-                          <FolderOpen className="size-4" aria-hidden="true" />{picking ? "正在选择…" : "选择目录"}
+                          <FolderOpen className="size-4" aria-hidden="true" />{picking ? t("copy.picking") : t("copy.chooseDir")}
                         </Button>
                       </div>
-                      <p className="notice mt-3">复制当前内容，项目独立管理。Codex 等共享 Agent 直接读取项目共享目录，无需单独挂载；也可仅复制到项目。</p>
+                      <p className="notice mt-3">{t("copy.note")}</p>
                     </div>
                   ) : null}
                 </fieldset>
               ) : null}
               {hasAgents ? (
                 <fieldset className="batch-agents">
-                  <legend className="field-label">选择 Agent</legend>
+                  <legend className="field-label">{t("agents.legend")}</legend>
                   {visibleAgents.map((agent) => {
                     const unavailable =
                       agent.shared || (!isAgentRemoval && agent.universal) || !agent.detected;
@@ -257,7 +274,7 @@ export function BatchDialog({
                           type="checkbox"
                           checked={selectedAgents.has(agent.id)}
                           disabled={unavailable || disabled || retrying}
-                          aria-label={`选择 Agent ${agent.displayName}`}
+                          aria-label={t("agents.selectAria", { name: agent.displayName })}
                           onChange={() => {
                             setSelectedAgents((current) => {
                               const next = new Set(current);
@@ -275,23 +292,27 @@ export function BatchDialog({
                         <span className="ml-auto text-muted-foreground text-xs">
                           {unavailable
                             ? agent.shared || (!isAgentRemoval && agent.universal)
-                              ? isAgentRemoval ? "共享目录，无法单独移除" : "共享，无法独立操作"
-                              : "未检测到"
-                            : isRestore ? "追加挂载" : `${count} 个 skill 可操作`}
+                              ? isAgentRemoval
+                                ? t("agents.sharedRemove")
+                                : t("agents.shared")
+                              : t("agents.notDetected")
+                            : isRestore
+                              ? t("agents.additionalAttach")
+                              : t("agents.opCount", { count })}
                         </span>
                       </label>
                     );
                   })}
                   {visibleAgents.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      没有可用 Agent。
+                      {t("agents.none")}
                     </p>
                   ) : null}
                 </fieldset>
               ) : null}
               {changed ? (
                 <p role="status" className="notice mt-3">
-                  目标状态已变化，清单已更新，请重新确认。
+                  {t("changedNotice")}
                 </p>
               ) : null}
               {loading ? (
@@ -300,20 +321,23 @@ export function BatchDialog({
                   className="flex items-center gap-2 py-5 text-sm text-muted-foreground"
                 >
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  正在核对操作目标…
+                  {t("loading")}
                 </p>
               ) : (
                 <>
                   <div className="batch-summary" aria-live="polite">
-                    <strong>可执行 {candidates.length} 个目标</strong>
-                    <span>跳过 {skipped.length} 个目标</span>
+                    <strong>{t("summary.candidates", { count: candidates.length })}</strong>
+                    <span>{t("summary.skipped", { count: skipped.length })}</span>
                   </div>
                   {isCopy && preview ? <p className="mt-1 mb-3 text-xs text-muted-foreground">
-                    {candidates.filter((t) => t.operation === "copy").length} 个复制 · {candidates.filter((t) => t.operation === "attach").length} 个挂载
+                    {t("summary.copySplit", {
+                      copies: candidates.filter((c) => c.operation === "copy").length,
+                      attaches: candidates.filter((c) => c.operation === "attach").length,
+                    })}
                   </p> : null}
-                  {isCopy && !projectRoot ? <p className="notice">请先选择项目或项目目录。</p> : null}
+                  {isCopy && !projectRoot ? <p className="notice">{t("copy.noProject")}</p> : null}
                   {hasAgents && !isCopy && !isRestore && agentIds.length === 0 ? (
-                    <p className="notice">请先选择要操作的 Agent。</p>
+                    <p className="notice">{t("agents.noneSelected")}</p>
                   ) : null}
                   {preview && preview.targets.length > 0 ? (
                     <ul className="batch-preview-list">
@@ -324,32 +348,32 @@ export function BatchDialog({
                           data-eligible={target.eligible}
                         >
                           <div className="flex items-center justify-between gap-3">
-                            <strong>{batchTargetLabel(target)}</strong>
+                            <strong>{batchTargetLabel(target, t("target.copyTag"))}</strong>
                             <span className="shrink-0 text-xs text-muted-foreground">
-                              {target.eligible ? "可执行" : "跳过"}
+                              {target.eligible ? t("status.executable") : t("status.skipped")}
                             </span>
                           </div>
-                          {isRestore ? <p className="mt-1 text-muted-foreground break-all">{target.source} · {target.reference ?? "默认分支"}</p> : null}
+                          {isRestore ? <p className="mt-1 text-muted-foreground break-all">{target.source} · {target.reference ?? t("restore.defaultBranch")}</p> : null}
                           {target.reason ? (
                             <p className="mt-1 text-muted-foreground">
                               {target.reason}
                             </p>
                           ) : null}
                           {isCopy && target.eligible && target.operation === "copy" && target.localModification !== "clean" ? (
-                            <p className="mt-1 text-warning">{target.localModification === "modified" ? "将复制当前本地改动。" : "无法确认本地改动，将复制当前内容。"}项目之后可能提示与上游内容不同。</p>
+                            <p className="mt-1 text-warning">{target.localModification === "modified" ? t("copy.copyModified") : t("copy.copyUnknown")}</p>
                           ) : null}
                           {target.eligible &&
                           (action === "uninstall" || (isAgentRemoval && target.deletesCopy)) &&
                           target.localModification !== "clean" ? (
                             <p className="mt-1 text-warning">
                               {target.localModification === "modified"
-                                ? "存在本地改动，卸载将删除这些改动。"
-                                : "无法确认本地改动，卸载将删除现有内容。"}
+                                ? t("uninstallWarn.modified")
+                                : t("uninstallWarn.unknown")}
                             </p>
                           ) : null}
                           {target.eligible && target.deletesCopy ? (
                             <p className="mt-1 text-warning">
-                              {target.removesLastCopy ? "最后一份内容，会先备份再删除。" : "副本目录会先备份再删除。"}
+                              {target.removesLastCopy ? t("deleteWarn.lastCopy") : t("deleteWarn.copy")}
                             </p>
                           ) : null}
                           {target.eligible &&
@@ -370,19 +394,19 @@ export function BatchDialog({
                   (!hasAgents || isCopy || isRestore || agentIds.length > 0) &&
                   !previewError ? (
                     <p className="notice">
-                      没有可执行目标，请查看跳过原因或调整选择。
+                      {t("noTargets")}
                     </p>
                   ) : null}
                 </>
               )}
               {isAgentRemoval ? (
                 <p className="notice mt-3">
-                  移除所选 Agent 的挂载，保留共享 skill 本体及已有安装记录。符号链接只删除链接本身；删除前创建备份。
+                  {t("note.agentRemoval")}
                 </p>
               ) : null}
               {removesLastCopy ? (
                 <p role="alert" className="notice mt-3" data-tone="negative">
-                  本次将删除已标记 skill 的最后一份内容；备份会保留，已有安装记录不会自动清理。
+                  {t("note.lastCopy")}
                 </p>
               ) : null}
               {action === "uninstall" ? (
@@ -392,28 +416,27 @@ export function BatchDialog({
                     aria-hidden="true"
                   />
                   <p>
-                    将删除所列 skill 的目录、全部 Agent
-                    挂载，以及已有安装记录与本地基线。未受管 skill 也可卸载；符号链接只删除链接本身。执行前创建备份，不自动回滚。
+                    {t("note.uninstall")}
                   </p>
                 </div>
               ) : null}
               {action === "update" ? (
                 <p className="notice mt-3">
-                  仅更新本地干净且有可用更新的 skill；写入前再次核对，先备份再更新。已有副本挂载将转为共享目录的符号链接。
+                  {t("note.update")}
                 </p>
               ) : null}
               {needsDelete ? (
                 <label className="batch-confirm">
                   <input
                     type="checkbox"
-                    aria-label={isAgentRemoval ? "确认按 Agent 移除" : "确认批量卸载"}
+                    aria-label={isAgentRemoval ? t("confirm.removeAria") : t("confirm.uninstallAria")}
                     checked={confirmedDelete}
                     disabled={loading || candidates.length === 0}
                     onChange={(e) => operation.confirmDeletion(e.target.checked)}
                   />
                   <span>
-                    {isAgentRemoval ? "我确认移除以上所选 Agent 的挂载，并了解不会自动回滚。"
-                      : "我确认删除以上全部内容，含已提示的本地改动，并了解不会自动回滚。"}
+                    {isAgentRemoval ? t("confirm.removeText")
+                      : t("confirm.deleteText")}
                   </span>
                 </label>
               ) : null}
@@ -421,13 +444,13 @@ export function BatchDialog({
                 <label className="batch-confirm">
                   <input
                     type="checkbox"
-                    aria-label="确认删除副本挂载"
+                    aria-label={t("confirm.copiesAria")}
                     checked={confirmedCopies}
                     disabled={loading}
                     onChange={(e) => operation.confirmCopies(e.target.checked)}
                   />
-                  <span>{removesLastCopy ? "我确认先备份再删除所列副本，包括已标记 skill 的最后一份内容。"
-                    : "我确认先备份再删除所列副本挂载目录。"}</span>
+                  <span>{removesLastCopy ? t("confirm.lastCopyText")
+                    : t("confirm.copiesText")}</span>
                 </label>
               ) : null}
               <MutationError
@@ -441,7 +464,7 @@ export function BatchDialog({
                   onClick={() => void operation.reload()}
                   disabled={loading}
                 >
-                  重新预览
+                  {t("reloadPreview")}
                 </Button>
               ) : null}
             </>
@@ -454,17 +477,17 @@ export function BatchDialog({
                     ? null
                     : phase
                 }
-                label={`正在${actionLabel}`}
+                label={t("runningLabel", { action: actionLabel })}
                 message={message}
                 completed={completed}
                 total={total}
                 cancelling={cancelling}
                 canCancel={!!taskId && !cancelling}
-                cancelLabel="停止后续操作"
+                cancelLabel={t("stopFurther")}
                 onCancel={() => void operation.cancel()}
               />
               <p className="mt-2 text-xs text-muted-foreground">
-                当前目标完成后停止后续操作，已完成结果保留。
+                {t("stopNote")}
               </p>
             </>
           ) : null}
@@ -476,29 +499,28 @@ export function BatchDialog({
               result={combinedResult}
               testIdPrefix="batch"
               showReveal
-              copy="已完成的操作保留，不自动回滚。"
+              copy={t("resultCopyNote")}
             />
           ) : null}
           {hasHistory && !viewingResult && !running ? (
             <p className="mt-3 text-xs text-muted-foreground">
-              此前 {successfulTargets}{" "}
-              个成功目标已保留，本次仅重试未完成目标。
+              {t("historyNote", { count: successfulTargets })}
             </p>
           ) : null}
         </div>
         <div className="modal-foot batch-foot">
           <span className="modal-foot-note">
             {running
-              ? "按目标串行执行"
+              ? t("foot.running")
               : retrying
-                ? "重新核对重试目标"
-                : "先预览，再确认"}
+                ? t("foot.retrying")
+                : t("foot.previewFirst")}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             {viewingResult ? (
               <>
                 {isCopy && result?.scope && result.scope !== "global" && onViewProject ? (
-                  <Button variant="outline" size="sm" onClick={() => onViewProject(result.scope!)}>查看项目</Button>
+                  <Button variant="outline" size="sm" onClick={() => onViewProject(result.scope!)}>{t("viewProject")}</Button>
                 ) : null}
                 {canRetry ? (
                   <Button
@@ -507,11 +529,11 @@ export function BatchDialog({
                     disabled={disabled}
                     onClick={operation.retry}
                   >
-                    重试失败及未执行项
+                    {t("retryFailed")}
                   </Button>
                 ) : null}
                 <Button size="sm" onClick={onClose}>
-                  完成
+                  {t("done")}
                 </Button>
               </>
             ) : running ? (
@@ -521,26 +543,33 @@ export function BatchDialog({
                 disabled={!taskId || cancelling}
                 onClick={() => void operation.cancel()}
               >
-                {cancelling ? "等待当前目标完成…" : "停止后续操作"}
+                {cancelling ? t("cancelling") : t("stopFurther")}
               </Button>
             ) : (
               <>
                 <Button variant="ghost" size="sm" onClick={onClose}>
-                  取消
+                  {t("cancel")}
                 </Button>
                 <Button
                   size="sm"
                   variant={needsDelete ? "destructive" : "default"}
                   disabled={submitDisabled}
                   onClick={() => void operation.confirm()}
-                >{isClean ? `清理 ${candidates.length} 条记录` : isRestore ? `恢复 ${candidates.length} 个 skill` : `确认${actionLabel} (${candidates.length})`}</Button>
-                <CommandHelp label="查看将执行的命令">
-                  {loading ? <p className="text-xs text-muted-foreground">正在核对操作目标…</p> :
+                >{isClean
+                  ? t("submit.clean", { count: candidates.length })
+                  : isRestore
+                    ? t("submit.restore", { count: candidates.length })
+                    : t("submit.confirm", {
+                        action: actionLabel,
+                        count: candidates.length,
+                      })}</Button>
+                <CommandHelp label={t("commandHelp")}>
+                  {loading ? <p className="text-xs text-muted-foreground">{t("loading")}</p> :
                     previewError ? <p className="text-xs text-muted-foreground">{previewError.message}</p> :
-                    !preview ? <p className="text-xs text-muted-foreground">请先选择操作目标。</p> :
+                    !preview ? <p className="text-xs text-muted-foreground">{t("noTargetSelected")}</p> :
                     <CliCommandPreviewList entries={candidates.map((target) => ({
-                      name: batchTargetLabel(target), command: target.command ?? null,
-                      reason: target.command ? null : "由应用直接处理，不执行 CLI 命令。",
+                      name: batchTargetLabel(target, t("target.copyTag")), command: target.command ?? null,
+                      reason: target.command ? null : t("noCliReason"),
                     }))} />}
                 </CommandHelp>
               </>

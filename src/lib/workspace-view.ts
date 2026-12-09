@@ -116,6 +116,7 @@ export interface WorkspaceView {
   anomalies: AnomalyView;
   updateSummary: UpdateSummary;
   updateDialog: UpdateDialogView | null;
+  updateAllCount: number;
   totalSkills: number;
   sourceCount: number;
   candidateCount: number;
@@ -204,19 +205,22 @@ function projectWorkspace(
     updateCount: visibleStatusCounts.update,
     anomalyCount: visibleStatusCounts.anomaly,
   };
-  // Status options describe the selected source, independently of the active
-  // status, search query and agent filter.
-  const statusCounts =
-    input.filters.source === "all"
-      ? inventory.statusCounts
-      : computeStatusCounts(
-          filterSkills(skills, {
-            query: "",
-            source: input.filters.source,
-            agent: "all",
-            status: "all",
-          }),
-        );
+  // Status options and Update all follow the sidebar source selection.
+  const allSources = input.filters.source === "all";
+  const sourceSkills = allSources
+    ? skills
+    : filterSkills(skills, {
+        query: "",
+        source: input.filters.source,
+        agent: "all",
+        status: "all",
+      });
+  const statusCounts = allSources
+    ? inventory.statusCounts
+    : computeStatusCounts(sourceSkills);
+  const updateAllSummary = allSources
+    ? updateSummary
+    : computeUpdateSummary(sourceSkills);
   const discoverySource = input.filters.source.startsWith("https://")
     ? input.filters.source
     : input.filters.source.toLowerCase();
@@ -293,7 +297,7 @@ function projectWorkspace(
         mode: input.updateMode,
         skills,
         agents: input.snapshot?.agents ?? [],
-        summary: updateSummary,
+        summary: input.updateMode === "all" ? updateAllSummary : updateSummary,
         singleName: input.updateSkillName,
       })
     : null;
@@ -312,6 +316,7 @@ function projectWorkspace(
     discoverySource,
     selectedSkill,
     updateDialog,
+    updateAllCount: updateAllSummary.candidates.length,
     lastCheck,
   };
 }

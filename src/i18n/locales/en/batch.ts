@@ -12,4 +12,132 @@ export const batch = {
     detach: "Detach from Agent",
     copy_to_project: "Copy to project",
   },
+  target: {
+    copyTag: "Copy to project",
+  },
+  actionLabelFull: "Uninstall",
+  title: "Batch {{action}}",
+  dialog: {
+    close: "Close the batch operation",
+  },
+  global: "Global",
+  project: "Project",
+  unavailable: " (unavailable)",
+  sub: {
+    copyToProject: "Global → Project",
+    selected: "{{count}} {{unit}} selected",
+    records: "records",
+    skills: "skills",
+    agents: " · {{count}} agents",
+  },
+  note: {
+    cleanRecords:
+      "Only the listed installation records and their baselines are cleaned; skill files, attachments and discovery history are kept. A backup is taken first; there is no automatic rollback.",
+    restore:
+      "Restores same-named skills from the recorded source's specified branch or tag, or the default branch when no ref was recorded. By default only the shared canonical store is restored; agents can be attached in addition. A backup is taken first; there is no automatic rollback.",
+    agentRemoval:
+      "Removes the attachments of the selected Agents while keeping the shared skill bodies and existing installation records. For symbolic links only the link itself is deleted; a backup is created first.",
+    lastCopy:
+      "This run deletes the last copy of the flagged skills; backups are kept and existing installation records are not cleaned automatically.",
+    uninstall:
+      "Deletes the listed skills' directories, all Agent attachments, and the existing installation records and local baselines. Unmanaged skills can be uninstalled too; for symbolic links only the link itself is deleted. A backup is created first; there is no automatic rollback.",
+    update:
+      "Only skills that are locally clean and have an available update are updated; targets are re-checked before writing and backed up first. Existing copy attachments become symbolic links to the shared canonical store.",
+  },
+  uninstallMode: {
+    legend: "Uninstall mode",
+    byAgents: "Remove from Agents",
+    all: "Uninstall",
+  },
+  attachTarget: {
+    legend: "Attachment location",
+  },
+  copy: {
+    selectProjectAria: "Select the target project",
+    chooseExisting: "Choose an existing project",
+    newProject: "New project · {{name}}",
+    picking: "Choosing…",
+    chooseDir: "Choose directory",
+    note:
+      "Copies the current content; the project is managed independently. Shared Agents such as Codex read the project's shared directory directly and need no separate attachment; copying to the project alone is also possible.",
+    noProject: "Choose a project or project directory first.",
+    copyModified:
+      "Current local modifications will be copied. The project may later report that its content differs from upstream.",
+    copyUnknown:
+      "Local modifications could not be confirmed; the current content will be copied. The project may later report that its content differs from upstream.",
+  },
+  agents: {
+    legend: "Select agents",
+    selectAria: "Select agent {{name}}",
+    sharedRemove: "Shared directory; cannot be removed on its own",
+    shared: "Shared; cannot be operated on independently",
+    notDetected: "Not detected",
+    additionalAttach: "Additional attach",
+    opCount: "{{count}} skills available",
+    none: "No agent is available.",
+    noneSelected: "Choose the agents to operate on first.",
+  },
+  changedNotice: "The target state changed and the list was refreshed; please confirm again.",
+  loading: "Checking operation targets…",
+  summary: {
+    candidates: "{{count}} targets can run",
+    skipped: "{{count}} targets skipped",
+    copySplit: "{{copies}} copies · {{attaches}} attaches",
+  },
+  status: {
+    executable: "Executable",
+    skipped: "Skipped",
+  },
+  restore: {
+    defaultBranch: "Default branch",
+  },
+  uninstallWarn: {
+    modified: "Local modifications exist; the uninstall will delete them.",
+    unknown: "Local modifications could not be confirmed; the uninstall will delete the existing content.",
+  },
+  deleteWarn: {
+    lastCopy: "This is the last copy; it will be backed up before deletion.",
+    copy: "The copy directory will be backed up before deletion.",
+  },
+  noTargets: "No runnable targets; check the skip reasons or adjust the selection.",
+  confirm: {
+    removeAria: "Confirm Remove from Agents",
+    uninstallAria: "Confirm batch uninstall",
+    removeText:
+      "I confirm removing the attachments of the Agents selected above, and understand there is no automatic rollback.",
+    deleteText:
+      "I confirm deleting everything listed above, including the flagged local modifications, and understand there is no automatic rollback.",
+    copiesAria: "Confirm deleting copy attachments",
+    lastCopyText:
+      "I confirm backing up and then deleting the listed copies, including the last copy of the flagged skills.",
+    copiesText: "I confirm backing up and then deleting the listed copy attachment directories.",
+  },
+  reloadPreview: "Preview again",
+  runningLabel: "{{action}} in progress",
+  stopFurther: "Stop remaining operations",
+  stopNote: "Remaining operations stop after the current target finishes; completed results are kept.",
+  resultCopyNote: "Completed operations are kept; there is no automatic rollback.",
+  historyNote:
+    "{{count}} successful targets from before are kept; this run only retries unfinished targets.",
+  foot: {
+    running: "Executed serially per target",
+    retrying: "Re-checking the retry targets",
+    previewFirst: "Preview first, then confirm",
+  },
+  viewProject: "View project",
+  retryFailed: "Retry failed and unexecuted items",
+  done: "Done",
+  cancelling: "Waiting for the current target to finish…",
+  cancel: "Cancel",
+  submit: {
+    clean: "Clean {{count}} records",
+    restore: "Restore {{count}} skills",
+    confirm: "Confirm {{action}} ({{count}})",
+  },
+  commandHelp: "View the commands that will run",
+  noTargetSelected: "Choose operation targets first.",
+  noCliReason: "Handled directly by the app; no CLI command runs.",
+  error: {
+    pickFolderFailed: "Could not choose the project directory.",
+  },
 } as const satisfies Catalog<typeof zhCN.batch>;

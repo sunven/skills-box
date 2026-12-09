@@ -6,6 +6,7 @@ import type { BatchSelection } from "./batch-dialog";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
+  ArrowUpCircle,
   Grid3x3,
   List,
   Loader2,
@@ -55,6 +56,8 @@ interface SkillListPaneProps {
   onCheckUpdates: (names: string[]) => boolean;
   onOpenDetail: (name: string, destination: "content" | "attachments") => void;
   onUpdate: (name: string) => void;
+  onUpdateAll: () => void;
+  updateCandidateCount: number | null;
   onUninstall: (name: string) => void;
   totalSkills: number;
   visibleSkills: UpdateViewSkill[];
@@ -144,6 +147,8 @@ export function SkillListPane({
   onCheckUpdates,
   onOpenDetail,
   onUpdate,
+  onUpdateAll,
+  updateCandidateCount,
   onUninstall,
   totalSkills,
   visibleSkills,
@@ -178,6 +183,7 @@ export function SkillListPane({
   onRetry,
 }: SkillListPaneProps) {
   const { t } = useTranslation("batch");
+  const { t: tNav } = useTranslation("nav");
   const [viewMode, setViewMode] = useState<"list" | "matrix">("list");
   const chooseView = (mode: "list" | "matrix") => {
     setViewMode(mode);
@@ -365,6 +371,19 @@ export function SkillListPane({
             </Button>
           ) : null}
           <CanvasSummary {...summary} />
+          <Button
+            type="button"
+            variant={updateCandidateCount ? "default" : "outline"}
+            size="sm"
+            disabled={actionsDisabled || updateCandidateCount === null}
+            onClick={onUpdateAll}
+            title={tNav(updateCandidateCount === null ? "checkFirst" : "updateAllHint")}
+          >
+            <ArrowUpCircle aria-hidden="true" />
+            {updateCandidateCount
+              ? tNav("updateAllLabel", { count: updateCandidateCount })
+              : tNav("updateAll")}
+          </Button>
         </div>
       </div>
 

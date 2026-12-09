@@ -561,16 +561,11 @@ function App() {
         onReturnToSkills={handleReturnToSkills}
         mutationsEnabled={mutationsEnabled}
         onInstall={() => openInstall()}
-        updateReport={updateData}
         lastCheck={view.lastCheck}
         updateError={updateError}
         checkingUpdates={checkUpdates.isPending}
         updatesEnabled={!scopeBlocked}
         onCheckUpdates={() => handleCheckUpdates()}
-        onUpdateAll={() => {
-          if (!batchRunningRef.current) setUpdateTarget({ mode: "all" });
-        }}
-        updateCandidateCount={view.candidateCount}
         filtersOpen={filtersOpen}
         onToggleFilters={() => setFiltersOpen((open) => !open)}
         scopeSwitcher={
@@ -700,6 +695,10 @@ function App() {
                   onCheckUpdates={handleCheckUpdates}
                   onOpenDetail={handleOpenSkillDetail}
                   onUpdate={handleUpdateSkill}
+                  onUpdateAll={() => {
+                    if (!batchRunningRef.current) setUpdateTarget({ mode: "all" });
+                  }}
+                  updateCandidateCount={updateData ? view.updateAllCount : null}
                   onUninstall={handleUninstallSkill}
                   totalSkills={view.totalSkills}
                   visibleSkills={view.visibleSkills}

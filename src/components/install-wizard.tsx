@@ -3,6 +3,7 @@ import type { MarketplaceInstallSeed } from "../lib/skills-sh";
 import { useCliCommandPreview } from "../hooks/use-cli-commands";
 import { ActualCliCommands, CliPreviewHelp, CliPreviewStatus, CliRetryControl } from "./cli-command-display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, Check, PackageOpen, X } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -55,7 +56,18 @@ interface InstallWizardProps {
 
 type Step = 1 | 2 | 3 | 4 | 5;
 
-const STEP_TITLES = ["选择来源", "选择 skill", "选择 agent", "确认", "执行安装"] as const;
+const STEP_TITLE_KEYS = [
+  "step.source",
+  "step.skill",
+  "step.agent",
+  "step.confirm",
+  "step.execute",
+] as const;
+
+type SeedIssueKey =
+  | "seedIssue.marketMissing"
+  | "seedIssue.discoveryMissing"
+  | "seedIssue.discoveryInvalidatedFailed";
 
 /** Minimal agent row shared by the global and project target sets. */
 interface WizardAgent {
@@ -79,20 +91,22 @@ function parseManualNames(input: string): string[] {
   return Array.from(new Set(names));
 }
 
-function managementLabel(management: InventorySkill["management"]): string {
+function managementKey(management: InventorySkill["management"]) {
   switch (management) {
     case "managed":
-      return "已安装";
+      return "management.managed" as const;
     case "copy_only":
-      return "仅副本";
+      return "management.copyOnly" as const;
     case "unmanaged":
-      return "未受管";
+      return "management.unmanaged" as const;
   }
 }
 
-function conflictLabel(skill: PreviewSkill): string {
-  if (!skill.conflict) return "";
-  return skill.conflict.management === "unmanaged" ? "未受管" : "已安装";
+function conflictKey(skill: PreviewSkill) {
+  if (!skill.conflict) return "management.installed" as const;
+  return skill.conflict.management === "unmanaged"
+    ? ("management.unmanaged" as const)
+    : ("management.installed" as const);
 }
 
 function countAgentSkills(skills: InventorySkill[]): Map<string, AgentCount> {
@@ -142,6 +156,7 @@ export function InstallWizard({
   onSelectScope,
   onClose,
 }: InstallWizardProps) {
+  const { t } = useTranslation("install");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -151,7 +166,7 @@ export function InstallWizard({
   const seedRef = useRef(seed);
   const marketplaceSeed = seed && "origin" in seed ? seed : null;
   seedRef.current = seed;
-  const [seedIssue, setSeedIssue] = useState<string | null>(null);
+  const [seedIssue, setSeedIssue] = useState<SeedIssueKey | null>(null);
   const [step, setStep] = useState<Step>(1);
   const [sourceInput, setSourceInput] = useState("");
   const [sourceHistory, setSourceHistory] = useState(readInstallSourceHistory);
@@ -184,11 +199,11 @@ export function InstallWizard({
         if (resultPreview.parseFailed || matches.length !== 1 || resultPreview.noSkills) {
           setSelected(new Set());
           setSeedIssue("origin" in intent
-            ? "此市场条目在 Git 预览中不存在、已改名或无法按名称唯一区分。请重新预览或查看上游。"
-            : "此发现项在实际预览中已不存在或无法按名称区分。请关闭向导并重新检查上游。");
+            ? "seedIssue.marketMissing"
+            : "seedIssue.discoveryMissing");
           setStep(2);
           if (!("origin" in intent)) void invalidateDiscoverySource(intent.source).catch(() => {
-            setSeedIssue("此发现项无法安装，且目录失效标记保存失败。请修复发现记录后重新检查上游。");
+            setSeedIssue("seedIssue.discoveryInvalidatedFailed");
           });
           return;
         }
@@ -229,15 +244,15 @@ export function InstallWizard({
   const previewMutation = useMutation({
     action: "preview",
     scope,
-    fallbackFailure: "预览失败，请重试。",
-    fallbackStart: "无法开始预览，请稍后重试。",
+    fallbackFailure: t("fallback.previewFailed"),
+    fallbackStart: t("fallback.previewStartFailed"),
     onEvent: handlePreviewEvent,
   });
   const installMutation = useMutation({
     action: "install",
     scope,
-    fallbackFailure: "安装失败，请重试。",
-    fallbackStart: "无法开始安装，请稍后重试。",
+    fallbackFailure: t("fallback.installFailed"),
+    fallbackStart: t("fallback.installStartFailed"),
   });
 
   const previewState = previewMutation.state;
@@ -254,10 +269,10 @@ export function InstallWizard({
 
   const projectMode = scope !== GLOBAL_SCOPE;
   const canonicalPath = projectMode
-    ? project
-      ? projectCanonicalPath(project.root)
-      : "<项目>/.agents/skills"
-    : "~/.agents/skills";
+      ? project
+        ? projectCanonicalPath(project.root)
+        : t("canonicalPlaceholder")
+      : "~/.agents/skills";
   // The project target set comes from the scoped snapshot and includes
   // configured extras whose project directory does not exist yet.
   // Installing is always a new mount: never offer the pre-canonical Codex
@@ -283,8 +298,10 @@ export function InstallWizard({
     [agents, installTargets, projectMode],
   );
   const targetScopeLabel = projectMode
-    ? `项目「${project?.displayName ?? "未命名项目"}」`
-    : "全局";
+    ? t("targetScope.project", {
+        name: project?.displayName ?? t("unnamedProject"),
+      })
+    : t("global");
 
   // Compute agent defaults when the step is first shown. Recompute if the
   // inventory arrives late, but never overwrite an explicit user choice.
@@ -321,7 +338,7 @@ export function InstallWizard({
     resetPreviewSelection();
     setSourceInput(seed?.source ?? "");
     if (seed) {
-      void previewMutation.start(taskEventDriver({ total: 1, message: "origin" in seed ? "正在验证市场 skill 的 Git 来源…" : "正在验证发现项…",
+      void previewMutation.start(taskEventDriver({ total: 1, message: t("origin" in seed ? "progress.seedMarket" : "progress.seedDiscovery"),
         launch: (onEvent) => startPreview(seed.source, onEvent, scope) }));
     }
   }, [open, scope, seed?.source, seed?.name, resetPreviewSelection, previewMutation.reset, previewMutation.start]);
@@ -402,7 +419,7 @@ export function InstallWizard({
     const source = sourceInput.trim();
     if (!source) {
       previewMutation.setStartError(
-        fallbackError("请输入公开 HTTPS Git 仓库，或 GitHub owner/repo。"),
+        fallbackError(t("fallback.sourceRequired")),
       );
       return;
     }
@@ -412,7 +429,7 @@ export function InstallWizard({
     void previewMutation.start(
       taskEventDriver({
         total: 1,
-        message: "正在准备预览…",
+        message: t("progress.preparingPreview"),
         launch: (onEvent) => startPreview(source, onEvent, scope),
       }),
     );
@@ -431,7 +448,7 @@ export function InstallWizard({
     void installMutation.start(
       taskEventDriver({
         total: names.length,
-        message: "正在准备安装…",
+        message: t("progress.preparingInstall"),
         launch: (onEvent) =>
           startInstall(
             {
@@ -450,9 +467,9 @@ export function InstallWizard({
 
   const handleCancel = () => {
     if (installRunning) {
-      void installMutation.cancel("任务已结束，无法取消。");
+      void installMutation.cancel(t("fallback.taskFinished"));
     } else {
-      void previewMutation.cancel("任务已结束，无法取消。");
+      void previewMutation.cancel(t("fallback.taskFinished"));
     }
   };
 
@@ -484,16 +501,18 @@ export function InstallWizard({
 
   const lastInstall = lastInstallRef.current;
   const universalLabel = projectMode
-    ? "Universal（项目 canonical）"
-    : "Universal（共享 canonical）";
+    ? t("universal.project")
+    : t("universal.shared");
   const agentSummary = [
     ...selectedAgentObjects.map((agent) => agent.displayName),
     ...sharedAgents.map((agent) => agent.displayName),
     universalLabel,
-  ].join("、");
+  ].join(t("sep.clause"));
   const targetPaths = [
     {
-      label: projectMode ? "项目 canonical" : "共享 canonical",
+      label: projectMode
+        ? t("targetPath.projectCanonical")
+        : t("targetPath.sharedCanonical"),
       path: canonicalPath,
     },
     ...selectedAgentObjects.map((agent) => ({
@@ -504,7 +523,7 @@ export function InstallWizard({
 
   if (!open) return null;
 
-  const stepTitle = STEP_TITLES[step - 1];
+  const stepTitle = t(STEP_TITLE_KEYS[step - 1]);
 
   return (
     <div
@@ -521,37 +540,37 @@ export function InstallWizard({
         data-testid="install-wizard"
         className="modal-panel max-w-2xl"
       >
-        {seedIssue ? <p role="alert" className="notice m-4" data-tone="error">{seedIssue}</p> : null}
+        {seedIssue ? <p role="alert" className="notice m-4" data-tone="error">{t(seedIssue)}</p> : null}
         {marketplaceSeed ? <div className="marketplace-install-context">
-          <p>收录于 skills.sh · {marketplaceSeed.name}</p>
-          <p>按 Git 默认分支安装；实际安装内容可能与市场快照不同。</p>
-          <Button variant="ghost" size="sm" onClick={() => void openExternalUrl(marketplaceSeed.officialUrl)}>官方页面</Button>
-          <Button variant="ghost" size="sm" onClick={() => void openExternalUrl(`https://github.com/${marketplaceSeed.source}`)}>GitHub 仓库</Button>
+          <p>{t("market.listedIn", { name: marketplaceSeed.name })}</p>
+          <p>{t("market.installNote")}</p>
+          <Button variant="ghost" size="sm" onClick={() => void openExternalUrl(marketplaceSeed.officialUrl)}>{t("market.officialPage")}</Button>
+          <Button variant="ghost" size="sm" onClick={() => void openExternalUrl(`https://github.com/${marketplaceSeed.source}`)}>{t("market.githubRepo")}</Button>
         </div> : null}
         <div className="modal-head">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h2 id="install-wizard-title" className="modal-title">
-                安装 skill · {stepTitle}
+                {t("title", { step: stepTitle })}
               </h2>
               <span role="status" className="whitespace-nowrap text-[12px] text-muted-foreground">
-                第 {step} / {STEP_TITLES.length} 步
+                {t("step.counter", { current: step, total: STEP_TITLE_KEYS.length })}
               </span>
             </div>
             <p className="modal-sub">
-              支持公开 HTTPS Git 根仓库，只安装默认分支。
+              {t("subtitle")}
             </p>
             <p
               data-testid="install-target-scope"
               className="mt-1 text-[12px] text-muted-foreground"
             >
-              目标作用域：{targetScopeLabel} · canonical{" "}
+              {t("targetScope.line", { scope: targetScopeLabel })}{" "}
               <span className="mono">{canonicalPath}</span>
             </p>
             <label className="mt-1 flex items-center gap-1.5 text-[12px] text-muted-foreground">
-              切换目标作用域
+              {t("targetScope.label")}
               <select
-                aria-label="目标作用域"
+                aria-label={t("targetScope.aria")}
                 data-testid="install-scope-select"
                 value={scope}
                 disabled={writingLocked || !onSelectScope}
@@ -561,7 +580,7 @@ export function InstallWizard({
                 }}
                 className="h-7 rounded-md border border-border-strong bg-card px-1.5 text-[12px] text-foreground"
               >
-                <option value={GLOBAL_SCOPE}>全局</option>
+                <option value={GLOBAL_SCOPE}>{t("global")}</option>
                 {projects.map((entry) => (
                   <option
                     key={entry.id}
@@ -569,7 +588,7 @@ export function InstallWizard({
                     disabled={!entry.available}
                   >
                     {entry.displayName}
-                    {entry.available ? "" : "（不可用）"}
+                    {entry.available ? "" : t("targetScope.unavailable")}
                   </option>
                 ))}
               </select>
@@ -579,23 +598,23 @@ export function InstallWizard({
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭安装向导"
+            aria-label={t("dialog.close")}
             onClick={closeWizard}
             disabled={writingLocked}
-            title={writingLocked ? "写入阶段不可取消" : undefined}
+            title={writingLocked ? t("dialog.writingLocked") : undefined}
             className="size-7 shrink-0"
           >
             <X className="size-4" aria-hidden="true" />
           </Button>
         </div>
-        <ol aria-label="安装步骤" className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-2 px-5 pb-4 sm:grid-cols-5">
-          {STEP_TITLES.map((title, index) => {
+        <ol aria-label={t("step.label")} className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-2 px-5 pb-4 sm:grid-cols-5">
+          {STEP_TITLE_KEYS.map((titleKey, index) => {
             const number = index + 1;
             const current = number === step;
             const completed = number < step;
             return (
               <li
-                key={title}
+                key={titleKey}
                 aria-current={current ? "step" : undefined}
                 className={`flex items-center gap-1.5 whitespace-nowrap text-[12px] ${current ? "font-medium text-foreground" : "text-muted-foreground"}`}
               >
@@ -605,8 +624,8 @@ export function InstallWizard({
                 >
                   {completed ? <Check className="size-3" /> : number}
                 </span>
-                <span className="sr-only">第 {number} 步{completed ? "，已完成" : ""}：</span>
-                {title}
+                <span className="sr-only">{t(completed ? "step.itemDone" : "step.item", { number })}</span>
+                {t(titleKey)}
               </li>
             );
           })}
@@ -616,8 +635,8 @@ export function InstallWizard({
             <>
               <div className="flex items-center gap-2">
                 <Input
-                  aria-label="仓库来源"
-                  placeholder="GitHub owner/repo 或 HTTPS Git 仓库地址"
+                  aria-label={t("source.label")}
+                  placeholder={t("source.placeholder")}
                   value={sourceInput}
                   readOnly={Boolean(seed)}
                   onChange={(event) => setSourceInput(event.target.value)}
@@ -631,21 +650,21 @@ export function InstallWizard({
                   disabled={previewRunning || installRunning || (Boolean(sourceInput.trim()) && (!sourceCommandPreview.data || sourceCommandPreview.isFetching || sourceCommandPreview.isError))}
                   className="shrink-0"
                 >
-                  预览仓库
+                  {t("source.previewButton")}
                 </Button>
-                <CliPreviewHelp preview={sourceCommandPreview} emptyMessage="请先输入仓库来源，随后可查看将执行的完整命令。" />
+                <CliPreviewHelp preview={sourceCommandPreview} emptyMessage={t("source.previewHelpEmpty")} />
               </div>
               {!seed && sourceHistory.length > 0 ? (
                 <label className="mt-2 flex items-center gap-2 text-[12px] text-muted-foreground">
-                  <span className="shrink-0">历史输入</span>
+                  <span className="shrink-0">{t("history.label")}</span>
                   <select
-                    aria-label="历史输入"
+                    aria-label={t("history.label")}
                     value=""
                     disabled={previewRunning || installRunning}
                     onChange={(event) => setSourceInput(event.target.value)}
                     className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-card px-1.5 text-foreground"
                   >
-                    <option value="" disabled>选择预览成功的来源</option>
+                    <option value="" disabled>{t("history.placeholder")}</option>
                     {sourceHistory.map((source) => (
                       <option key={source} value={source}>{source}</option>
                     ))}
@@ -653,7 +672,7 @@ export function InstallWizard({
                 </label>
               ) : null}
               <p className="mt-2 text-[12px] text-muted-foreground">
-                示例：mattpocock/skills · 将读取仓库内的 SKILL.md 列表。不支持子目录、#ref、SSH、本地路径或 Notion。
+                {t("source.exampleNote")}
               </p>
 
               <MutationError error={previewState.startError} showCode />
@@ -669,7 +688,7 @@ export function InstallWizard({
                   total={previewState.total}
                   cancelling={previewCancelling}
                   canCancel={Boolean(previewState.taskId) && !previewCancelling}
-                  cancelLabel="取消预览"
+                  cancelLabel={t("cancelPreview")}
                   onCancel={handleCancel}
                   actions={previewState.taskId ? <ActualCliCommands taskId={previewState.taskId} /> : null}
                 />
@@ -680,7 +699,7 @@ export function InstallWizard({
                   role="status"
                   className="mt-3 text-[12px] text-muted-foreground"
                 >
-                  预览已取消，可重新开始。
+                  {t("previewCancelled")}
                 </p>
               ) : null}
             </>
@@ -694,7 +713,7 @@ export function InstallWizard({
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
                 <span className="font-medium">{preview.source}</span>
                 <span className="text-muted-foreground">
-                  · {normalSkills.length} 个 skill
+                  {t("skillCount", { count: normalSkills.length })}
                 </span>
                 <span
                   role="status"
@@ -708,8 +727,8 @@ export function InstallWizard({
                 <div className="mt-3 flex flex-wrap items-center gap-1">
                   <Input
                     type="search"
-                    aria-label="搜索待安装的 skill"
-                    placeholder="搜索名称或描述"
+                    aria-label={t("search.label")}
+                    placeholder={t("search.placeholder")}
                     className="mr-2 min-w-40 flex-1"
                     value={skillSearch}
                     onChange={(event) => setSkillSearch(event.target.value)}
@@ -717,20 +736,20 @@ export function InstallWizard({
                   <Button
                     variant="ghost"
                     size="sm"
-                    title="全选仓库中所有可安装的 skill"
+                    title={t("selectAll.title")}
                     disabled={selected.size === installableNames.length}
                     onClick={() => setSelected(new Set(installableNames))}
                   >
-                    全选
+                    {t("selectAll.label")}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    title="取消仓库中所有 skill 的选择"
+                    title={t("clearSelection.title")}
                     disabled={selected.size === 0}
                     onClick={() => setSelected(new Set())}
                   >
-                    取消全选
+                    {t("clearSelection.label")}
                   </Button>
                 </div>
               ) : null}
@@ -744,9 +763,9 @@ export function InstallWizard({
                     className="size-6 text-muted-foreground"
                     aria-hidden="true"
                   />
-                  <p className="mt-2 text-[13px] font-medium">没有可安装的 skill</p>
+                  <p className="mt-2 text-[13px] font-medium">{t("empty.title")}</p>
                   <p className="mt-1 max-w-md text-[12px] leading-relaxed text-muted-foreground">
-                    仓库中没有找到 SKILL.md（或缺少 name/description），因此无法继续安装。
+                    {t("empty.hint")}
                   </p>
                 </div>
               ) : null}
@@ -762,36 +781,38 @@ export function InstallWizard({
                       aria-hidden="true"
                     />
                     <div>
-                      <p className="font-medium">预览输出无法解析</p>
+                      <p className="font-medium">{t("parseFailed.title")}</p>
                       <p className="mt-0.5">
-                        已保留原始文本。你可以手动输入 skill 名继续。
+                        {t("parseFailed.hint")}
                       </p>
                     </div>
                   </div>
                   <pre
-                    aria-label="预览原始输出"
+                    aria-label={t("parseFailed.rawLabel")}
                     className="md-raw mt-2 max-h-52"
                   >
-                    {preview.rawOutput || "（CLI 没有返回可展示的输出）"}
+                    {preview.rawOutput || t("parseFailed.noOutput")}
                   </pre>
                   <div className="mt-3">
                     <label
                       htmlFor="manual-skill-names"
                       className="field-label"
                     >
-                      手动输入 skill 名
+                      {t("manual.label")}
                     </label>
                     <Input
                       id="manual-skill-names"
-                      aria-label="手动输入 skill 名"
+                      aria-label={t("manual.label")}
                       className="mt-1.5"
-                      placeholder="多个名称用逗号、空格或换行分隔"
+                      placeholder={t("manual.placeholder")}
                       value={manualInput}
                       onChange={(event) => setManualInput(event.target.value)}
                     />
                     {manualNames.length > 0 ? (
                       <p className="mt-1 text-[12px] text-muted-foreground">
-                        将安装：{manualNames.join("、")}
+                        {t("manual.toInstall", {
+                          list: manualNames.join(t("sep.clause")),
+                        })}
                       </p>
                     ) : null}
                     {manualConflicts.map((skill) => (
@@ -799,8 +820,11 @@ export function InstallWizard({
                         key={skill.name}
                         className="mt-1 text-[12px] text-destructive"
                       >
-                        同名冲突：{skill.name}（{managementLabel(skill.management)}
-                        ）· 现有来源：{skill.source ?? "未知"}
+                        {t("manual.conflict", {
+                          name: skill.name,
+                          management: t(managementKey(skill.management)),
+                          source: skill.source ?? t("unknownSource"),
+                        })}
                       </p>
                     ))}
                   </div>
@@ -809,8 +833,13 @@ export function InstallWizard({
 
               {!preview.noSkills && !preview.parseFailed ? (
                 <p role="status" className="mt-2 text-[12px] text-muted-foreground">
-                  {visibleSkills.length === 0 ? "没有匹配的 skill" : `显示 ${visibleSkills.length}/${normalSkills.length} 个 skill`}
-                  {` · 已选 ${selected.size} 个`}
+                  {visibleSkills.length === 0
+                    ? t("filter.noMatch")
+                    : t("filter.showing", {
+                        shown: visibleSkills.length,
+                        total: normalSkills.length,
+                      })}
+                  {t("filter.selected", { count: selected.size })}
                 </p>
               ) : null}
 
@@ -846,7 +875,7 @@ export function InstallWizard({
                             checked={selected.has(skill.name)}
                             disabled={Boolean(conflict)}
                             onChange={() => toggleSkill(skill.name)}
-                            aria-label={`选择 ${skill.name}`}
+                            aria-label={t("selectSkill", { name: skill.name })}
                           />
                           <div className="relative min-w-0 flex-1">
                             <label
@@ -857,21 +886,23 @@ export function InstallWizard({
                                 {skill.name}
                               </span>
                               {conflict ? (
-                                <Badge variant="muted">{conflictLabel(skill)}</Badge>
+                                <Badge variant="muted">{t(conflictKey(skill))}</Badge>
                               ) : null}
                             </label>
                             <details className="group text-[12px] text-muted-foreground">
                               <summary className="absolute right-0 top-0 w-fit cursor-pointer select-none leading-5">
-                                <span className="group-open:hidden">展开描述</span>
-                                <span className="hidden group-open:inline">收起描述</span>
+                                <span className="group-open:hidden">{t("expandDescription")}</span>
+                                <span className="hidden group-open:inline">{t("collapseDescription")}</span>
                               </summary>
                               <p className="mt-1 leading-relaxed">
-                                {skill.description || "（无描述）"}
+                                {skill.description || t("noDescription")}
                               </p>
                             </details>
                             {conflict ? (
                               <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                                现有来源：{conflict.source ?? "未知"}
+                                {t("existingSource", {
+                                  source: conflict.source ?? t("unknownSource"),
+                                })}
                               </span>
                             ) : null}
                           </div>
@@ -884,7 +915,7 @@ export function InstallWizard({
 
               {normalSkillsAllConflicted ? (
                 <p className="notice mt-2" data-tone="warning">
-                  仓库中的 skill 全部与现有 skill 同名，无法安装。
+                  {t("allConflicted")}
                 </p>
               ) : null}
             </>
@@ -893,9 +924,7 @@ export function InstallWizard({
           {step === 3 ? (
             <>
               <p className="text-[13px] leading-relaxed text-muted-foreground">
-                {projectMode
-                  ? "项目作用域：只列出全局已检测到的 catalog agent 与已配置项目目录的 extra agent。默认不勾选；目录不存在时会在安装时创建。"
-                  : "只显示本机检测到的 agent。默认勾选已含受管 skill 的 agent；仅有未受管目录的 agent 默认不勾选。"}
+                {projectMode ? t("agentsNote.project") : t("agentsNote.global")}
               </p>
               <ul className="mt-3 space-y-1.5">
                 {editableAgents.map((agent) => {
@@ -917,7 +946,7 @@ export function InstallWizard({
                           className="mt-0.5"
                           checked={selectedAgents.has(agent.id)}
                           onChange={() => toggleAgent(agent.id)}
-                          aria-label={`选择 ${agent.displayName}`}
+                          aria-label={t("selectAgent", { name: agent.displayName })}
                         />
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-1.5">
@@ -926,10 +955,10 @@ export function InstallWizard({
                             </span>
                             {onlyUnmanaged ? (
                               <Badge variant="warning" className="ml-auto">
-                                仅含未受管 skill
+                                {t("badge.onlyUnmanaged")}
                               </Badge>
                             ) : managed > 0 ? (
-                              <Badge variant="muted">已含受管 skill</Badge>
+                              <Badge variant="muted">{t("badge.hasManaged")}</Badge>
                             ) : null}
                           </span>
                           <span className="mt-0.5 block font-mono text-[12px] text-muted-foreground">
@@ -937,7 +966,7 @@ export function InstallWizard({
                           </span>
                           {onlyUnmanaged ? (
                             <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                              目录中只有未受管 skill，默认不勾选
+                              {t("onlyUnmanagedNote")}
                             </span>
                           ) : null}
                         </span>
@@ -952,33 +981,36 @@ export function InstallWizard({
                 className="panel-well mt-3 text-[13px]"
               >
                 <p className="font-medium">
-                  {projectMode ? "项目 canonical" : "共享 canonical"}
+                  {projectMode
+                    ? t("targetPath.projectCanonical")
+                    : t("targetPath.sharedCanonical")}
                 </p>
                 <p className="mt-1 leading-relaxed text-muted-foreground">
                   Universal · {canonicalPath}
-                  {projectMode ? "（项目共享目录）" : "（共享目录）"}
+                  {projectMode
+                    ? t("universal.projectSuffix")
+                    : t("universal.sharedSuffix")}
                 </p>
                 {sharedAgents.length > 0 ? (
                   <p className="mt-0.5 leading-relaxed text-muted-foreground">
-                    {sharedAgents.map((agent) => agent.displayName).join("、")}
-                    {" · 直接读取共享目录，无需单独挂载"}
+                    {t("universal.sharedNote", {
+                      list: sharedAgents
+                        .map((agent) => agent.displayName)
+                        .join(t("sep.clause")),
+                    })}
                   </p>
                 ) : null}
               </div>
 
               {targetAgents.length === 0 ? (
                 <p className="mt-3 text-[12px] text-muted-foreground">
-                  {projectMode
-                    ? "没有可用的目标 agent，安装将只写入项目 canonical。"
-                    : "未检测到 agent，安装将只写入共享 canonical。"}
+                  {projectMode ? t("noTargets.project") : t("noTargets.global")}
                 </p>
               ) : null}
 
               <p className="mt-2 text-[12px] leading-relaxed text-muted-foreground">
-                后台始终追加 <span className="font-mono">-a universal</span>
-                {projectMode
-                  ? "，写入项目 canonical；勾选的 catalog agent 由 CLI 挂载，extra agent 由应用创建项目内链接。"
-                  : "，确保写入共享 canonical，避免单 agent 默认 copy。"}
+                {t("flagNote.prefix")}<span className="font-mono">-a universal</span>
+                {projectMode ? t("flagNote.project") : t("flagNote.global")}
               </p>
             </>
           ) : null}
@@ -988,22 +1020,25 @@ export function InstallWizard({
               <MutationError error={installState.startError ?? installState.error} testId="install-start-error" />
               <CliPreviewStatus preview={installCommandPreview} />
               <dl className="panel-well summary-list">
-                <dt>作用域</dt>
+                <dt>{t("confirm.scope")}</dt>
                 <dd>
                   {targetScopeLabel} · <span className="mono">{canonicalPath}</span>
                 </dd>
-                <dt>来源</dt>
+                <dt>{t("confirm.source")}</dt>
                 <dd className="font-mono">{preview.source}</dd>
                 <dt>Skill</dt>
                 <dd>
-                  {effectiveNames.length} 个 · {effectiveNames.join("、") || "—"}
+                  {t("confirm.skills", {
+                    count: effectiveNames.length,
+                    list: effectiveNames.join(t("sep.clause")) || "—",
+                  })}
                 </dd>
                 <dt>Agents</dt>
                 <dd>{agentSummary}</dd>
               </dl>
 
               <div className="panel-well mt-3 text-[13px]">
-                <p className="text-[13px] font-medium">目标路径</p>
+                <p className="text-[13px] font-medium">{t("confirm.targetPaths")}</p>
                 <ul className="mt-1.5 space-y-1">
                   {targetPaths.map((target) => (
                     <li
@@ -1017,14 +1052,15 @@ export function InstallWizard({
                 </ul>
                 {sharedAgents.length > 0 ? (
                   <p className="mt-1.5 text-[12px] text-muted-foreground">
-                    共享 canonical 的 agent（
-                    {sharedAgents.map((agent) => agent.displayName).join("、")}
-                    ）直接读取共享目录。
+                    {t("confirm.sharedAgentsNote", {
+                      list: sharedAgents
+                        .map((agent) => agent.displayName)
+                        .join(t("sep.clause")),
+                    })}
                   </p>
                 ) : projectMode ? (
                   <p className="mt-1.5 text-[12px] text-muted-foreground">
-                    未勾选 agent 时只写入项目 canonical；extra agent
-                    的项目链接由应用创建。
+                    {t("confirm.projectNote")}
                   </p>
                 ) : null}
               </div>
@@ -1033,7 +1069,7 @@ export function InstallWizard({
                 data-testid="writing-warning"
                 className="notice mt-3" data-tone="warning"
               >
-                写入阶段不可取消。安装前会快照 lock；每个来源只执行一次 CLI；完成后逐项校验 canonical、agent 挂载与 lock。
+                {t("confirm.writingWarning")}
               </p>
             </div>
           ) : null}
@@ -1054,7 +1090,7 @@ export function InstallWizard({
                       installPhase === "preparing" &&
                       !installCancelling
                     }
-                    cancelLabel="取消安装"
+                    cancelLabel={t("cancelInstall")}
                     onCancel={handleCancel}
                     actions={installState.taskId ? <ActualCliCommands taskId={installState.taskId} /> : null}
                   />
@@ -1063,8 +1099,8 @@ export function InstallWizard({
                     className="mt-2 text-[12px] text-muted-foreground"
                   >
                     {installPhase === "preparing"
-                      ? "正在写入前准备；取消后不会调用 CLI。"
-                      : "写入阶段不可取消。"}
+                      ? t("progress.preparingWrite")
+                      : t("dialog.writingLockedSentence")}
                   </p>
                 </>
               ) : null}
@@ -1075,7 +1111,7 @@ export function InstallWizard({
                   data-testid="install-cancelled"
                   className="mt-3 text-[12px] text-muted-foreground"
                 >
-                  安装已取消，未写入任何文件。
+                  {t("installCancelled")}
                 </p>
               ) : null}
 
@@ -1084,7 +1120,7 @@ export function InstallWizard({
                 testId="install-start-error"
               />
               <MutationError error={installState.error} testId="install-error" />
-              {!installResult && (installState.startError || installState.error) && lastInstall && preview ? <CliRetryControl scope={scope} request={{ action: "install", request: { source: preview.source, skills: lastInstall, agents: Array.from(selectedAgents), retry: true } }} label="重试" disabled={installRunning} onExecute={(id) => handleStartInstall(lastInstall, true, id)} /> : null}
+              {!installResult && (installState.startError || installState.error) && lastInstall && preview ? <CliRetryControl scope={scope} request={{ action: "install", request: { source: preview.source, skills: lastInstall, agents: Array.from(selectedAgents), retry: true } }} label={t("retry")} disabled={installRunning} onExecute={(id) => handleStartInstall(lastInstall, true, id)} /> : null}
 
               {installResult ? (
                 <MutationResult
@@ -1092,7 +1128,7 @@ export function InstallWizard({
                   result={installResult}
                   message={installState.message}
                   testIdPrefix="install"
-                  backupLabel="lock 快照"
+                  backupLabel={t("confirm.backupLabel")}
                   showLog={false}
                   retryMode="incomplete"
                   onRetry={(names) => handleStartInstall(names, true)}
@@ -1109,8 +1145,8 @@ export function InstallWizard({
         <div className="modal-foot">
           <div className="modal-foot-note">
             {step === 5 && writingLocked
-              ? "写入阶段不可取消"
-              : "Esc 关闭 · 公开 HTTPS Git · 仅默认分支"}
+              ? t("dialog.writingLocked")
+              : t("footNote.default")}
           </div>
           <div className="flex items-center gap-2">
             {step === 2 || step === 3 ? (
@@ -1119,12 +1155,12 @@ export function InstallWizard({
                 size="sm"
                 onClick={() => setStep((step - 1) as Step)}
               >
-                上一步
+                {t("prev")}
               </Button>
             ) : null}
             {step === 2 ? (
               <Button size="sm" onClick={handleNext} disabled={nextDisabled}>
-                下一步
+                {t("next")}
               </Button>
             ) : null}
             {step === 3 ? (
@@ -1133,20 +1169,20 @@ export function InstallWizard({
                 onClick={() => setStep(4)}
                 disabled={preview === null}
               >
-                下一步
+                {t("next")}
               </Button>
             ) : null}
             {step === 4 ? (
               <>
                 <Button variant="ghost" size="sm" onClick={() => setStep(3)}>
-                  上一步
+                  {t("prev")}
                 </Button>
                 <Button
                   size="sm"
                   onClick={() => void handleStartInstall(effectiveNames)}
                   disabled={installRunning || effectiveNames.length === 0 || !installCommandPreview.data || installCommandPreview.isFetching || installCommandPreview.isError}
                 >
-                  开始安装
+                  {t("startInstall")}
                 </Button>
                 <CliPreviewHelp preview={installCommandPreview} />
               </>
@@ -1155,11 +1191,11 @@ export function InstallWizard({
               <>
                 {installState.error || installCancelled ? (
                   <Button variant="ghost" size="sm" onClick={() => setStep(4)}>
-                    返回确认
+                    {t("backToConfirm")}
                   </Button>
                 ) : null}
                 <Button size="sm" onClick={closeWizard}>
-                  {installResult?.outcome === "success" ? "完成" : "关闭"}
+                  {installResult?.outcome === "success" ? t("done") : t("close")}
                 </Button>
               </>
             ) : null}

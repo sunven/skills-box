@@ -127,6 +127,7 @@ function baseSnapshot(): InventorySnapshot {
         canonicalPath: null,
         attachments: [attachment("claude-code", "copy")],
       }),
+      makeSkill({ name: "other-source-skill", source: "other/repo" }),
     ],
     anomalies: makeAnomalies(),
   });
@@ -149,6 +150,7 @@ function baseReport(): UpdateCheckReport {
       updateResult("path-missing", "path_missing", { remoteHash: null }),
       updateResult("unknown-skill", "unknown"),
       updateResult("copy-only", "update"),
+      updateResult("other-source-skill", "update", { source: "other/repo" }),
     ],
     sources: [
       {
@@ -629,25 +631,33 @@ describe("update execution", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
   });
 
-  it("updates only update-available candidates, skips the rest and retries failures", async () => {
+  it("updates eligible skills from the selected source without selecting rows and retries failures", async () => {
     const state = setup();
     await checkUpdates();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /更新全部 \(2\)/ }),
-    );
+    const list = within(screen.getByRole("region", { name: "Skill 列表" }));
+    expect(list.getByRole("button", { name: "更新全部 (3)" })).toBeEnabled();
+    const sources = within(screen.getByRole("region", { name: "来源" }));
+    fireEvent.click(sources.getByRole("button", { name: /acme\/skills/ }));
+    fireEvent.change(list.getByRole("textbox", { name: "搜索 skill、来源或描述" }), {
+      target: { value: "copy-mount" },
+    });
+    expect(rows()).toEqual([row("copy-mount")]);
+    expect(list.getByRole("checkbox", { name: "选择 skill copy-mount" })).not.toBeChecked();
+    fireEvent.click(list.getByRole("button", { name: "更新全部 (2)" }));
     const dialog = screen.getByRole("dialog", { name: "更新全部" });
     const candidates = within(dialog).getByTestId("update-candidates");
     expect(candidates).toHaveTextContent("alpha");
     expect(candidates).toHaveTextContent("copy-mount");
     expect(candidates).not.toHaveTextContent("modified-skill");
+    expect(candidates).not.toHaveTextContent("other-source-skill");
     const skipped = within(dialog).getByTestId("update-skipped");
+    expect(skipped).not.toHaveTextContent("copy-only");
     for (const [name, label] of [
       ["modified-skill", "本地改动"],
       ["failed-skill", "检查失败"],
       ["path-missing", "源路径缺失"],
       ["unknown-skill", "未知"],
-      ["copy-only", "仅副本"],
     ] as const) {
       expect(within(skipped).getAllByText(name).length).toBeGreaterThan(0);
       expect(

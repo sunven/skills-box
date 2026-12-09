@@ -18,4 +18,10 @@ export const update = {
     error: "Check failed",
     copy_only: "Copy-only",
   },
+  localModification: {
+    clean: "Clean",
+    modified: "Local modification",
+    unknown: "Local modification?",
+    noneDetected: "No modifications detected",
+  },
 } as const satisfies Catalog<typeof zhCN.update>;

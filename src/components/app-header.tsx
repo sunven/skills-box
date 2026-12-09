@@ -1,8 +1,8 @@
-import { ArrowUpCircle, Download, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Download, RefreshCw, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
-import type { AppError, UpdateCheckReport } from "../lib/types";
+import type { AppError } from "../lib/types";
 import { formatEpochDateTime, type LastCheckSummary } from "../lib/update-view";
 
 interface AppHeaderProps {
@@ -20,14 +20,11 @@ interface AppHeaderProps {
   onReturnToSkills: () => void;
   mutationsEnabled: boolean;
   onInstall: () => void;
-  updateReport?: UpdateCheckReport | null;
   lastCheck?: LastCheckSummary | null;
   updateError?: AppError | null;
   checkingUpdates: boolean;
   updatesEnabled: boolean;
   onCheckUpdates: () => void;
-  onUpdateAll: () => void;
-  updateCandidateCount: number;
   filtersOpen: boolean;
   onToggleFilters: () => void;
   scopeSwitcher?: ReactNode;
@@ -65,14 +62,11 @@ export function AppHeader({
   onReturnToSkills,
   mutationsEnabled,
   onInstall,
-  updateReport,
   lastCheck,
   updateError,
   checkingUpdates,
   updatesEnabled,
   onCheckUpdates,
-  onUpdateAll,
-  updateCandidateCount,
   filtersOpen,
   onToggleFilters,
   scopeSwitcher,
@@ -164,24 +158,6 @@ export function AppHeader({
             aria-hidden="true"
           />
           <span className="btn-label">{t("checkUpdates")}</span>
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!updateReport}
-          onClick={onUpdateAll}
-          aria-label={t("updateAllLabel", { count: updateCandidateCount })}
-          title={
-            updateReport
-              ? t("updateAllHint")
-              : t("checkFirst")
-          }
-        >
-          <ArrowUpCircle className="size-4" aria-hidden="true" />
-          <span className="btn-label">
-            {t("updateAll")}
-            {updateCandidateCount > 0 ? ` (${updateCandidateCount})` : ""}
-          </span>
         </Button>
         <Button
           size="sm"
