@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::AppError;
+use crate::tr;
 use crate::inventory::{
     self, AgentDir, AttachmentLocation, AttachmentMode, LocatedSkill, ManagementState,
 };
@@ -45,11 +46,11 @@ impl<'a> TargetContext<'a> {
             return Ok(());
         };
         let target = project_path::lexical(root, path).map_err(|error| match error {
-            PathError::InvalidRoot => AppError::path_invalid("项目根路径无法规范化。"),
+            PathError::InvalidRoot => AppError::path_invalid(tr!("attachment.path.root_invalid")),
             PathError::LexicalEscape(target) => {
-                AppError::path_outside_allowed_root(format!("{} 位于项目根之外", target.display()))
+                AppError::path_outside_allowed_root(tr!("attachment.path.outside_root", path = target.display()))
             }
-            _ => AppError::path_invalid(format!("路径无效：{}", path.display())),
+            _ => AppError::path_invalid(tr!("attachment.path.invalid", path = path.display())),
         })?;
         // Preserve attachment's historical root-resolution fallback. Missing
         // targets still require their nearest existing ancestor to stay inside.
@@ -58,19 +59,20 @@ impl<'a> TargetContext<'a> {
         project_path::resolve(&target, &root_real, Existence::AllowMissing).map_err(|error| {
             match error {
                 PathError::Inspect { path, error } => {
-                    AppError::path_invalid(format!("无法检查目标路径 {}：{error}", path.display()))
+                    AppError::path_invalid(tr!("attachment.path.check_target_failed", path = path.display(), error = error))
                 }
-                PathError::Resolve { path, error } => AppError::path_invalid(format!(
-                    "无法解析目标路径的父目录 {}：{error}",
-                    path.display()
+                PathError::Resolve { path, error } => AppError::path_invalid(tr!(
+                    "attachment.path.check_parent_failed",
+                    path = path.display(),
+                    error = error
                 )),
-                PathError::PhysicalEscape(_) => AppError::path_outside_allowed_root(format!(
-                    "{} 的符号链接解析后位于项目根之外",
-                    target.display()
+                PathError::PhysicalEscape(_) => AppError::path_outside_allowed_root(tr!(
+                    "attachment.path.symlink_outside",
+                    path = target.display()
                 )),
-                _ => AppError::path_invalid(format!(
-                    "无法检查目标路径的父目录：{}",
-                    target.display()
+                _ => AppError::path_invalid(tr!(
+                    "attachment.path.parent_check_failed",
+                    path = target.display()
                 )),
             }
         })?;
@@ -234,21 +236,22 @@ fn resolve_attach_inner(
     context.ensure_inside(&target)?;
     let directory_state = match inspect_agent_dir(&agent.skills_dir) {
         AgentDirectoryState::Symlink => {
-            return Err(AppError::path_invalid(format!(
-                "agent skills 目录本身是符号链接：{}",
-                agent.skills_dir.display()
+            return Err(AppError::path_invalid(tr!(
+                "attachment.path.agent_dir_symlink",
+                path = agent.skills_dir.display()
             )));
         }
         AgentDirectoryState::NotDirectory => {
-            return Err(AppError::path_invalid(format!(
-                "agent skills 路径不是目录：{}",
-                agent.skills_dir.display()
+            return Err(AppError::path_invalid(tr!(
+                "attachment.path.agent_dir_not_directory",
+                path = agent.skills_dir.display()
             )));
         }
         AgentDirectoryState::Unreadable(error) => {
-            return Err(AppError::agent_attach_failed(format!(
-                "无法检查 {}：{error}",
-                agent.skills_dir.display()
+            return Err(AppError::agent_attach_failed(tr!(
+                "attachment.path.check_failed",
+                path = agent.skills_dir.display(),
+                error = error
             )));
         }
         state @ (AgentDirectoryState::Ready | AgentDirectoryState::Missing(_)) => state,
@@ -296,21 +299,22 @@ pub fn resolve_detach(
     // the historical error order.
     let directory_state = match inspect_agent_dir(&agent.skills_dir) {
         AgentDirectoryState::Symlink => {
-            return Err(AppError::path_invalid(format!(
-                "agent skills 目录本身是符号链接，已拒绝断开：{}",
-                agent.skills_dir.display()
+            return Err(AppError::path_invalid(tr!(
+                "attachment.path.agent_dir_symlink_detach",
+                path = agent.skills_dir.display()
             )));
         }
         AgentDirectoryState::NotDirectory => {
-            return Err(AppError::path_invalid(format!(
-                "agent skills 路径不是目录：{}",
-                agent.skills_dir.display()
+            return Err(AppError::path_invalid(tr!(
+                "attachment.path.agent_dir_not_directory",
+                path = agent.skills_dir.display()
             )));
         }
         AgentDirectoryState::Missing(error) | AgentDirectoryState::Unreadable(error) => {
-            return Err(AppError::path_invalid(format!(
-                "无法检查 agent skills 目录 {}：{error}",
-                agent.skills_dir.display()
+            return Err(AppError::path_invalid(tr!(
+                "attachment.path.check_agent_dir_failed",
+                path = agent.skills_dir.display(),
+                error = error
             )));
         }
         AgentDirectoryState::Ready => AgentDirectoryState::Ready,
@@ -346,21 +350,22 @@ pub fn resolve_install_link(
     context.ensure_inside(&agent.skills_dir)?;
     let directory_state = match inspect_agent_dir(&agent.skills_dir) {
         AgentDirectoryState::Symlink => {
-            return Err(AppError::agent_attach_failed(format!(
-                "额外 agent 的 skills 目录本身是符号链接：{}",
-                agent.skills_dir.display()
+            return Err(AppError::agent_attach_failed(tr!(
+                "attachment.path.extra_dir_symlink",
+                path = agent.skills_dir.display()
             )));
         }
         AgentDirectoryState::NotDirectory => {
-            return Err(AppError::agent_attach_failed(format!(
-                "额外 agent 的 skills 路径不是目录：{}",
-                agent.skills_dir.display()
+            return Err(AppError::agent_attach_failed(tr!(
+                "attachment.path.extra_dir_not_directory",
+                path = agent.skills_dir.display()
             )));
         }
         AgentDirectoryState::Unreadable(error) => {
-            return Err(AppError::agent_attach_failed(format!(
-                "无法检查 {}：{error}",
-                agent.skills_dir.display()
+            return Err(AppError::agent_attach_failed(tr!(
+                "attachment.path.check_failed",
+                path = agent.skills_dir.display(),
+                error = error
             )));
         }
         state @ (AgentDirectoryState::Ready | AgentDirectoryState::Missing(_)) => state,
@@ -442,25 +447,25 @@ fn strict_target(
     detached: bool,
 ) -> Result<PathBuf, AppError> {
     let root = normalize_absolute(agent_dir)
-        .ok_or_else(|| AppError::path_invalid("agent skills 目录必须是绝对路径。"))?;
+        .ok_or_else(|| AppError::path_invalid(tr!("attachment.path.agent_dir_not_absolute")))?;
     let target = normalize_absolute(&root.join(name)).ok_or_else(|| {
         AppError::path_invalid(if detached {
-            "断链目标路径无效。"
+            tr!("attachment.path.broken_target_invalid")
         } else {
-            "挂载目标路径无效。"
+            tr!("attachment.path.link_target_invalid")
         })
     })?;
     if target.parent() != Some(root.as_path()) {
-        return Err(AppError::path_outside_allowed_root(format!(
-            "{} 不是 agent 目录的直接子项",
-            target.display()
+        return Err(AppError::path_outside_allowed_root(tr!(
+            "attachment.path.not_direct_child",
+            path = target.display()
         )));
     }
     if normalize_absolute(canonical).as_deref() == Some(target.as_path()) {
         return Err(AppError::path_invalid(if detached {
-            format!("断链目标不能是 canonical 目录：{}", target.display())
+            tr!("attachment.path.broken_target_canonical", path = target.display())
         } else {
-            format!("挂载目标不能是 canonical 目录：{}", target.display())
+            tr!("attachment.path.link_target_canonical", path = target.display())
         }));
     }
     Ok(target)
@@ -470,9 +475,9 @@ fn attach_target_state(target: &Path) -> Result<TargetState, AppError> {
     // Preserve attach's historical behavior: any existing target is rejected,
     // while a metadata error is treated as absent and left to the symlink call.
     if fs::symlink_metadata(target).is_ok() {
-        return Err(AppError::agent_attach_failed(format!(
-            "{} 已存在，已停止（不覆盖现有内容）。",
-            target.display()
+        return Err(AppError::agent_attach_failed(tr!(
+            "task.install.target_exists",
+            path = target.display()
         )));
     }
     Ok(TargetState::Absent)
@@ -499,25 +504,27 @@ fn install_target_state(target: &Path, canonical: &Path) -> Result<TargetState, 
             let expected = fs::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
             match fs::canonicalize(target) {
                 Ok(resolved) if resolved == expected => Ok(TargetState::SymlinkToCanonical),
-                Ok(resolved) => Err(AppError::agent_attach_failed(format!(
-                    "{} 已存在且指向 {}，已停止（不覆盖现有内容）。",
-                    target.display(),
-                    resolved.display()
+                Ok(resolved) => Err(AppError::agent_attach_failed(tr!(
+                    "attachment.path.target_exists_points",
+                    path = target.display(),
+                    target = resolved.display()
                 ))),
-                Err(error) => Err(AppError::agent_attach_failed(format!(
-                    "{} 是断链，已停止（不覆盖现有内容）：{error}",
-                    target.display()
+                Err(error) => Err(AppError::agent_attach_failed(tr!(
+                    "attachment.path.broken_target_exists",
+                    path = target.display(),
+                    error = error
                 ))),
             }
         }
-        Ok(_) => Err(AppError::agent_attach_failed(format!(
-            "{} 已存在且不是符号链接，已停止（不覆盖现有内容）。",
-            target.display()
+        Ok(_) => Err(AppError::agent_attach_failed(tr!(
+            "attachment.path.target_exists_not_symlink",
+            path = target.display()
         ))),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(TargetState::Absent),
-        Err(error) => Err(AppError::agent_attach_failed(format!(
-            "无法检查 {}：{error}",
-            target.display()
+        Err(error) => Err(AppError::agent_attach_failed(tr!(
+            "attachment.path.check_failed",
+            path = target.display(),
+            error = error
         ))),
     }
 }

@@ -6,6 +6,7 @@
 //! a detection rule ("the parent directory exists"). skills-box attaches their
 //! skills natively instead of through the pinned CLI.
 
+use crate::tr;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -148,24 +149,25 @@ pub fn load(paths: &AppPaths) -> ExtraAgents {
         match validate(paths, &entry) {
             Ok(agent) => {
                 if super::is_catalog_agent(&agent.id) {
-                    result.warnings.push(format!(
-                        "忽略额外 agent「{}」：id 与内置 agent 冲突。",
-                        entry.id
+                    result.warnings.push(tr!(
+                        "agent.extra.ignore_id_conflict",
+                        id = &entry.id
                     ));
                     continue;
                 }
                 if !seen.insert(agent.id.clone()) {
                     result
                         .warnings
-                        .push(format!("忽略额外 agent「{}」：id 重复。", entry.id));
+                        .push(tr!("agent.extra.ignore_duplicate_id", id = &entry.id));
                     continue;
                 }
                 if let Some(dir) = &agent.project_skills_dir
                     && !seen_project_dirs.insert(dir.clone())
                 {
-                    result.warnings.push(format!(
-                        "忽略额外 agent「{}」：项目内 skills 目录「{dir}」重复。",
-                        entry.id
+                    result.warnings.push(tr!(
+                        "agent.extra.ignore_duplicate_skills_dir",
+                        id = &entry.id,
+                        dir = &dir
                     ));
                     continue;
                 }
@@ -173,7 +175,7 @@ pub fn load(paths: &AppPaths) -> ExtraAgents {
             }
             Err(message) => result
                 .warnings
-                .push(format!("忽略额外 agent 配置：{message}")),
+                .push(tr!("agent.extra.ignore_config", message = message)),
         }
     }
     result
@@ -206,9 +208,10 @@ pub fn add_user_agent(paths: &AppPaths, entry: &UserExtraAgent) -> Result<ExtraA
             .iter()
             .find(|other| other.project_skills_dir.as_deref() == Some(dir.as_str()))
     {
-        return Err(AppError::extra_agent_invalid(format!(
-            "项目内 skills 目录「{dir}」已被额外 agent「{}」使用。",
-            other.display_name
+        return Err(AppError::extra_agent_invalid(tr!(
+            "agent.extra.project_dir_conflict",
+            dir = &dir,
+            name = &other.display_name
         )));
     }
     entries.push(UserExtraAgent {
@@ -261,9 +264,10 @@ pub fn set_project_skills_dir(
             other.id != id && other.project_skills_dir.as_deref() == Some(dir.as_str())
         })
     {
-        return Err(AppError::extra_agent_invalid(format!(
-            "项目内 skills 目录「{dir}」已被额外 agent「{}」使用。",
-            other.display_name
+        return Err(AppError::extra_agent_invalid(tr!(
+            "agent.extra.project_dir_conflict",
+            dir = &dir,
+            name = &other.display_name
         )));
     }
     let (mut entries, _) = read_user_entries(paths);
@@ -301,7 +305,7 @@ pub fn read_user_entries(paths: &AppPaths) -> (Vec<UserExtraAgent>, Vec<String>)
         Err(error) => {
             return (
                 Vec::new(),
-                vec![format!("无法读取 {}：{error}", path.display())],
+                vec![tr!("agent.extra.read_failed", path = path.display(), error = error)],
             );
         }
     };
@@ -312,9 +316,11 @@ pub fn read_user_entries(paths: &AppPaths) -> (Vec<UserExtraAgent>, Vec<String>)
             {
                 return (
                     Vec::new(),
-                    vec![format!(
-                        "{} 的版本是 {version}，当前只支持 {CONFIG_VERSION}；已忽略用户自定义 agent。",
-                        path.display()
+                    vec![tr!(
+                        "agent.extra.version_unsupported",
+                        path = path.display(),
+                        version = version,
+                        supported = CONFIG_VERSION
                     )],
                 );
             }
@@ -322,7 +328,7 @@ pub fn read_user_entries(paths: &AppPaths) -> (Vec<UserExtraAgent>, Vec<String>)
         }
         Err(error) => (
             Vec::new(),
-            vec![format!("{} 不是有效的 JSON：{error}", path.display())],
+            vec![tr!("agent.extra.invalid_json", path = path.display(), error = error)],
         ),
     }
 }
@@ -331,7 +337,7 @@ pub fn save_user_entries(paths: &AppPaths, entries: &[UserExtraAgent]) -> Result
     let path = paths.agents_config_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| {
-            AppError::extra_agent_config(format!("{}：{error}", parent.display()))
+            AppError::extra_agent_config(tr!("agent.extra.config_error", path = parent.display(), error = error))
         })?;
     }
     let payload = serde_json::json!({
@@ -341,7 +347,7 @@ pub fn save_user_entries(paths: &AppPaths, entries: &[UserExtraAgent]) -> Result
     let raw = serde_json::to_string_pretty(&payload)
         .map_err(|error| AppError::extra_agent_config(error.to_string()))?;
     crate::fsutil::write_atomic(&path, format!("{raw}\n").as_bytes())
-        .map_err(|error| AppError::extra_agent_config(format!("{}：{error}", path.display())))
+        .map_err(|error| AppError::extra_agent_config(tr!("agent.extra.config_error", path = path.display(), error = error)))
 }
 
 fn validate(paths: &AppPaths, entry: &UserExtraAgent) -> Result<ExtraAgent, String> {
@@ -355,7 +361,7 @@ fn validate(paths: &AppPaths, entry: &UserExtraAgent) -> Result<ExtraAgent, Stri
             character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
         });
     if id_invalid {
-        return Err(format!("id「{}」不合法。", entry.id));
+        return Err(tr!("agent.extra.invalid_id", id = &entry.id));
     }
 
     let display_name = entry.display_name.trim();
@@ -363,7 +369,7 @@ fn validate(paths: &AppPaths, entry: &UserExtraAgent) -> Result<ExtraAgent, Stri
         || display_name.chars().count() > 100
         || display_name.chars().any(char::is_control)
     {
-        return Err(format!("agent「{id}」的显示名不合法。"));
+        return Err(tr!("agent.extra.invalid_display_name", id = id));
     }
 
     let skills_dir = normalize_skills_dir(paths, &entry.skills_dir)?;
@@ -390,15 +396,16 @@ pub fn normalize_project_skills_dir(raw: &str) -> Result<String, String> {
 
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("项目内 skills 目录不能为空。".to_string());
+        return Err(tr!("agent.extra.project_dir_empty"));
     }
     if trimmed.chars().any(char::is_control) {
-        return Err("项目内 skills 目录不能包含控制字符。".to_string());
+        return Err(tr!("agent.extra.project_dir_control"));
     }
     let path = Path::new(trimmed);
     if path.is_absolute() {
-        return Err(format!(
-            "项目内 skills 目录「{trimmed}」必须是相对项目根的路径。"
+        return Err(tr!(
+            "agent.extra.project_dir_relative",
+            path = &trimmed
         ));
     }
     let mut normalized = PathBuf::new();
@@ -406,21 +413,22 @@ pub fn normalize_project_skills_dir(raw: &str) -> Result<String, String> {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
-                return Err(format!("项目内 skills 目录「{trimmed}」不能包含 `..`。"));
+                return Err(tr!("agent.extra.project_dir_parent", path = &trimmed));
             }
             Component::Normal(part) => normalized.push(part),
             Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "项目内 skills 目录「{trimmed}」必须是相对项目根的路径。"
+                return Err(tr!(
+                    "agent.extra.project_dir_relative",
+                    path = &trimmed
                 ));
             }
         }
     }
     if normalized.as_os_str().is_empty() {
-        return Err("项目内 skills 目录不能是项目根本身。".to_string());
+        return Err(tr!("agent.extra.project_dir_root"));
     }
     if normalized == Path::new(".agents/skills") {
-        return Err("项目内 skills 目录不能使用 canonical store（.agents/skills）。".to_string());
+        return Err(tr!("agent.extra.project_dir_canonical"));
     }
     Ok(normalized.to_string_lossy().into_owned())
 }
@@ -431,30 +439,31 @@ pub fn normalize_project_skills_dir(raw: &str) -> Result<String, String> {
 pub fn normalize_skills_dir(paths: &AppPaths, raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-        return Err("skills 目录不能为空或包含控制字符。".to_string());
+        return Err(tr!("agent.extra.global_dir_empty"));
     }
     let expanded: PathBuf = if let Some(rest) = trimmed.strip_prefix("~/") {
         if rest.is_empty() {
-            return Err("skills 目录不能是主目录本身。".to_string());
+            return Err(tr!("agent.extra.global_dir_home"));
         }
         paths.home().join(rest)
     } else if trimmed.starts_with('/') {
         PathBuf::from(trimmed)
     } else {
-        return Err(format!(
-            "skills 目录「{trimmed}」必须以 `~/` 开头或是绝对路径。"
+        return Err(tr!(
+            "agent.extra.global_dir_home_prefix",
+            path = &trimmed
         ));
     };
     let normalized = normalize_absolute(&expanded)
-        .ok_or_else(|| format!("skills 目录「{trimmed}」无法规范化。"))?;
+        .ok_or_else(|| tr!("agent.extra.global_dir_normalize", path = &trimmed))?;
     if normalized == paths.home() {
-        return Err("skills 目录不能是主目录本身。".to_string());
+        return Err(tr!("agent.extra.global_dir_home"));
     }
     if normalized == paths.canonical_skills_dir() {
-        return Err("skills 目录不能是 canonical store（~/.agents/skills）。".to_string());
+        return Err(tr!("agent.extra.global_dir_canonical"));
     }
     if normalized.parent().is_none() {
-        return Err("skills 目录必须位于某个父目录之下。".to_string());
+        return Err(tr!("agent.extra.global_dir_parent"));
     }
     Ok(template(paths, &normalized))
 }
