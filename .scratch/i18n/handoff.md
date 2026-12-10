@@ -183,6 +183,60 @@ Of these, only 3 still have Chinese assertions as a safety net:
    Conversely, prefixes rendered outside a ternary (`最近检测 ·{" "}{value}`) must stay a separate
    `…Prefix` key or the empty branch loses the prefix.
 
+## Remaining backend inventory (2026-12-10, after batch 9)
+
+65 production files / 500 Chinese lines still (test-only files excluded: 31 files / 119
+lines are fixtures and zh assertions — deliberate). Batch order below keeps each batch
+around 45-60 lines.
+
+**Batch 10 — tasks core (50)**
+```
+28 tasks/batch.rs          21 tasks/source.rs         1 tasks/conflicts.rs
+```
+**Batch 11 — task flows (48)**
+```
+23 tasks/expert_packs.rs   23 tasks/update/changes.rs  2 tasks/update/commands.rs
+```
+**Batch 12 — independent MCP (52)**
+```
+23 independent_mcp/hosts/codex.rs   15 independent_mcp/service.rs
+12 independent_mcp/hosts/claude.rs   2 independent_mcp/hosts/external.rs
+```
+**Batch 13 — update pipeline (50)**
+```
+16 update/archive.rs       10 update/project.rs      10 update/github.rs
+ 9 update/git.rs            5 update/content_hash.rs
+```
+**Batch 14 — marketplace (55)**
+```
+16 marketplace/skills_sh.rs  11 marketplace/records.rs  10 clawhub/moderation.rs
+ 6 marketplace/mod.rs         4 clawhub/target.rs        3 marketplace/runtime.rs
+ 3 marketplace/updates.rs     2 clawhub/client.rs
+```
+**Batch 15 — task manager + summaries (83, split)**
+```
+20 tasks/manager.rs        19 tasks/update.rs         17 tasks/summary.rs
+12 tasks/batch_execution.rs 9 tasks/marketplace.rs      6 tasks/publication.rs
+ 8 tasks/manager/batch.rs   7 tasks/manager/expert_packs.rs
+ 1 tasks/manager/{scoped_mutation,marketplace,cli_preview}.rs
+```
+**Batch 16 — crate-root files (79, split)**
+```
+17 skill_auto_update.rs    15 read_model.rs           12 lock.rs
+ 8 extra_agent_guard.rs     7 project_lock.rs          4 attach.rs
+ 4 detail.rs                3 scope.rs                 2 projects.rs
+ 2 app_data/retention.rs    2 app_update/native.rs
+```
+**Batch 17 — tails (≤4 lines each)**
+```
+i18n.rs(2) update/{api.rs,content_check.rs,attempt.rs,project_checks.rs,archive/acquisition.rs}
+marketplace/{runtime? done} expert_packs/{provider.rs 13, workflow.rs 8, records.rs 5, state.rs 4}
+process/mod.rs(4) env/mod.rs(1) discovery/history.rs(1) agents/extras.rs(1 deliberate) baseline/backup/fsutil/update_target/skill_auto_update_runner(1 each)
+```
+Note: expert_packs (30) belongs with batch 17's leftovers — keep it as its own small batch.
+Deliberate keeps remaining: `agents/extras.rs` display_name; all `*tests.rs` / `tests/` fixtures; the
+zh assertions inside production `#[cfg(test)]` regions.
+
 ## Suggested next steps
 
 1. Ask the user to relaunch the app in **both** languages and confirm rendering + language
