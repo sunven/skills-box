@@ -3,10 +3,10 @@
 **Repo:** `/Users/sunven/github/skills-box` — Tauri 2 + React 19 + Vite 8 desktop app.
 **Branch:** `main`, clean working tree.
 **Last commit:** see `git log` — `fc8b94a` (first copy batch), `805d3a9` (second frontend batch),
-`661a8f3` (2026-02 review fix batch; fix-base was `836c0b5`). Pushed to `origin/main` on 2026-12-10
-after the user verified rendering + language switching in both zh-CN and en.
-(`native-plugins-page`, `install-wizard`, `mcp-page`, `detail-pane`, `batch-dialog`). Push status
-per `git status`.
+`661a8f3` (2026-02 review fix batch; fix-base was `836c0b5`), `e805c84` (2026-12-10 final frontend
+migration batch: tasks #14–#17, all remaining component copy). `661a8f3` was pushed to
+`origin/main` on 2026-12-10 after the user verified rendering + language switching in both zh-CN
+and en. `e805c84` push status per `git status`.
 
 ## Where things stand
 
@@ -50,12 +50,12 @@ resolved them as follows (commit message lists the details):
    the button lives in `skill-list-pane` and follows the sidebar source; only recorded here, not
    reverted.
 
-**Known residuals (deliberately out of this batch):** the (a)1 untranslated frontend copy
-(~82 files, see below) is untouched except at the cited lines; its untouched lines still show
-Chinese in the EN UI until migrated. `src/test/fake-backend.ts`, `src/preview/main.tsx` and test
-fixture copy stay Chinese (tests pin zh-CN). `marketplace-page`/`skills-sh-page` retained-result
-error lines now embed translated sort/view labels inside still-Chinese sentences — accepted
-mixed output until those pages migrate. Backend copy is untouched.
+**Known residuals (deliberately untranslated):** frontend UI copy is fully migrated as of
+`e805c84`. What still shows Chinese by decision: `src/preview/main.tsx` + `src/preview/fixtures.ts`
+(recorded decision), all `src/test/*` fixture copy (tests pin zh-CN fixture data),
+`src/i18n/format.ts` list separators (the zh `、` / en `, ` language-aware join itself) and
+`install-wizard.tsx`'s delimiter regex (`/[\s,，、;；]+/` — input parsing, not copy). Backend copy
+is untouched.
 
 ## Read these first — do not re-derive them
 
@@ -70,22 +70,11 @@ mixed output until those pages migrate. Backend copy is untouched.
 
 ## What remains
 
-**Frontend — the visible part. Prioritise this.** ~1443 Chinese lines across 82 files (incl. test
-helpers like `src/test/fake-backend.ts:77` and `src/preview/main.tsx:39`, which need decisions).
-Done in batch 2: `native-plugins-page`, `install-wizard`, `mcp-page`, `detail-pane`, `batch-dialog`.
-Heaviest remaining:
-
-```
- 61 components/update-dialog.tsx            60 components/expert-pack-page.tsx
- 57 components/extra-agent-settings.tsx     52 components/skill-auto-update-settings.tsx
- 48 components/app-data-settings.tsx        47 components/skill-list-pane.tsx
- 43 components/skill-content-tab.tsx        41 components/uninstall-dialog.tsx
- 37 components/mount-matrix.tsx             34 components/project-dialogs.tsx
- 32 components/discovery-page.tsx           32 components/clawhub-page.tsx
- 31 components/marketplace-page.tsx         31 components/expert-pack-install-dialog.tsx
- 30 components/marketplace-content-browser/clawhub.tsx
- 30 components/anomaly-panel.tsx            29 components/update-changes.tsx
-```
+**Frontend — DONE as of `e805c84`.** All component/hooks copy migrated into the 13-namespace × 2
+catalogs (key-map pattern for enum labels, `joinNames()` for list joins, zh values byte-identical
+to pinned test assertions, en GLOSSARY-guarded via `locales.test.ts`). Only the deliberate
+residuals above remain. Full suite: 62 files / 603 tests green (`TZ=Asia/Shanghai vitest run`),
+`tsc --noEmit` clean.
 
 **Backend** — ~1232 Chinese lines across 110 files (task progress/completion messages, diff notes,
 CLI preview `reason`, env warnings, native plugin / MCP `Result<_, String>` surfaces).
