@@ -8,7 +8,7 @@ migration batch: tasks #14–#17, all remaining component copy), `aa414d3` (2026
 ClawHub marketplace cluster), `8bc2dce` (backend batch 2: copy-to-project + MCP config), `059f2ed` (backend
 batch 3: Claude native-plugin host), `c5f0cf2` (backend batch 4: shared/codex hosts + key guard),
 `7b52a14` (batch 5: native-plugin service surface), `7414d0a` (batch 6: operations/contracts tail),
-`ee37b70` (batch 7: install + stale-records tasks), `a2cb5ff` (batch 8: app-data + uninstall), `a0c96d7` (batch 9: extra agents + attachment paths). `661a8f3` and `e805c84` were pushed to `origin/main` on 2026-12-10
+`ee37b70` (batch 7: install + stale-records tasks), `a2cb5ff` (batch 8: app-data + uninstall), `a0c96d7` (batch 9: extra agents + attachment paths), `e67ac0d` (batch 10: batch planning + source validation). `661a8f3` and `e805c84` were pushed to `origin/main` on 2026-12-10
 after the user verified rendering + language switching in both zh-CN and en (`aa414d3` push status
 per `git status`).
 
@@ -101,7 +101,9 @@ Done in batch 7 (`ee37b70`): `tasks/install.rs` (36) + `tasks/stale_records.rs` 
 Done in batch 8 (`a2cb5ff`): `app_data/mod.rs` (30) + `tasks/uninstall.rs` (30); groups
 `app_data.*`, `task.uninstall.*`.
 Done in batch 9 (`a0c96d7`): `agents/extras.rs` (27) + `attachment_target.rs` (27); groups
-`agent.extra.*`, `attachment.path.*`. Note: constructors
+`agent.extra.*`, `attachment.path.*`.
+Done in batch 10 (`e67ac0d`): `tasks/batch.rs` (27) + `tasks/source.rs` (21) + `tasks/conflicts.rs` (1);
+groups `batch.action.*`, `task.batch.*`, `task.source.*`; `BatchAction::label()` returns String. Note: constructors
 taking `&str` (`project_root_unavailable`, `task_internal`) need `&tr!(..)`; `tr!` named args must
 be `ident = expr`.
 Recipe per file: read all Chinese lines → design semantic keys (reuse a key when the zh literal is
@@ -189,7 +191,7 @@ Of these, only 3 still have Chinese assertions as a safety net:
 lines are fixtures and zh assertions — deliberate). Batch order below keeps each batch
 around 45-60 lines.
 
-**Batch 10 — tasks core (50)**
+**Batch 10 — tasks core (50) — DONE in e67ac0d**
 ```
 28 tasks/batch.rs          21 tasks/source.rs         1 tasks/conflicts.rs
 ```
