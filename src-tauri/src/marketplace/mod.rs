@@ -8,6 +8,7 @@ pub mod skills_sh;
 pub mod updates;
 
 use crate::error::AppError;
+use crate::tr;
 use serde::{Deserialize, Serialize};
 
 /// Read at most `limit` bytes from a response body. `None` means the body is,
@@ -96,7 +97,7 @@ impl Coordinate {
                 || value.starts_with('.')
                 || value.starts_with('-')
             {
-                return Err(AppError::marketplace_unavailable("无效的市场坐标"));
+                return Err(AppError::marketplace_unavailable(tr!("marketplace.invalid_coordinate")));
             }
         }
         Ok(())
@@ -118,7 +119,7 @@ impl Coordinate {
         let (namespace, slug) = raw
             .strip_prefix('@')
             .and_then(|s| s.split_once('/'))
-            .ok_or_else(|| AppError::marketplace_unavailable("缺少完整市场坐标"))?;
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("marketplace.missing_coordinate")))?;
         let value = Self {
             source,
             namespace: namespace.into(),
@@ -140,7 +141,7 @@ pub fn validate_version(version: &str) -> Result<(), AppError> {
         || version == "latest"
     {
         return Err(AppError::marketplace_unavailable(
-            "平台未提供可固定的有效版本",
+            tr!("marketplace.no_pinnable_version"),
         ));
     }
     Ok(())
@@ -151,7 +152,7 @@ pub fn validate_reference(source: MarketplaceSource, reference: &str) -> Result<
     validate_version(reference)?;
     if source == MarketplaceSource::Clawhub && !is_commit(reference) && !is_semver(reference) {
         return Err(AppError::marketplace_unavailable(
-            "ClawHub 安装引用必须是 semver 版本或 40 位提交哈希",
+            tr!("marketplace.clawhub_reference_invalid"),
         ));
     }
     Ok(())
@@ -187,11 +188,11 @@ pub fn original_name(markdown: &str) -> Result<String, AppError> {
     let name = crate::inventory::frontmatter::parse(markdown)
         .map_err(AppError::marketplace_unavailable)?
         .and_then(|f| f.name)
-        .ok_or_else(|| AppError::marketplace_unavailable("SKILL.md 缺少原始 name，无法安装"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("marketplace.missing_original_name")))?;
     crate::tasks::install::validate_skill_name(&name)?;
     if name.starts_with('.') || name.trim() != name {
         return Err(AppError::skill_invalid_name(
-            "原始技能名不能是隐藏目录或带首尾空白。",
+            tr!("marketplace.invalid_original_name"),
         ));
     }
     Ok(name)

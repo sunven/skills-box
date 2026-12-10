@@ -1,5 +1,6 @@
 //! Anonymous skills.sh catalog and browsing snapshots. Installation remains Git-owned.
 use crate::error::AppError;
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeSet, time::Duration};
@@ -38,7 +39,7 @@ impl Coordinate {
             || !component(&self.skill_id)
             || !self.source.split('/').all(component)
         {
-            return Err(AppError::skills_sh_unavailable("无效的 skills.sh 条目标识"));
+            return Err(AppError::skills_sh_unavailable(tr!("skills_sh.invalid_item_id")));
         }
         Ok(())
     }
@@ -130,7 +131,7 @@ async fn read(path: &str, query: &[(&str, String)]) -> Result<Option<Value>, App
     let bytes = super::read_bounded(response, MAX_RESPONSE as u64)
         .await
         .map_err(AppError::skills_sh_unavailable)?
-        .ok_or_else(|| AppError::skills_sh_unavailable("响应超过 16 MB 限制"))?;
+        .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.response_too_large")))?;
     serde_json::from_slice(&bytes)
         .map(Some)
         .map_err(AppError::skills_sh_unavailable)
@@ -143,7 +144,7 @@ pub async fn list(keyword: &str, view: View, page: u32) -> Result<Listing, AppEr
         || (!keyword.is_empty() && (keyword.chars().count() < 2 || page != 0))
     {
         return Err(AppError::skills_sh_unavailable(
-            "搜索至少需要两个字符，且不支持搜索结果翻页",
+            tr!("skills_sh.search_query_invalid"),
         ));
     }
     let search = !keyword.is_empty();
@@ -156,16 +157,16 @@ pub async fn list(keyword: &str, view: View, page: u32) -> Result<Listing, AppEr
     } else {
         read(&format!("/api/skills/{}/{page}", view.path()), &[]).await?
     }
-    .ok_or_else(|| AppError::skills_sh_unavailable("目录接口不存在"))?;
+    .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.catalog_missing")))?;
     parse_listing(value, search, page)
 }
 
 fn parse_listing(value: Value, search: bool, page: u32) -> Result<Listing, AppError> {
     let rows = value["skills"]
         .as_array()
-        .ok_or_else(|| AppError::skills_sh_unavailable("目录响应缺少 skills"))?;
+        .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.catalog_missing_skills")))?;
     if rows.len() > 200 {
-        return Err(AppError::skills_sh_unavailable("目录响应超出单次条目限制"));
+        return Err(AppError::skills_sh_unavailable(tr!("skills_sh.catalog_too_many")));
     }
     let mut skills = Vec::new();
     let mut seen = BTreeSet::new();
@@ -177,12 +178,12 @@ fn parse_listing(value: Value, search: bool, page: u32) -> Result<Listing, AppEr
             .get("id")
             .is_some_and(|id| id.as_str() != Some(&coordinate.id()))
         {
-            return Err(AppError::skills_sh_unavailable("返回的条目身份不一致"));
+            return Err(AppError::skills_sh_unavailable(tr!("skills_sh.item_identity_mismatch")));
         }
         let name = row["name"]
             .as_str()
             .filter(|name| !name.trim().is_empty() && name.len() <= 400)
-            .ok_or_else(|| AppError::skills_sh_unavailable("条目缺少有效名称"))?;
+            .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.missing_name")))?;
         if seen.insert(coordinate.id()) {
             skills.push(Skill {
                 git_source: coordinate.git_source(),
@@ -198,17 +199,17 @@ fn parse_listing(value: Value, search: bool, page: u32) -> Result<Listing, AppEr
     } else {
         value["total"]
             .as_u64()
-            .ok_or_else(|| AppError::skills_sh_unavailable("榜单响应缺少 total"))?
+            .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.ranking_missing_total")))?
     };
     let has_more = if search {
         false
     } else {
         if value["page"].as_u64() != Some(page as u64) {
-            return Err(AppError::skills_sh_unavailable("榜单响应页码不一致"));
+            return Err(AppError::skills_sh_unavailable(tr!("skills_sh.ranking_page_mismatch")));
         }
         value["hasMore"]
             .as_bool()
-            .ok_or_else(|| AppError::skills_sh_unavailable("榜单响应缺少 hasMore"))?
+            .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.ranking_missing_has_more")))?
     };
     Ok(Listing {
         skills,
@@ -243,7 +244,7 @@ fn parse_snapshot(value: Value) -> Result<Snapshot, AppError> {
     let rows = value["files"]
         .as_array()
         .filter(|files| files.len() <= 1000)
-        .ok_or_else(|| AppError::skills_sh_unavailable("快照文件列表无效或超过 1000 项"))?;
+        .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.snapshot_list_invalid")))?;
     let mut seen = BTreeSet::new();
     let mut files = Vec::new();
     for row in rows {
@@ -257,13 +258,13 @@ fn parse_snapshot(value: Value) -> Result<Snapshot, AppError> {
                     && !path.chars().any(char::is_control)
                     && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
             })
-            .ok_or_else(|| AppError::skills_sh_unavailable("快照包含无效文件路径"))?;
+            .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.snapshot_invalid_path")))?;
         if !seen.insert(path.to_string()) {
-            return Err(AppError::skills_sh_unavailable("快照包含重复文件"));
+            return Err(AppError::skills_sh_unavailable(tr!("skills_sh.snapshot_duplicate")));
         }
         let content = row["contents"]
             .as_str()
-            .ok_or_else(|| AppError::skills_sh_unavailable("快照缺少文件文本"))?;
+            .ok_or_else(|| AppError::skills_sh_unavailable(tr!("skills_sh.snapshot_missing_text")))?;
         files.push(File {
             path: path.into(),
             size_bytes: content.len(),
@@ -274,7 +275,7 @@ fn parse_snapshot(value: Value) -> Result<Snapshot, AppError> {
     for file in &files {
         for (index, _) in file.path.match_indices('/') {
             if seen.contains(&file.path[..index]) {
-                return Err(AppError::skills_sh_unavailable("快照文件与目录路径冲突"));
+                return Err(AppError::skills_sh_unavailable(tr!("skills_sh.snapshot_path_conflict")));
             }
         }
     }

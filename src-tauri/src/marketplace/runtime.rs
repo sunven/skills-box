@@ -1,4 +1,5 @@
 use super::Coordinate;
+use crate::tr;
 use crate::{
     error::AppError,
     paths::AppPaths,
@@ -73,7 +74,7 @@ pub async fn detect(paths: &AppPaths, executor: &dyn ProcessExecutor) -> (Status
         .find(|p| p.is_absolute() && p.is_file())
     else {
         status.error = Some(AppError::marketplace_cli_unavailable(
-            "未找到 skillhub 命令",
+            tr!("marketplace.runtime.skillhub_missing"),
         ));
         return (status, None);
     };
@@ -117,7 +118,7 @@ pub async fn detect(paths: &AppPaths, executor: &dyn ProcessExecutor) -> (Status
                         .and_then(|s| semver::Version::parse(s).ok());
                     if parsed.is_none_or(|v| v < semver::Version::new(2026, 8, 5)) {
                         status.error = Some(AppError::marketplace_cli_unavailable(
-                            "需要支持 namespace 与固定版本的 SkillHub CLI（2026.8.5 或更高）",
+                            tr!("marketplace.runtime.skillhub_version_required"),
                         ));
                         return (status, None);
                     }
@@ -126,7 +127,7 @@ pub async fn detect(paths: &AppPaths, executor: &dyn ProcessExecutor) -> (Status
                     .all(|s| output.stdout.contains(s))
                 {
                     status.error = Some(AppError::marketplace_cli_unavailable(
-                        "CLI 缺少所需安装参数",
+                        tr!("marketplace.runtime.cli_args_missing"),
                     ));
                     return (status, None);
                 }

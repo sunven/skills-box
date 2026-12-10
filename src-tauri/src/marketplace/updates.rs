@@ -1,6 +1,7 @@
 //! Per-record Marketplace version lookup and comparison for Update checks.
 
 use super::{MarketplaceSource, clawhub, provider};
+use crate::tr;
 use crate::{
     error::AppError,
     inventory::UpdateState,
@@ -57,14 +58,14 @@ pub(crate) fn row(
         error,
         note: Some(
             if skipped {
-                "本次检查达到来源上限。"
+                tr!("marketplace.updates.source_cap")
             } else {
                 match record.coordinate.source {
                     MarketplaceSource::Skillhub => {
-                        "SkillHub 平台版本；同版本内容重新发布不触发更新。"
+                        tr!("marketplace.updates.skillhub_reference")
                     }
                     MarketplaceSource::Clawhub => {
-                        "ClawHub 安装引用（archive 版本或 GitHub commit）；引用相同不触发更新。"
+                        tr!("marketplace.updates.clawhub_reference")
                     }
                 }
             }

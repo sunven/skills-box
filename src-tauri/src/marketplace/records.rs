@@ -1,4 +1,5 @@
 use super::Coordinate;
+use crate::tr;
 use crate::{error::AppError, lock::LockEntry};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -55,7 +56,7 @@ impl ClawhubDiagnostics {
                         })
                 });
             if !valid {
-                return corrupt("ClawHub 诊断仓库无效");
+                return corrupt(&tr!("marketplace.records.diagnostic_repo_invalid"));
             }
         }
         if let Some(path) = &self.path {
@@ -70,11 +71,11 @@ impl ClawhubDiagnostics {
                         && !part.bytes().any(|c| c.is_ascii_control())
                 });
             if !valid {
-                return corrupt("ClawHub 诊断子路径无效");
+                return corrupt(&tr!("marketplace.records.diagnostic_subpath_invalid"));
             }
         }
         if self.commit.as_deref().is_some_and(|v| !super::is_commit(v)) {
-            return corrupt("ClawHub 诊断提交必须是 40 位哈希");
+            return corrupt(&tr!("marketplace.records.diagnostic_commit_invalid"));
         }
         if let Some(hash) = &self.content_hash
             && (hash.len() != 64
@@ -82,7 +83,7 @@ impl ClawhubDiagnostics {
                     .bytes()
                     .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)))
         {
-            return corrupt("ClawHub 诊断内容哈希无效");
+            return corrupt(&tr!("marketplace.records.diagnostic_content_fingerprint_invalid"));
         }
         Ok(())
     }
@@ -139,16 +140,16 @@ impl Default for Records {
 impl Records {
     pub fn read(lock: &Path) -> Result<Self, AppError> {
         Self::read_inner(lock).map_err(|error| {
-            error.hint(format!(
-                "请检查市场安装记录 {}，或从备份恢复后再试。",
-                path(lock).display()
+            error.hint(tr!(
+                "marketplace.records.check_record",
+                path = path(lock).display()
             ))
         })
     }
     fn read_inner(lock: &Path) -> Result<Self, AppError> {
         let file = path(lock);
         if std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(AppError::lock_corrupt("市场安装记录不能是符号链接"));
+            return Err(AppError::lock_corrupt(tr!("marketplace.records.symlink")));
         }
         let raw = match std::fs::read(&file) {
             Ok(raw) => raw,
@@ -156,18 +157,18 @@ impl Records {
             Err(e) => return Err(AppError::lock_read_failed(e.to_string())),
         };
         let records: Self = serde_json::from_slice(&raw)
-            .map_err(|e| AppError::lock_corrupt(format!("市场安装记录：{e}")))?;
+            .map_err(|e| AppError::lock_corrupt(tr!("marketplace.records.error_prefix", error = e)))?;
         records.validate()?;
         Ok(records)
     }
     fn validate(&self) -> Result<(), AppError> {
         if self.version != 1 {
-            return Err(AppError::lock_corrupt("不支持的市场安装记录版本"));
+            return Err(AppError::lock_corrupt(tr!("marketplace.records.unsupported_version")));
         }
         let mut coordinates = std::collections::BTreeSet::new();
         for (name, record) in &self.skills {
             if name != &record.name || record.content_hash.is_empty() {
-                return Err(AppError::lock_corrupt("市场安装记录身份不一致"));
+                return Err(AppError::lock_corrupt(tr!("marketplace.records.identity_mismatch")));
             }
             crate::tasks::install::validate_skill_name(name)
                 .map_err(|e| AppError::lock_corrupt(e.to_string()))?;
@@ -178,7 +179,7 @@ impl Records {
                 .map_err(|e| AppError::lock_corrupt(e.to_string()))?;
             if let Some(diagnostics) = &record.diagnostics {
                 if record.coordinate.source != super::MarketplaceSource::Clawhub {
-                    return Err(AppError::lock_corrupt("非 ClawHub 记录不能携带诊断信息"));
+                    return Err(AppError::lock_corrupt(tr!("marketplace.records.diagnostic_on_non_clawhub")));
                 }
                 diagnostics.validate()?;
             }
@@ -186,7 +187,7 @@ impl Records {
                 serde_json::to_string(&record.coordinate.source).unwrap(),
                 record.coordinate.canonical(),
             )) {
-                return Err(AppError::lock_corrupt("同一市场坐标存在重复安装记录"));
+                return Err(AppError::lock_corrupt(tr!("marketplace.records.duplicate_record")));
             }
         }
         Ok(())

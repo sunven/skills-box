@@ -9,6 +9,7 @@
 //! Eviction is least-recently-used within a fixed entry bound.
 
 use crate::error::AppError;
+use crate::tr;
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -178,9 +179,9 @@ pub(super) async fn get_at_optional(
     let bytes = crate::marketplace::read_bounded(response, MAX_RESPONSE as u64)
         .await
         .map_err(|error| AppError::clawhub_unavailable(error.to_string()))?
-        .ok_or_else(|| AppError::clawhub_unavailable("响应超过 8 MB 限制"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.response_too_large")))?;
     let value: Value = serde_json::from_slice(&bytes)
-        .map_err(|error| AppError::clawhub_unavailable(format!("响应不是有效 JSON：{error}")))?;
+        .map_err(|error| AppError::clawhub_unavailable(tr!("clawhub.response_not_json", error = error)))?;
     cache_put(key, value.clone(), ttl);
     Ok(Some(value))
 }

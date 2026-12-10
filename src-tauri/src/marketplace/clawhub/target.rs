@@ -5,6 +5,7 @@
 //! anonymous resolver. Alias entries never install through this source.
 
 use super::github::GithubReference;
+use crate::tr;
 use crate::{
     error::AppError,
     marketplace::{Coordinate, MarketplaceSource, clawhub, validate_reference},
@@ -19,7 +20,7 @@ pub enum InstallTarget {
 pub async fn resolve(coordinate: &Coordinate) -> Result<InstallTarget, AppError> {
     if coordinate.source != MarketplaceSource::Clawhub {
         return Err(AppError::clawhub_install_unsupported(
-            "安装需要 ClawHub 来源坐标",
+            tr!("clawhub.install_requires_coordinate"),
         ));
     }
     coordinate.validate()?;
@@ -27,7 +28,7 @@ pub async fn resolve(coordinate: &Coordinate) -> Result<InstallTarget, AppError>
         clawhub::Detail::Native(detail) => detail,
         clawhub::Detail::Alias(_) => {
             return Err(AppError::clawhub_install_unsupported(
-                "该条目是 skills.sh 别名，不属于 ClawHub 原生技能",
+                tr!("clawhub.skills_sh_alias"),
             ));
         }
     };
@@ -41,10 +42,10 @@ pub async fn resolve(coordinate: &Coordinate) -> Result<InstallTarget, AppError>
         return Ok(InstallTarget::Archive(version));
     }
     let reference = detail.resolved_reference.ok_or_else(|| {
-        AppError::clawhub_install_unsupported("该条目没有可安装的版本或 GitHub 解析引用")
+        AppError::clawhub_install_unsupported(tr!("clawhub.no_installable_version"))
     })?;
     let content_hash = reference.content_hash.ok_or_else(|| {
-        AppError::clawhub_install_unsupported("ClawHub 解析结果缺少文件夹内容哈希")
+        AppError::clawhub_install_unsupported(tr!("clawhub.resolve_missing_content_fingerprint"))
     })?;
     validate_reference(MarketplaceSource::Clawhub, &reference.commit)?;
     Ok(InstallTarget::Github(GithubReference {

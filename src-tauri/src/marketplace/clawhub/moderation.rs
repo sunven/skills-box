@@ -5,6 +5,7 @@
 //! explicit suspicious or malware results; there is no force path.
 
 use super::client;
+use crate::tr;
 use crate::{
     error::AppError,
     marketplace::{Coordinate, MarketplaceSource, validate_version},
@@ -24,7 +25,7 @@ pub async fn ensure_installable_at(
 ) -> Result<(), AppError> {
     if coordinate.source != MarketplaceSource::Clawhub {
         return Err(AppError::clawhub_install_unsupported(
-            "安装安全检查需要 ClawHub 来源坐标",
+            tr!("clawhub.moderation_requires_coordinate"),
         ));
     }
     coordinate.validate()?;
@@ -36,10 +37,10 @@ pub async fn ensure_installable_at(
         &[("ownerHandle", coordinate.namespace.clone())],
     )
     .await?
-    .ok_or_else(|| AppError::clawhub_detail_missing("上游返回 HTTP 404"))?;
+    .ok_or_else(|| AppError::clawhub_detail_missing(tr!("clawhub.detail.upstream_404")))?;
     let detail = detail
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("安装安全状态不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.security_not_object")))?;
     if detail
         .get("skill")
         .and_then(|skill| skill.get("slug"))
@@ -47,7 +48,7 @@ pub async fn ensure_installable_at(
         != Some(coordinate.slug.as_str())
     {
         return Err(AppError::clawhub_unavailable(
-            "安装安全状态与请求的 ClawHub 标识不一致",
+            tr!("clawhub.security_identity_mismatch"),
         ));
     }
     let moderation = detail.get("moderation");
@@ -59,7 +60,7 @@ pub async fn ensure_installable_at(
     };
     if flagged("isSuspicious") || flagged("isMalwareBlocked") {
         return Err(AppError::clawhub_install_blocked(
-            "上游将技能标记为可疑或恶意",
+            tr!("clawhub.security_flagged"),
         ));
     }
 
@@ -77,14 +78,14 @@ pub async fn ensure_installable_at(
         &[("ownerHandle", coordinate.namespace.clone())],
     )
     .await?
-    .ok_or_else(|| AppError::clawhub_version_missing(version, "上游返回 HTTP 404"))?;
+    .ok_or_else(|| AppError::clawhub_version_missing(version, tr!("clawhub.detail.upstream_404")))?;
     let version_object = version_value
         .get("version")
         .and_then(Value::as_object)
-        .ok_or_else(|| AppError::clawhub_unavailable("版本安全状态缺少 version"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.version_security_missing_version")))?;
     if version_object.get("version").and_then(Value::as_str) != Some(version) {
         return Err(AppError::clawhub_unavailable(
-            "版本安全状态与请求版本不一致",
+            tr!("clawhub.version_security_mismatch"),
         ));
     }
     match version_object
@@ -95,14 +96,15 @@ pub async fn ensure_installable_at(
         Some(Value::String(status)) => {
             let status = status.to_ascii_lowercase();
             if status == "suspicious" || status == "malware" {
-                Err(AppError::clawhub_install_blocked(format!(
-                    "版本安全状态为 {status}"
+                Err(AppError::clawhub_install_blocked(tr!(
+                    "clawhub.version_security_status",
+                    status = &status
                 )))
             } else {
                 Ok(())
             }
         }
-        Some(_) => Err(AppError::clawhub_unavailable("版本安全状态无效")),
+        Some(_) => Err(AppError::clawhub_unavailable(tr!("clawhub.version_security_invalid"))),
     }
 }
 
