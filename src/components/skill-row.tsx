@@ -13,8 +13,8 @@ import { agentInitials } from "../lib/agent-style";
 import { agentLogoUrl } from "../lib/agent-logos";
 import type { InventorySkill } from "../lib/types";
 import {
-  ATTACHMENT_LABELS,
-  LOCAL_MODIFICATION_LABELS,
+  ATTACHMENT_KEYS,
+  LOCAL_MODIFICATION_KEYS,
   formatUpdatedAt,
   hasBrokenAttachment,
   hasLocalModificationWarning,
@@ -38,7 +38,7 @@ function AgentAvatars({ skill }: AgentAvatarsProps) {
     <div className="mount-row" data-testid="agent-stack">
       {shown.map((attachment) => {
         const broken = attachment.mode === "broken";
-        const label = t(ATTACHMENT_LABELS[attachment.mode]);
+        const label = t(ATTACHMENT_KEYS[attachment.mode]);
         const logo = agentLogoUrl(attachment.agentId);
         return (
           <span
@@ -107,6 +107,7 @@ export const SkillRow = memo(function SkillRow({
   onOpenMenu,
   onUpdate,
 }: SkillRowProps) {
+  const { t: tUpdate } = useTranslation("update");
   const broken = hasBrokenAttachment(skill);
   const unattached =
     skill.attachments.length === 0 && skill.management !== "unmanaged";
@@ -161,7 +162,7 @@ export const SkillRow = memo(function SkillRow({
                     : "首次扫描没有可比较的基线或 lock hash；更新或卸载前请确认。"
                 }
               >
-                {LOCAL_MODIFICATION_LABELS[skill.localModification]}
+                {tUpdate(LOCAL_MODIFICATION_KEYS[skill.localModification])}
               </span>
             ) : null}
             {skill.warnings.length > 0 &&

@@ -97,7 +97,8 @@ export const plugin = {
     installed: "已安装／待核对",
     absent: "未安装",
   },
-  pluginCount: "{{count}} 个插件",
+  pluginCount_one: "{{count}} 个插件",
+  pluginCount_other: "{{count}} 个插件",
   empty: {
     noMatchTitle: "没有匹配的插件",
     noMatchHint: "调整搜索词或安装状态筛选",

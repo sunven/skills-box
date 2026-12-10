@@ -2,7 +2,8 @@
 
 **Repo:** `/Users/sunven/github/skills-box` — Tauri 2 + React 19 + Vite 8 desktop app.
 **Branch:** `main`, clean working tree.
-**Last commit:** see `git log` — `fc8b94a` (first copy batch) plus a second frontend batch
+**Last commit:** see `git log` — `fc8b94a` (first copy batch), a second frontend batch, and the
+2026-02 review fix batch (tip; fix-base was `836c0b5`). Do not push without asking.
 (`native-plugins-page`, `install-wizard`, `mcp-page`, `detail-pane`, `batch-dialog`). Push status
 per `git status`.
 
@@ -18,6 +19,42 @@ Verified after each batch: frontend `598` tests pass, `tsc --noEmit` clean, resi
 **Not verified:** rendering and language switching in a real Tauri window. The user ran the app
 once (first batch) and reported the settings page and top bar were still Chinese; that batch was
 then migrated, but **no one has re-checked since.** Ask them to look before continuing.
+
+## Review fix batch (2026-02, this commit)
+
+A two-axis code review (Standards + Spec) of the migration flagged 6 + 7 findings; the fix batch
+resolved them as follows (commit message lists the details):
+
+1. **en catalog GLOSSARY terms** — "installation records" → "lock entries", "hash/lock hash" →
+   "fingerprint", "Shared cache" → "Shared canonical store", "target agent" → Install-target
+   wording. Guarded now by `src/i18n/locales.test.ts` (runtime key parity + canonical-term and
+   avoid-term assertions — Spec (a)2).
+2. **View models carry keys, components translate** — `update-view`, `mount-matrix`,
+   `workspace-view`, `environment-display`, `inventory-view` key-map conversions; `MutationRow`
+   carries `name` (bare) + `rowKey` + `tag` + `reasonKey`, composed by `mutationRowLabel` at
+   render; `batch.ts` `copyTag` default removed; `api.ts` / `mutation.cancel` /
+   `update-check-lifecycle` / `use-batch-operation` / `folder-picker` fallbacks go through the
+   `i18n` singleton or catalog keys at creation time.
+3. **Component concatenations → catalog keys** — exit-dialog title, skill-list-pane batch button,
+   interrupted-banner kind fallback, marketplace summary lines + stats, skills.sh summary,
+   cli-command record labels, discovery install-status heading. Shared option maps
+   (`skillsShViews`, `clawhubSorts`, `clawhubMetricKeys`, `marketplaceSortOptions`,
+   `marketplaceApiKeyOptions`) now return `labelKey`s (new `marketplace` namespace).
+4. **`{{count}}` misuse** — non-plural interpolations renamed to `{{num}}`; en plural forms
+   (`_one`/`_other`) added where the noun is countable.
+5. **Smells** — `*LABELS` → `*Keys` renames (incl. removing the `as KIND_LABELS` aliases);
+   `formatEpochDateTime`/`formatEpochMs` moved into `src/i18n/format.ts` beside the locale-aware
+   `formatDateTime`, with the deterministic-vs-locale contract documented.
+6. **Update-all button move** (Spec b1, scope creep): **kept as-is by explicit user decision** —
+   the button lives in `skill-list-pane` and follows the sidebar source; only recorded here, not
+   reverted.
+
+**Known residuals (deliberately out of this batch):** the (a)1 untranslated frontend copy
+(~82 files, see below) is untouched except at the cited lines; its untouched lines still show
+Chinese in the EN UI until migrated. `src/test/fake-backend.ts`, `src/preview/main.tsx` and test
+fixture copy stay Chinese (tests pin zh-CN). `marketplace-page`/`skills-sh-page` retained-result
+error lines now embed translated sort/view labels inside still-Chinese sentences — accepted
+mixed output until those pages migrate. Backend copy is untouched.
 
 ## Read these first — do not re-derive them
 
@@ -81,10 +118,13 @@ Of these, only 3 still have Chinese assertions as a safety net:
   already hooks `useTranslation("plugin")` for `pluginLayerKeys`. `detail-pane` hooks both
   `detail` and `update` (`tUpdate` for `UPDATE_STATE_KEYS` / `localModification.*`).
 - **Shared label maps stay in `lib/` and return keys**, translated at render
-  (`pluginActionLabels`, `BATCH_ACTION_LABELS`, new `actionKeys` in `mcp-page`).
-  `batchTargetLabel(target, copyTag)` now takes the translated copy tag; `mutation.ts`
-  (`normalizeTaskResult`) still passes the Chinese default — a known残留 for the mutation-surface
-  batch (view models must carry keys, not translated strings).
+  (`pluginActionKeys`, `BATCH_ACTION_KEYS`, `actionKeys` in `mcp-page`; the `*LABELS` → `*Keys`
+  rename from the review fix batch applies to `MUTATION_KIND_KEYS`, `TASK_PHASE_KEYS`,
+  `installationKeys`, `pluginActionKeys`/`pluginHostKeys`/`pluginOutcomeKeys`).
+  `batchTargetLabel(target, copyTag)` takes the translated copy tag, and `mutationRowLabel(row,
+  copyTag)` composes batch result rows at render — `normalizeTaskResult` keeps rows untranslated
+  (`name` is bare, `tag`/`reasonKey` carry structure), which also fixed `markSkillsCurrent` and
+  retry matching for batch updates.
 - **i18next reserved option names:** never use `context` (or `count` for non-plural strings) as an
   interpolation parameter name — `{{context}}` was rejected by the typed `t` and would trigger
   context-variant lookup at runtime. Renamed to `{{source}}`.

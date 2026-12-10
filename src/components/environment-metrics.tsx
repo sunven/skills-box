@@ -45,37 +45,37 @@ export function EnvironmentMetrics({ report }: EnvironmentMetricsProps) {
     {
       key: "node",
       tone: toolTone(node),
-      label: nodeLabel(node),
+      label: nodeLabel(node, t),
       title: [node?.path, node?.detail].filter(Boolean).join("\n") || undefined,
     },
     {
       key: "npx",
       tone: toolTone(npx),
-      label: npxLabel(npx),
+      label: npxLabel(npx, t),
       title: [npx?.path, npx?.detail].filter(Boolean).join("\n") || undefined,
     },
     {
       key: "git",
       tone: toolTone(git),
-      label: gitLabel(git),
+      label: gitLabel(git, t),
       title: [git?.path, git?.detail].filter(Boolean).join("\n") || undefined,
     },
     {
       key: "cli",
       tone: toolTone(report?.cli),
-      label: cliLabel(report),
+      label: cliLabel(report, t),
       title: report?.cli.detail ?? undefined,
     },
     {
       key: "agents",
       tone: "outline" as Tone,
-      label: agentsLabel(report),
+      label: agentsLabel(report, t),
       title: agents.map((agent) => agent.displayName).join("、") || undefined,
     },
     {
       key: "lock",
       tone: lockTone(lock),
-      label: lockLabel(lock),
+      label: lockLabel(lock, t),
       title: lock?.path,
     },
   ];

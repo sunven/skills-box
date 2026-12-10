@@ -20,7 +20,7 @@ import {
   type UpdateDialogView,
 } from "../lib/update-view";
 import {
-  LOCAL_MODIFICATION_LABELS,
+  LOCAL_MODIFICATION_KEYS,
   shortHash,
 } from "../lib/inventory-view";
 import { taskEventDriver, useMutation } from "../lib/mutation";
@@ -330,7 +330,7 @@ export function UpdateDialog({
                     <div className="kv-row">
                       <span className="text-muted-foreground">本地改动</span>
                       <strong>
-                        {LOCAL_MODIFICATION_LABELS[singleSkill.localModification]}
+                        {t(LOCAL_MODIFICATION_KEYS[singleSkill.localModification])}
                       </strong>
                     </div>
                   </div>
@@ -507,12 +507,12 @@ export function UpdateDialog({
                             </p>
                             <ul className="mt-0.5 space-y-0.5 text-[12px] text-muted-foreground">
                               {items.map((item) => (
-                                <li key={item.name} title={item.detail}>
+                                <li key={item.name} title={item.detail ?? t(item.detailKey)}>
                                   <span className="block font-medium text-foreground">
                                     {item.name}
                                   </span>
                                   <span className="block leading-relaxed">
-                                    {item.detail}
+                                    {item.detail ?? t(item.detailKey)}
                                   </span>
                                 </li>
                               ))}

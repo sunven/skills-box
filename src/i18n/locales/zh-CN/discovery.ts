@@ -6,4 +6,5 @@ export const discovery = {
     stale: "安装记录异常",
     unknown: "安装状态未知",
   },
+  installationsHeading: "各作用域安装状态",
 } as const;

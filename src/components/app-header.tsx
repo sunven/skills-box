@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import type { AppError } from "../lib/types";
-import { formatEpochDateTime, type LastCheckSummary } from "../lib/update-view";
+import { formatEpochDateTime } from "../i18n/format";
+import type { LastCheckSummary } from "../lib/update-view";
 
 interface AppHeaderProps {
   inert?: boolean;
@@ -127,7 +128,7 @@ export function AppHeader({
         <button type="button" className="topbar-tab" aria-pressed={skillsOpen} onClick={onReturnToSkills}>{t("skills")}</button>
         <button type="button" className="topbar-tab" aria-pressed={pluginsOpen} onClick={onOpenPlugins}>{t("plugins")}</button>
         <button type="button" className="topbar-tab" aria-pressed={marketplaceOpen} onClick={onOpenMarketplace}>{t("marketplace")}</button>
-        <button type="button" className="topbar-tab" onClick={onOpenDiscovery} aria-label={t("discoveryLabel", { count: discoveryCount })} aria-pressed={discoveryOpen}>{t("discovery")}{discoveryCount > 0 ? <span className="discovery-count" data-testid="discovery-badge">{discoveryCount}</span> : null}</button>
+        <button type="button" className="topbar-tab" onClick={onOpenDiscovery} aria-label={t("discoveryLabel", { num: discoveryCount })} aria-pressed={discoveryOpen}>{t("discovery")}{discoveryCount > 0 ? <span className="discovery-count" data-testid="discovery-badge">{discoveryCount}</span> : null}</button>
       </nav>
 
       <div className="topbar-actions">

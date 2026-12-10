@@ -1,12 +1,17 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { marketplace } from "../i18n/locales/zh-CN/marketplace";
 import type { CliCommandPreview } from "./cli-commands";
 import type { MarketplaceCoordinate } from "./marketplace";
 
 /** The only documented ClawHub catalog sorts exposed by the app. */
 export const clawhubSorts = [
-  { value: "recommended", label: "推荐" },
-  { value: "updated", label: "最近更新" },
-  { value: "downloads", label: "下载量" },
-] as const;
+  { value: "recommended", labelKey: "clawhub.sort.recommended" },
+  { value: "updated", labelKey: "clawhub.sort.updated" },
+  { value: "downloads", labelKey: "clawhub.sort.downloads" },
+] as const satisfies readonly {
+  value: string;
+  labelKey: LeafKeys<typeof marketplace>;
+}[];
 export type ClawHubSort = (typeof clawhubSorts)[number]["value"];
 
 export type ClawHubCoordinate = MarketplaceCoordinate & { source: "clawhub" };
@@ -122,11 +127,17 @@ export const clawhubAddress = (coordinate: ClawHubCoordinate) =>
 /** The version the detail opens on: upstream latest, else the first listed. */
 export const clawhubInitialVersion = (detail: ClawHubNativeDetail) =>
   detail.latestVersion ?? detail.versions[0]?.version ?? null;
-export const clawhubVersionLabel = (version: string, latest: boolean) =>
-  latest ? `v${version}（latest）` : `v${version}`;
+/** Catalog key for one version row; the view translates it at render. */
+export function clawhubVersionLabelKey(latest: boolean) {
+  return latest ? ("clawhub.versionLatest" as const) : ("clawhub.version" as const);
+}
 
-export const clawhubMetricLabels = [
-  { key: "downloads", label: "下载量" },
-  { key: "installs", label: "安装量" },
-  { key: "stars", label: "星标" },
-] as const;
+/** Metric picks; `labelKey` is translated by the view at render. */
+export const clawhubMetricKeys = [
+  { key: "downloads", labelKey: "clawhub.metric.downloads" },
+  { key: "installs", labelKey: "clawhub.metric.installs" },
+  { key: "stars", labelKey: "clawhub.metric.stars" },
+] as const satisfies readonly {
+  key: keyof ClawHubMetrics;
+  labelKey: LeafKeys<typeof marketplace>;
+}[];

@@ -9,7 +9,7 @@ import { MutationResult } from "./mutation/mutation-result";
 import { useModalFocus } from "../hooks/use-modal-focus";
 import { startUninstall } from "../lib/api";
 import type { ScopeId, UpdateViewSkill } from "../lib/types";
-import { ATTACHMENT_LABELS } from "../lib/inventory-view";
+import { ATTACHMENT_KEYS } from "../lib/inventory-view";
 import { isNativeSkillSource } from "../lib/marketplace";
 import { taskEventDriver, useMutation } from "../lib/mutation";
 import { useCliCommandPreview } from "../hooks/use-cli-commands";
@@ -188,7 +188,7 @@ export function UninstallDialog({
                                 {attachment.agentName}
                               </span>
                               <span className="ml-1 text-muted-foreground">
-                                {t(ATTACHMENT_LABELS[attachment.mode])}
+                                {t(ATTACHMENT_KEYS[attachment.mode])}
                               </span>
                               <span className="mono ml-1 text-muted-foreground">
                                 {attachment.path}

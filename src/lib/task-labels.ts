@@ -2,7 +2,7 @@ import type { LeafKeys } from "../i18n/catalog";
 import type { mutation } from "../i18n/locales/zh-CN/mutation";
 import type { TaskPhase, TaskSkillStatus } from "./types";
 
-export const TASK_PHASE_LABELS = {
+export const TASK_PHASE_KEYS = {
   preparing: "phase.preparing",
   cloning: "phase.cloning",
   backup: "phase.backup",

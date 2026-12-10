@@ -15,7 +15,7 @@ import type {
   UpdateSourceResult,
   UpdateState,
 } from "./lib/types";
-import { formatEpochDateTime } from "./lib/update-view";
+import { formatEpochDateTime } from "./i18n/format";
 import {
   createFakeBackend,
   type FakeBackendData,

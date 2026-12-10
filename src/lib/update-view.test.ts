@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import i18n from "../i18n";
 import type {
   AnomalyGroup,
   AnomalySummary,
@@ -12,7 +13,6 @@ import type {
 import {
   applyUpdateReport,
   computeUpdateSummary,
-  formatEpochDateTime,
   markSkillsCurrent,
   mergeUpdateReports,
   selectUpdateDialog,
@@ -20,6 +20,7 @@ import {
   updateBadgeTitle,
   withUpdateAnomalies,
 } from "./update-view";
+import { formatEpochDateTime } from "../i18n/format";
 import {
   attachment,
   claudeAgent,
@@ -185,9 +186,9 @@ describe("withUpdateAnomalies", () => {
     );
 
     expect(view.pathMissing.count).toBe(1);
-    expect(view.pathMissing.examples).toEqual(["alpha · 源路径缺失"]);
+    expect(view.pathMissing.examples).toEqual(["alpha"]);
     expect(view.checkFailed.count).toBe(2);
-    expect(view.checkFailed.examples).toEqual(["beta · 检查失败", "gamma · 检查失败"]);
+    expect(view.checkFailed.examples).toEqual(["beta", "gamma"]);
     expect(view.total).toBe(6);
   });
 });
@@ -254,6 +255,7 @@ describe("computeUpdateSummary", () => {
 
 describe("badges and formatting", () => {
   it("builds update tooltips", () => {
+    const t = i18n.getFixedT("zh-CN", "update");
     const failed = {
       ...skill("alpha", { update: "error" }),
       updateResult: updateResult("alpha", "error", {
@@ -262,9 +264,9 @@ describe("badges and formatting", () => {
         error: { code: "network.offline", message: "无法连接 GitHub", retryable: true },
       }),
     };
-    const title = updateBadgeTitle(failed, (key) => key);
+    const title = updateBadgeTitle(failed, t);
     expect(title).toContain("无法连接 GitHub");
-    expect(title).toContain("上次结果：state.update");
+    expect(title).toContain("上次结果：可更新");
     expect(title).toContain("缓存");
 
     const missing = {
@@ -273,7 +275,7 @@ describe("badges and formatting", () => {
         note: "来源中已找不到记录的 skillPath。",
       }),
     };
-    expect(updateBadgeTitle(missing, (key) => key)).toContain("找不到");
+    expect(updateBadgeTitle(missing, t)).toContain("找不到");
   });
 
   it("formats epoch times deterministically and handles invalid values", () => {

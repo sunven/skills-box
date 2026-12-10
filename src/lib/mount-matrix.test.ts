@@ -140,19 +140,19 @@ describe("buildMatrix", () => {
     expect(model.rows[0]?.cells[0]).toMatchObject({
       mode: "missing",
       action: "attach",
-      reason: null,
+      reasonKey: null,
     });
     expect(model.rows[1]?.cells[0]).toMatchObject({
       action: "none",
-      reason: "未受管 Skill 不能挂载",
+      reasonKey: "reason.unmanaged",
     });
     expect(model.rows[2]?.cells[0]).toMatchObject({
       action: "none",
-      reason: "仅副本 Skill 缺少 canonical",
+      reasonKey: "reason.copyOnly",
     });
     expect(model.rows[3]?.cells[0]).toMatchObject({
       action: "none",
-      reason: "缺少 canonical 目录",
+      reasonKey: "reason.missingCanonical",
     });
   });
 
@@ -169,12 +169,12 @@ describe("buildMatrix", () => {
     expect(model.rows[0]?.cells[0]).toMatchObject({
       mode: "broken",
       action: "none",
-      reason: "断链；先处理异常",
+      reasonKey: "reason.broken",
     });
     expect(model.rows[1]?.cells[0]).toMatchObject({
       mode: "native",
       action: "none",
-      reason: "共享 canonical，不单独挂载",
+      reasonKey: "reason.native",
     });
   });
 

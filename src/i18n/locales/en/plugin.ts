@@ -83,11 +83,11 @@ export const plugin = {
     sourceUrl: "JSON URL",
     empty: "No marketplaces yet; add a local source or Git repository to start browsing",
     searchNote:
-      "Search covers configured marketplaces only; installation records are kept even when a marketplace is missing",
+      "Search covers configured marketplaces only; lock entries are kept even when a marketplace is missing",
   },
   marketDetail: {
     declarations: "Marketplace declarations: {{list}}",
-    declarationFallback: "Shared cache; no declarations found",
+    declarationFallback: "Shared canonical store; no declarations found",
     reference: "Branch / tag: {{value}}",
     sparsePaths: "Partial directories: {{list}}",
     syncBlocked:
@@ -105,7 +105,8 @@ export const plugin = {
     installed: "Installed / pending verification",
     absent: "Not installed",
   },
-  pluginCount: "{{count}} plugins",
+  pluginCount_one: "{{count}} plugin",
+  pluginCount_other: "{{count}} plugins",
   empty: {
     noMatchTitle: "No matching plugins",
     noMatchHint: "Adjust the search term or the installation-state filter",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   initialMutationState,
   mutationHeadingKey,
+  mutationRowLabel,
   mutationRunReducer,
   normalizePromiseResult,
   normalizeTaskResult,
@@ -73,6 +74,85 @@ describe("mutation normalization", () => {
         backupPath: undefined,
       },
     ]);
+  });
+
+  it("keeps batch row labels untranslated until render", () => {
+    const result = normalizeTaskResult({
+      action: "update",
+      overall: "partial",
+      skills: [],
+      warnings: [],
+      startedAt: 1,
+      finishedAtEpochMs: 2,
+      batch: {
+        action: "copy_to_project",
+        rows: [
+          {
+            key: "k1",
+            skillId: "s1",
+            name: "alpha",
+            agentId: "a1",
+            agentName: "Claude Code",
+            eligible: true,
+            reason: null,
+            localModification: "clean",
+            deletesCopy: false,
+            paths: [],
+            operation: "attach",
+            status: "success",
+            error: null,
+            backupPath: null,
+          },
+          {
+            key: "k2",
+            skillId: "s2",
+            name: "beta",
+            agentId: null,
+            agentName: null,
+            eligible: true,
+            reason: null,
+            localModification: "clean",
+            deletesCopy: false,
+            paths: [],
+            operation: "copy",
+            status: "not_executed",
+            error: null,
+            backupPath: null,
+          },
+        ],
+      },
+    });
+
+    expect(result.rows).toEqual([
+      {
+        name: "alpha",
+        rowKey: "k1",
+        tag: { kind: "agent", agentName: "Claude Code" },
+        status: "success",
+        statusKey: "row.attached",
+        error: undefined,
+        reason: undefined,
+        reasonKey: undefined,
+        backupPath: undefined,
+      },
+      {
+        name: "beta",
+        rowKey: "k2",
+        tag: { kind: "copy" },
+        status: "skipped",
+        statusKey: "row.not_executed",
+        error: undefined,
+        reason: undefined,
+        reasonKey: "row.notExecutedFallback",
+        backupPath: undefined,
+      },
+    ]);
+    expect(mutationRowLabel(result.rows[0]!, "Copy to project")).toBe(
+      "alpha · Claude Code",
+    );
+    expect(mutationRowLabel(result.rows[1]!, "Copy to project")).toBe(
+      "beta · Copy to project",
+    );
   });
 
   it("derives a native outcome from its rows", () => {

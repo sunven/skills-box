@@ -1,19 +1,24 @@
 import { Download, Star } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 
 export function MarketplaceStats({ stars, downloads }: {
   stars: number | null;
   downloads: number | null;
 }) {
+  const { t } = useTranslation("marketplace");
   return (
     <div className="marketplace-stats">
-      {[
-        { label: "收藏", count: stars, Icon: Star },
-        { label: "下载量", count: downloads, Icon: Download },
-      ].map(({ label, count, Icon }) => {
-        const description = `${label}：${count === null ? "平台未提供" : formatNumber(count)}`;
+      {([
+        { labelKey: "stats.stars", count: stars, Icon: Star },
+        { labelKey: "stats.downloads", count: downloads, Icon: Download },
+      ] as const).map(({ labelKey, count, Icon }) => {
+        const description = t("stats.description", {
+          label: t(labelKey),
+          value: count === null ? t("stats.unavailable") : formatNumber(count),
+        });
         return (
-          <span key={label} role="group" aria-label={description} title={description}>
+          <span key={labelKey} role="group" aria-label={description} title={description}>
             <Icon aria-hidden="true" />
             {count === null ? "—" : formatNumber(count)}
           </span>

@@ -94,7 +94,8 @@ export const install = {
   },
   cancelPreview: "Cancel preview",
   previewCancelled: "Preview cancelled; you can start again.",
-  skillCount: "· {{count}} skills",
+  skillCount_one: "· {{count}} skill",
+  skillCount_other: "· {{count}} skills",
   search: {
     label: "Search skills to install",
     placeholder: "Search name or description",
@@ -127,7 +128,7 @@ export const install = {
   filter: {
     noMatch: "No matching skills",
     showing: "Showing {{shown}}/{{total}} skills",
-    selected: " · {{count}} selected",
+    selected: " · {{num}} selected",
   },
   selectSkill: "Select {{name}}",
   selectAgent: "Select {{name}}",
@@ -149,7 +150,7 @@ export const install = {
   },
   onlyUnmanagedNote: "The directory contains only unmanaged skills; unchecked by default",
   noTargets: {
-    project: "No target agent is available; the install will only write the project canonical store.",
+    project: "No agents are available; the install will only write the project canonical store.",
     global: "No agent was detected; the install will only write the shared canonical store.",
   },
   flagNote: {
@@ -162,7 +163,7 @@ export const install = {
   confirm: {
     scope: "Scope",
     source: "Source",
-    skills: "{{count}} · {{list}}",
+    skills: "{{num}} · {{list}}",
     targetPaths: "Target paths",
     sharedAgentsNote:
       "Agents of the shared canonical store ({{list}}) read the shared directory directly.",

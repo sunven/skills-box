@@ -1,7 +1,7 @@
 import type { ProjectEntry } from "../lib/types";
 import i18n from "../i18n";
 import {
-  pluginActionLabels,
+  pluginActionKeys,
   pluginContextLabelParts,
   globalPluginContext,
   type PluginContext,
@@ -41,7 +41,7 @@ export function nativePluginFixture(
       fingerprint: "fixture-1",
       sourceKinds:
         host === "codex" ? ["local", "git"] : ["local", "git", "url"],
-      capabilities: (Object.keys(pluginActionLabels) as PluginAction[])
+      capabilities: (Object.keys(pluginActionKeys) as PluginAction[])
         .filter((a) => a !== (host === "codex" ? "update" : "reinstall"))
         .map((action) => ({ action, blockedReason: null })),
       warnings: [],

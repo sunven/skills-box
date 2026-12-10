@@ -18,7 +18,7 @@ import { useModalFocus } from "../hooks/use-modal-focus";
 import { useBatchOperation } from "../hooks/use-batch-operation";
 import { asAppError, fallbackError } from "../lib/api";
 import {
-  BATCH_ACTION_LABELS,
+  BATCH_ACTION_KEYS,
   batchTargetLabel,
   type BatchAction,
 } from "../lib/batch";
@@ -73,7 +73,7 @@ export function BatchDialog({
   const action: BatchAction = canChooseRemoval && uninstallMode === "agents" ? "uninstall_agents"
     : canChooseTarget && targetScope === "project" ? "copy_to_project" : selection.action;
   const isAgentRemoval = action === "uninstall_agents";
-  const actionLabel = action === "uninstall" ? t("actionLabelFull") : t(BATCH_ACTION_LABELS[action]);
+  const actionLabel = action === "uninstall" ? t("actionLabelFull") : t(BATCH_ACTION_KEYS[action]);
   const isCopy = action === "copy_to_project";
   const isRestore = action === "restore";
   const isClean = action === "clean_records";
@@ -161,7 +161,7 @@ export function BatchDialog({
               {t("title", {
                 action: canChooseRemoval
                   ? t("action.uninstall")
-                  : t(BATCH_ACTION_LABELS[action]),
+                  : t(BATCH_ACTION_KEYS[action]),
               })}
             </h2>
             <p className="modal-sub">
@@ -169,7 +169,7 @@ export function BatchDialog({
                 ? t("sub.copyToProject")
                 : scopeLabel ?? (scope === "global" ? t("global") : t("project"))}{" "}
               · {t("sub.selected", {
-                count: selection.skills.length,
+                num: selection.skills.length,
                 unit: isClean ? t("sub.records") : t("sub.skills"),
               })}
               {hasAgents ? t("sub.agents", { count: agentIds.length }) : ""}
@@ -561,7 +561,7 @@ export function BatchDialog({
                     ? t("submit.restore", { count: candidates.length })
                     : t("submit.confirm", {
                         action: actionLabel,
-                        count: candidates.length,
+                        num: candidates.length,
                       })}</Button>
                 <CommandHelp label={t("commandHelp")}>
                   {loading ? <p className="text-xs text-muted-foreground">{t("loading")}</p> :

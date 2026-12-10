@@ -21,4 +21,18 @@ export const update = {
     unknown: "本地改动?",
     noneDetected: "未检测到改动",
   },
+  badge: {
+    pathMissingNote: "来源中已找不到该 skill，可能已被删除或移动。",
+    cached: "缓存结果",
+    lastSuccess: "上次成功检查：{{time}}",
+    prevResult: "上次结果：{{state}}",
+  },
+  detail: {
+    copyOnly: "仅副本没有 canonical 目录，不可更新。",
+    localModified: "检测到本地改动，需确认后单独更新。",
+    localUnknown: "无法确认本地改动，需确认后单独更新。",
+    pathMissing: "来源中已找不到该 skill，更新已禁用。",
+    checkFailed: "检查失败，保留上次结果。",
+    unableToCheck: "无法检查更新。",
+  },
 } as const;

@@ -20,12 +20,18 @@ export interface MatrixColumn {
 
 export type MatrixCellMode = AgentAttachment["mode"] | "missing";
 
+/** The `reason.*` half of the attachment catalog, which a cell may name. */
+export type AttachmentReasonKey = Extract<
+  LeafKeys<typeof attachment>,
+  `reason.${string}`
+>;
+
 export interface MatrixCell {
   mode: MatrixCellMode;
   attachment: AgentAttachment | null;
   action: "attach" | "detach" | "none";
-  /** Chinese explanation shown in the cell tooltip when the cell is read-only. */
-  reason: string | null;
+  /** Catalog key for the read-only tooltip; the view translates it at render. */
+  reasonKey: AttachmentReasonKey | null;
 }
 
 export interface MatrixRow {
@@ -106,7 +112,7 @@ function cellFor(
         mode: "broken",
         attachment,
         action: "none",
-        reason: "断链；先处理异常",
+        reasonKey: "reason.broken",
       };
     }
     if (attachment.mode === "native") {
@@ -114,7 +120,7 @@ function cellFor(
         mode: "native",
         attachment,
         action: "none",
-        reason: "共享 canonical，不单独挂载",
+        reasonKey: "reason.native",
       };
     }
     if (attachment.detachable) {
@@ -122,14 +128,14 @@ function cellFor(
         mode: attachment.mode,
         attachment,
         action: "detach",
-        reason: null,
+        reasonKey: null,
       };
     }
     return {
       mode: attachment.mode,
       attachment,
       action: "none",
-      reason: "当前挂载不可断开",
+      reasonKey: "reason.notDetachable",
     };
   }
 
@@ -138,7 +144,7 @@ function cellFor(
       mode: "missing",
       attachment: null,
       action: "none",
-      reason: "未受管 Skill 不能挂载",
+      reasonKey: "reason.unmanaged",
     };
   }
   if (skill.management === "copy_only") {
@@ -146,7 +152,7 @@ function cellFor(
       mode: "missing",
       attachment: null,
       action: "none",
-      reason: "仅副本 Skill 缺少 canonical",
+      reasonKey: "reason.copyOnly",
     };
   }
   if (!skill.canonicalPath) {
@@ -154,14 +160,14 @@ function cellFor(
       mode: "missing",
       attachment: null,
       action: "none",
-      reason: "缺少 canonical 目录",
+      reasonKey: "reason.missingCanonical",
     };
   }
   return {
     mode: "missing",
     attachment: null,
     action: "attach",
-    reason: null,
+    reasonKey: null,
   };
 }
 

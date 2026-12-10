@@ -1,4 +1,5 @@
 import type { LeafKeys } from "../i18n/catalog";
+import type { app } from "../i18n/locales/zh-CN/app";
 import type { attachment } from "../i18n/locales/zh-CN/attachment";
 import type { update } from "../i18n/locales/zh-CN/update";
 import type {
@@ -6,6 +7,7 @@ import type {
   AgentOrigin,
   InventoryAgent,
   InventorySkill,
+  LocalModification,
   UpdateState,
   UpdateViewSkill,
 } from "./types";
@@ -19,6 +21,17 @@ export type StatusFilter =
   | "anomaly"
   | "unmanaged";
 
+export type StatusFilterKey = Extract<
+  LeafKeys<typeof app>,
+  `statusFilter.${string}`
+>;
+export type SortOptionKey = Extract<LeafKeys<typeof app>, `sort.${string}`>;
+export type SourceLabelKey = Extract<LeafKeys<typeof app>, "sourceUnknown">;
+export type LocalModificationKey = Extract<
+  LeafKeys<typeof update>,
+  `localModification.${string}`
+>;
+
 /** Sentinel used by the source filter for skills without a lock source. */
 export const UNKNOWN_SOURCE = "__unknown__";
 
@@ -31,7 +44,10 @@ export interface InventoryFilters {
 
 export interface SourceOption {
   value: string;
+  /** Raw upstream label (the source string itself). */
   label: string;
+  /** Catalog key overriding `label` for sentinel rows (source unknown). */
+  labelKey: SourceLabelKey | null;
   count: number;
 }
 
@@ -47,19 +63,25 @@ export interface AgentOption {
 
 export type StatusCounts = Record<StatusFilter, number>;
 
-export const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "update", label: "可更新" },
-  { value: "current", label: "已是最新" },
-  { value: "unknown", label: "未知" },
-  { value: "anomaly", label: "异常" },
-  { value: "unmanaged", label: "未受管" },
+export const STATUS_FILTERS: Array<{
+  value: StatusFilter;
+  labelKey: StatusFilterKey;
+}> = [
+  { value: "all", labelKey: "statusFilter.all" },
+  { value: "update", labelKey: "statusFilter.update" },
+  { value: "current", labelKey: "statusFilter.current" },
+  { value: "unknown", labelKey: "statusFilter.unknown" },
+  { value: "anomaly", labelKey: "statusFilter.anomaly" },
+  { value: "unmanaged", labelKey: "statusFilter.unmanaged" },
 ];
 
-export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "recent", label: "最近更新" },
-  { value: "name", label: "名称" },
-  { value: "source", label: "来源" },
+export const SORT_OPTIONS: Array<{
+  value: SortKey;
+  labelKey: SortOptionKey;
+}> = [
+  { value: "recent", labelKey: "sort.recent" },
+  { value: "name", labelKey: "sort.name" },
+  { value: "source", labelKey: "sort.source" },
 ];
 
 export const UPDATE_STATE_KEYS = {
@@ -70,7 +92,7 @@ export const UPDATE_STATE_KEYS = {
   path_missing: "state.path_missing",
 } as const satisfies Record<UpdateState, LeafKeys<typeof update>>;
 
-export const ATTACHMENT_LABELS = {
+export const ATTACHMENT_KEYS = {
   link: "mode.link",
   copy: "mode.copy",
   native: "mode.native",
@@ -80,14 +102,11 @@ export const ATTACHMENT_LABELS = {
   LeafKeys<typeof attachment>
 >;
 
-export const LOCAL_MODIFICATION_LABELS: Record<
-  InventorySkill["localModification"],
-  string
-> = {
-  clean: "干净",
-  modified: "本地改动",
-  unknown: "本地改动?",
-};
+export const LOCAL_MODIFICATION_KEYS = {
+  clean: "localModification.clean",
+  modified: "localModification.modified",
+  unknown: "localModification.unknown",
+} as const satisfies Record<LocalModification, LocalModificationKey>;
 
 export function defaultFilters(): InventoryFilters {
   return { query: "", source: "all", agent: "all", status: "all" };
@@ -230,13 +249,18 @@ export function computeSourceOptions(skills: InventorySkill[]): SourceOption[] {
   return [...counts.entries()]
     .map(([value, count]) => ({
       value,
-      label: value === UNKNOWN_SOURCE ? "来源未知" : value,
+      label: value,
+      labelKey: value === UNKNOWN_SOURCE ? ("sourceUnknown" as const) : null,
       count,
     }))
-    .sort(
-      (left, right) =>
-        right.count - left.count || left.label.localeCompare(right.label),
-    );
+    .sort((left, right) => {
+      const byCount = right.count - left.count;
+      if (byCount !== 0) return byCount;
+      // The unknown-source sentinel sorts after named sources on ties.
+      if (left.labelKey && !right.labelKey) return 1;
+      if (!left.labelKey && right.labelKey) return -1;
+      return left.label.localeCompare(right.label);
+    });
 }
 
 export function computeAgentOptions(
@@ -295,13 +319,6 @@ export function uniqueAttachments(skill: InventorySkill): AgentAttachment[] {
 export function formatUpdatedAt(value: string | null): string {
   if (!value) return "—";
   return value.slice(0, 10);
-}
-
-export function formatEpochMs(value: number | null): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toISOString().slice(0, 10);
 }
 
 export function shortHash(hash: string, length = 12): string {

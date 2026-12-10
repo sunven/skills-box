@@ -5,6 +5,7 @@ import { detail } from "./detail";
 import { discovery } from "./discovery";
 import { environment } from "./environment";
 import { install } from "./install";
+import { marketplace } from "./marketplace";
 import { mutation } from "./mutation";
 import { nav } from "./nav";
 import { plugin } from "./plugin";
@@ -21,6 +22,7 @@ export const zhCN = {
   discovery,
   environment,
   install,
+  marketplace,
   mutation,
   nav,
   plugin,

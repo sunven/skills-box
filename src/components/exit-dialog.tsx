@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, LogOut, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { useModalFocus } from "../hooks/use-modal-focus";
-import { MUTATION_KIND_LABELS as KIND_LABELS } from "../lib/mutation";
+import { MUTATION_KIND_KEYS } from "../lib/mutation";
 import type { ActiveMutationInfo } from "../lib/types";
 
 interface ExitDialogProps {
@@ -46,8 +46,8 @@ export function ExitDialog({
 
   const native = info?.kind === "native_plugin" || info?.kind === "independent_mcp";
   const title = info
-    ? `${t(KIND_LABELS[info.kind])}任务正在运行`
-    : "变更任务正在运行";
+    ? t("exit.titleRunning", { kind: t(MUTATION_KIND_KEYS[info.kind]) })
+    : t("exit.titleGeneric");
 
   return (
     <div
@@ -120,7 +120,7 @@ export function ExitDialog({
             >
               <p>
                 <span className="text-muted-foreground">任务：</span>
-                <strong>{t(KIND_LABELS[info.kind])}</strong>
+                <strong>{t(MUTATION_KIND_KEYS[info.kind])}</strong>
               </p>
               <p className="mt-1 break-all">
                 <span className="text-muted-foreground">{native ? "目标：" : "Skill："}</span>

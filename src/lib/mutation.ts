@@ -1,5 +1,6 @@
 import type { LeafKeys } from "../i18n/catalog";
 import type { mutation } from "../i18n/locales/zh-CN/mutation";
+import i18n from "../i18n";
 import {
   batchTargetLabel,
   BATCH_SUCCESS_KEYS,
@@ -30,7 +31,7 @@ import type {
 import { refreshMutationQueries } from "./mutation-refresh";
 import type { MutationRefreshOptions } from "./mutation-refresh";
 
-export const MUTATION_KIND_LABELS = {
+export const MUTATION_KIND_KEYS = {
   native_plugin: "kind.native_plugin",
   independent_mcp: "kind.independent_mcp",
   install: "kind.install",
@@ -66,8 +67,18 @@ export type MutationRowLabelKey = Extract<
   `row.${string}`
 >;
 
+/** Untranslated row tag parts; the view composes the label at render time. */
+export type MutationRowTag =
+  | { kind: "agent"; agentName: string }
+  | { kind: "copy" };
+
 export interface MutationRow {
+  /** Bare skill or target name as authored upstream. */
   name: string;
+  /** Stable identity from `BatchTarget.key`; batch rows only. */
+  rowKey?: string;
+  /** Untranslated suffix tag; composed into the label at render time. */
+  tag?: MutationRowTag;
   /** Normalized tone used for colors and retry eligibility. */
   status: MutationRowStatus;
   /** Catalog key for the row outcome; the view translates it at render. */
@@ -75,7 +86,10 @@ export interface MutationRow {
   /** Original CLI status; native rows leave it unset. */
   taskStatus?: TaskSkillStatus;
   error?: AppError;
+  /** Upstream reason text; it outranks the catalog fallback. */
   reason?: string;
+  /** Catalog fallback for `reason`; the view translates it at render. */
+  reasonKey?: MutationRowLabelKey;
   backupPath?: string;
 }
 
@@ -138,13 +152,34 @@ function normalizedRowStatus(status: TaskSkillStatus): MutationRowStatus {
   }
 }
 
+/**
+ * Display label for one result row. `copyTag` is translated by the caller at
+ * render time; the row keeps its parts untranslated until then (ADR-0045).
+ */
+export function mutationRowLabel(row: MutationRow, copyTag: string): string {
+  return batchTargetLabel(
+    {
+      name: row.name,
+      agentName: row.tag?.kind === "agent" ? row.tag.agentName : null,
+      operation: row.tag?.kind === "copy" ? "copy" : undefined,
+    },
+    copyTag,
+  );
+}
+
 export function normalizeTaskResult(result: TaskResult): MutationResultView {
   return {
     outcome: result.overall,
     batch: result.batch,
     rows: result.batch
       ? result.batch.rows.map((row) => ({
-          name: batchTargetLabel(row),
+          name: row.name,
+          rowKey: row.key,
+          tag: row.agentName
+            ? ({ kind: "agent", agentName: row.agentName } as const)
+            : row.operation === "copy"
+              ? ({ kind: "copy" } as const)
+              : undefined,
           status:
             row.status === "not_executed" ? ("skipped" as const) : row.status,
           statusKey:
@@ -156,10 +191,11 @@ export function normalizeTaskResult(result: TaskResult): MutationResultView {
                   ? "row.skipped"
                   : "row.not_executed",
           error: row.error ?? undefined,
-          reason:
+          reason: row.reason ?? undefined,
+          reasonKey:
             row.status === "not_executed"
-              ? (row.reason ?? "批量操作已停止，此目标尚未执行。")
-              : (row.reason ?? undefined),
+              ? ("row.notExecutedFallback" as const)
+              : undefined,
           backupPath: row.backupPath ?? undefined,
         }))
       : result.skills.map((skill) => ({
@@ -564,7 +600,9 @@ export function useMutation(options: MutationOptions): MutationHandle {
   );
 
   const cancel = useCallback(
-    async (fallbackMessage = "无法取消任务。") => {
+    async (fallbackMessage?: string) => {
+      const message =
+        fallbackMessage ?? i18n.t("fallback.cancel", { ns: "mutation" });
       const current = stateRef.current;
       if (!current.running || !current.taskId || current.cancelling) return;
       const seq = runSeq.current;
@@ -579,14 +617,14 @@ export function useMutation(options: MutationOptions): MutationHandle {
         if (!ack.accepted) {
           dispatch({
             type: "cancelRejected",
-            message: ack.message ?? fallbackMessage,
+            message: ack.message ?? message,
           });
         }
       } catch (error) {
         if (!isCurrent()) return;
         dispatch({
           type: "cancelFailed",
-          error: asAppError(error) ?? fallbackError(fallbackMessage),
+          error: asAppError(error) ?? fallbackError(message),
         });
       } finally {
         if (isCurrent()) dispatch({ type: "cancelling", value: false });

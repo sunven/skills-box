@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { asAppError, listClawhubSkills, searchClawhubSkills } from "../lib/api";
@@ -56,6 +57,7 @@ export function ClawHubPage({
   onInstallOpenChange,
   sourceSwitch,
 }: Props) {
+  const { t } = useTranslation("marketplace");
   const [session, setSession] = useMarketplaceSession("clawhub", initialSession);
   const listRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -142,7 +144,7 @@ export function ClawHubPage({
   const searchResult = search.data ?? retained?.result;
   const searchKeyword = search.data ? session.submitted : retained?.keyword ?? session.submitted;
   const sortLabel = (sort: ClawHubSort) =>
-    clawhubSorts.find((option) => option.value === sort)!.label;
+    t(clawhubSorts.find((option) => option.value === sort)!.labelKey);
 
   function submitSearch() {
     const keyword = session.input.trim();
@@ -198,7 +200,7 @@ export function ClawHubPage({
                   setSession((value) => ({ ...value, sort: option.value, scroll: 0 }));
                 }}
               >
-                {option.label}
+                {t(option.labelKey)}
               </Button>
             ))}
           </div>

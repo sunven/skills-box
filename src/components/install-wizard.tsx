@@ -839,7 +839,7 @@ export function InstallWizard({
                         shown: visibleSkills.length,
                         total: normalSkills.length,
                       })}
-                  {t("filter.selected", { count: selected.size })}
+                  {t("filter.selected", { num: selected.size })}
                 </p>
               ) : null}
 
@@ -1029,7 +1029,7 @@ export function InstallWizard({
                 <dt>Skill</dt>
                 <dd>
                   {t("confirm.skills", {
-                    count: effectiveNames.length,
+                    num: effectiveNames.length,
                     list: effectiveNames.join(t("sep.clause")) || "—",
                   })}
                 </dd>

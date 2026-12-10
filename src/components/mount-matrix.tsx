@@ -21,8 +21,8 @@ import {
   detachAgent,
 } from "../lib/api";
 import {
-  ATTACHMENT_LABELS,
-  LOCAL_MODIFICATION_LABELS,
+  ATTACHMENT_KEYS,
+  LOCAL_MODIFICATION_KEYS,
 } from "../lib/inventory-view";
 import {
   buildMatrix,
@@ -223,6 +223,7 @@ export function MountMatrix({
   onSelect,
 }: MountMatrixProps) {
   const { t } = useTranslation("attachment");
+  const { t: tUpdate } = useTranslation("update");
   const [gapsOnly, setGapsOnly] = useState(false);
   const [sort, setSort] = useState<MatrixSort>("name");
   const [target, setTarget] = useState<MatrixTarget | null>(null);
@@ -357,10 +358,10 @@ export function MountMatrix({
                     mode,
                     attachment: null,
                     action: "none",
-                    reason: null,
+                    reasonKey: null,
                   }}
                 />
-                {t(ATTACHMENT_LABELS[mode])}
+                {t(ATTACHMENT_KEYS[mode])}
               </span>
             ))}
             <span>
@@ -467,7 +468,7 @@ export function MountMatrix({
                         {row.skill.management !== "unmanaged" &&
                         row.skill.localModification !== "clean" ? (
                           <span className="skill-note" data-tone="warning">
-                            {LOCAL_MODIFICATION_LABELS[row.skill.localModification]}
+                            {tUpdate(LOCAL_MODIFICATION_KEYS[row.skill.localModification])}
                           </span>
                         ) : null}
                       </span>
@@ -476,8 +477,9 @@ export function MountMatrix({
                   {row.cells.map((cell, index) => {
                     const column = model.columns[index]!;
                     const label = t(matrixCellKey(cell));
+                    const reason = cell.reasonKey ? t(cell.reasonKey) : null;
                     const title =
-                      cell.reason ??
+                      reason ??
                       (actionsDisabled ? "当前无法开始写入操作" : label);
                     return (
                       <td key={column.agentId}>
@@ -489,7 +491,7 @@ export function MountMatrix({
                           data-testid={`matrix-cell-${row.skill.name}-${column.agentId}`}
                           disabled={cell.action === "none" || actionsDisabled}
                           title={title}
-                          aria-label={`${row.skill.name} · ${column.displayName}：${label}${cell.reason ? `，${cell.reason}` : ""}`}
+                          aria-label={`${row.skill.name} · ${column.displayName}：${label}${reason ? `，${reason}` : ""}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             openCell(row, column, cell);

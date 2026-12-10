@@ -17,6 +17,7 @@ export const batch = {
   },
   actionLabelFull: "Uninstall",
   title: "Batch {{action}}",
+  batchAction: "Batch {{action}}",
   dialog: {
     close: "Close the batch operation",
   },
@@ -25,22 +26,23 @@ export const batch = {
   unavailable: " (unavailable)",
   sub: {
     copyToProject: "Global → Project",
-    selected: "{{count}} {{unit}} selected",
+    selected: "{{num}} {{unit}} selected",
     records: "records",
     skills: "skills",
-    agents: " · {{count}} agents",
+    agents_one: " · {{count}} agent",
+    agents_other: " · {{count}} agents",
   },
   note: {
     cleanRecords:
-      "Only the listed installation records and their baselines are cleaned; skill files, attachments and discovery history are kept. A backup is taken first; there is no automatic rollback.",
+      "Only the listed lock entries and their baselines are cleaned; skill files, attachments and discovery history are kept. A backup is taken first; there is no automatic rollback.",
     restore:
       "Restores same-named skills from the recorded source's specified branch or tag, or the default branch when no ref was recorded. By default only the shared canonical store is restored; agents can be attached in addition. A backup is taken first; there is no automatic rollback.",
     agentRemoval:
-      "Removes the attachments of the selected Agents while keeping the shared skill bodies and existing installation records. For symbolic links only the link itself is deleted; a backup is created first.",
+      "Removes the attachments of the selected Agents while keeping the shared skill bodies and existing lock entries. For symbolic links only the link itself is deleted; a backup is created first.",
     lastCopy:
-      "This run deletes the last copy of the flagged skills; backups are kept and existing installation records are not cleaned automatically.",
+      "This run deletes the last copy of the flagged skills; backups are kept and existing lock entries are not cleaned automatically.",
     uninstall:
-      "Deletes the listed skills' directories, all Agent attachments, and the existing installation records and local baselines. Unmanaged skills can be uninstalled too; for symbolic links only the link itself is deleted. A backup is created first; there is no automatic rollback.",
+      "Deletes the listed skills' directories, all Agent attachments, and the existing lock entries and local baselines. Unmanaged skills can be uninstalled too; for symbolic links only the link itself is deleted. A backup is created first; there is no automatic rollback.",
     update:
       "Only skills that are locally clean and have an available update are updated; targets are re-checked before writing and backed up first. Existing copy attachments become symbolic links to the shared canonical store.",
   },
@@ -73,15 +75,18 @@ export const batch = {
     shared: "Shared; cannot be operated on independently",
     notDetected: "Not detected",
     additionalAttach: "Additional attach",
-    opCount: "{{count}} skills available",
+    opCount_one: "{{count}} skill available",
+    opCount_other: "{{count}} skills available",
     none: "No agent is available.",
     noneSelected: "Choose the agents to operate on first.",
   },
   changedNotice: "The target state changed and the list was refreshed; please confirm again.",
   loading: "Checking operation targets…",
   summary: {
-    candidates: "{{count}} targets can run",
-    skipped: "{{count}} targets skipped",
+    candidates_one: "{{count}} target can run",
+    candidates_other: "{{count}} targets can run",
+    skipped_one: "{{count}} target skipped",
+    skipped_other: "{{count}} targets skipped",
     copySplit: "{{copies}} copies · {{attaches}} attaches",
   },
   status: {
@@ -117,7 +122,9 @@ export const batch = {
   stopFurther: "Stop remaining operations",
   stopNote: "Remaining operations stop after the current target finishes; completed results are kept.",
   resultCopyNote: "Completed operations are kept; there is no automatic rollback.",
-  historyNote:
+  historyNote_one:
+    "{{count}} successful target from before is kept; this run only retries unfinished targets.",
+  historyNote_other:
     "{{count}} successful targets from before are kept; this run only retries unfinished targets.",
   foot: {
     running: "Executed serially per target",
@@ -130,13 +137,20 @@ export const batch = {
   cancelling: "Waiting for the current target to finish…",
   cancel: "Cancel",
   submit: {
-    clean: "Clean {{count}} records",
-    restore: "Restore {{count}} skills",
-    confirm: "Confirm {{action}} ({{count}})",
+    clean_one: "Clean {{count}} record",
+    clean_other: "Clean {{count}} records",
+    restore_one: "Restore {{count}} skill",
+    restore_other: "Restore {{count}} skills",
+    confirm: "Confirm {{action}} ({{num}})",
   },
   commandHelp: "View the commands that will run",
   noTargetSelected: "Choose operation targets first.",
   noCliReason: "Handled directly by the app; no CLI command runs.",
+  fallbackFailure: "The batch operation did not complete.",
+  fallbackStart: "Could not start the batch operation; preview again.",
+  previewFailed: "Could not preview the operation.",
+  previewExpired: "The preview expired; preview again.",
+  preparingMessage: "Preparing the batch operation…",
   error: {
     pickFolderFailed: "Could not choose the project directory.",
   },

@@ -2,10 +2,12 @@
 //!
 //! Rust reports per-skill upstream states. This module keeps update state
 //! orthogonal to management/local-modification state, forces copy-only and
-//! unmanaged rows to `unknown`, and derives the "更新全部" candidate/skip view.
+//! unmanaged rows to `unknown`, and derives the "Update all" candidate/skip view.
 
+import type { TFunction } from "i18next";
 import type { LeafKeys } from "../i18n/catalog";
 import type { update } from "../i18n/locales/zh-CN/update";
+import { formatEpochDateTime } from "../i18n/format";
 import type {
   AnomalyGroup,
   AnomalySummary,
@@ -45,13 +47,20 @@ export const UPDATE_SKIP_KEYS = {
 
 /** Every leaf of the update catalog; the badge composes several of them. */
 export type UpdateLabelKey = LeafKeys<typeof update>;
-type Translate = (key: UpdateLabelKey) => string;
+/** The `skip.*` half of the update catalog, which names a skip reason. */
+export type UpdateSkipLabelKey = Extract<UpdateLabelKey, `skip.${string}`>;
+/** The `detail.*` half of the update catalog, used as skip-item fallback copy. */
+export type UpdateDetailKey = Extract<UpdateLabelKey, `detail.${string}`>;
+type Translate = TFunction<"update">;
 
 export interface UpdateSkipItem {
   name: string;
   reason: UpdateSkipReason;
-  labelKey: UpdateLabelKey;
-  detail: string;
+  labelKey: UpdateSkipLabelKey;
+  /** Upstream note/error text as produced; wins over `detailKey` at render. */
+  detail: string | null;
+  /** Catalog fallback used when the upstream sent no text. */
+  detailKey: UpdateDetailKey;
 }
 
 export interface UpdateSummary {
@@ -310,14 +319,22 @@ export function updateBadgeTitle(
   if (result.error) parts.push(result.error.message);
   if (result.note) parts.push(result.note);
   if (result.state === "path_missing" && !result.note) {
-    parts.push("来源中已找不到该 skill，可能已被删除或移动。");
+    parts.push(t("badge.pathMissingNote"));
   }
-  if (result.cached) parts.push("缓存结果");
+  if (result.cached) parts.push(t("badge.cached"));
   if (result.lastSuccessAtEpochMs) {
-    parts.push(`上次成功检查：${formatEpochDateTime(result.lastSuccessAtEpochMs)}`);
+    parts.push(
+      t("badge.lastSuccess", {
+        time: formatEpochDateTime(result.lastSuccessAtEpochMs),
+      }),
+    );
   }
   if (result.previousState && result.previousState !== "current") {
-    parts.push(`上次结果：${t(UPDATE_STATE_KEYS[result.previousState])}`);
+    parts.push(
+      t("badge.prevResult", {
+        state: t(UPDATE_STATE_KEYS[result.previousState]),
+      }),
+    );
   }
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -329,12 +346,12 @@ export function withUpdateAnomalies(
   const pathMissing = anomalyGroup(
     skills
       .filter((skill) => skill.update === "path_missing")
-      .map((skill) => `${skill.name} · 源路径缺失`),
+      .map((skill) => skill.name),
   );
   const checkFailed = anomalyGroup(
     skills
       .filter((skill) => skill.update === "error")
-      .map((skill) => `${skill.name} · 检查失败`),
+      .map((skill) => skill.name),
   );
   return {
     ...anomalies,
@@ -351,19 +368,15 @@ export function computeUpdateSummary(skills: UpdateViewSkill[]): UpdateSummary {
   for (const skill of skills) {
     if (skill.management === "unmanaged" || skill.sourceType === "skillhub-pack") continue;
     if (skill.management === "copy_only") {
-      skipped.push(skip(skill, "copy_only", "仅副本没有 canonical 目录，不可更新。"));
+      skipped.push(skip(skill, "copy_only", "detail.copyOnly"));
       continue;
     }
     if (skill.localModification === "modified") {
-      skipped.push(
-        skip(skill, "local_modified", "检测到本地改动，需确认后单独更新。"),
-      );
+      skipped.push(skip(skill, "local_modified", "detail.localModified"));
       continue;
     }
     if (skill.localModification === "unknown") {
-      skipped.push(
-        skip(skill, "local_unknown", "无法确认本地改动，需确认后单独更新。"),
-      );
+      skipped.push(skip(skill, "local_unknown", "detail.localUnknown"));
       continue;
     }
     switch (skill.update) {
@@ -375,7 +388,8 @@ export function computeUpdateSummary(skills: UpdateViewSkill[]): UpdateSummary {
           skip(
             skill,
             "path_missing",
-            skill.updateResult?.note ?? "来源中已找不到该 skill，更新已禁用。",
+            "detail.pathMissing",
+            skill.updateResult?.note ?? null,
           ),
         );
         break;
@@ -384,17 +398,24 @@ export function computeUpdateSummary(skills: UpdateViewSkill[]): UpdateSummary {
           skip(
             skill,
             "error",
-            skill.updateResult?.error?.message ?? "检查失败，保留上次结果。",
+            "detail.checkFailed",
+            skill.updateResult?.error?.message ?? null,
           ),
         );
         break;
       case "unknown": {
-        const note = skill.updateResult?.note ?? "无法检查更新。";
         const reason =
           skill.updateResult?.unknownReason === "not_checked"
             ? "not_checked"
             : "unknown";
-        skipped.push(skip(skill, reason, note));
+        skipped.push(
+          skip(
+            skill,
+            reason,
+            "detail.unableToCheck",
+            skill.updateResult?.note ?? null,
+          ),
+        );
         break;
       }
       case "current":
@@ -408,19 +429,16 @@ export function computeUpdateSummary(skills: UpdateViewSkill[]): UpdateSummary {
 function skip(
   skill: UpdateViewSkill,
   reason: UpdateSkipReason,
-  detail: string,
+  detailKey: UpdateDetailKey,
+  detail: string | null = null,
 ): UpdateSkipItem {
-  return { name: skill.name, reason, labelKey: UPDATE_SKIP_KEYS[reason], detail };
-}
-
-export function formatEpochDateTime(value: number | null): string {
-  if (value == null) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  const pad = (part: number) => String(part).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
-    date.getDate(),
-  )} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return {
+    name: skill.name,
+    reason,
+    labelKey: UPDATE_SKIP_KEYS[reason],
+    detail,
+    detailKey,
+  };
 }
 
 export function anomalyGroup(examples: string[]): AnomalyGroup {

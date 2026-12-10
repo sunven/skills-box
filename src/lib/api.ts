@@ -12,6 +12,7 @@ import type {
   DiscoveryProgress,
 } from "./discovery";
 import { Channel, invoke } from "@tauri-apps/api/core";
+import i18n from "../i18n";
 import type {
   ActiveMutationInfo,
   AppDataKind,
@@ -293,7 +294,9 @@ export function openSkillFile(
  */
 export function openExternalUrl(url: string): Promise<void> {
   if (!/^https:\/\//i.test(url)) {
-    return Promise.reject(new Error("只允许通过 opener 打开 https 链接。"));
+    return Promise.reject(
+      new Error(i18n.t("httpsOnly", { ns: "app" })),
+    );
   }
   return invoke<void>(API_COMMANDS.openExternalUrl, { url });
 }
@@ -631,7 +634,7 @@ export function asAppError(error: unknown): AppError | null {
       };
     }
   }
-  return { message: "未知错误", retryable: false };
+  return { message: i18n.t("unknownError", { ns: "app" }), retryable: false };
 }
 
 /** A client-side fallback with no invented backend code. */

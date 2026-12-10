@@ -1,19 +1,28 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { marketplace as marketplaceCatalog } from "../i18n/locales/zh-CN/marketplace";
 import type { AppError, InventorySkill } from "./types";
 import type { CliCommandPreview } from "./cli-commands";
 
+/** Sort/filter picks; `labelKey` is translated by the view at render. */
 export const marketplaceSortOptions = [
-  { value: "score", label: "全部" },
-  { value: "trending", label: "近期飙升" },
-  { value: "downloads", label: "下载量" },
-  { value: "updated_at", label: "最近上新" },
-] as const;
+  { value: "score", labelKey: "sort.score" },
+  { value: "trending", labelKey: "sort.trending" },
+  { value: "downloads", labelKey: "sort.downloads" },
+  { value: "updated_at", labelKey: "sort.updated_at" },
+] as const satisfies readonly {
+  value: string;
+  labelKey: LeafKeys<typeof marketplaceCatalog>;
+}[];
 export type MarketplaceSort = (typeof marketplaceSortOptions)[number]["value"];
 
 export const marketplaceApiKeyOptions = [
-  { value: "all", label: "不限 API Key" },
-  { value: "required", label: "需要 API Key" },
-  { value: "none", label: "无需 API Key" },
-] as const;
+  { value: "all", labelKey: "apiKey.all" },
+  { value: "required", labelKey: "apiKey.required" },
+  { value: "none", labelKey: "apiKey.none" },
+] as const satisfies readonly {
+  value: string;
+  labelKey: LeafKeys<typeof marketplaceCatalog>;
+}[];
 export type MarketplaceApiKeyFilter = (typeof marketplaceApiKeyOptions)[number]["value"];
 
 export interface MarketplaceCategory {

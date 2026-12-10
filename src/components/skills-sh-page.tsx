@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
+import type { LeafKeys } from "../i18n/catalog";
+import type { marketplace } from "../i18n/locales/zh-CN/marketplace";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { TitlebarBack } from "./app-titlebar";
@@ -11,6 +14,8 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { MarketplaceContentBrowser } from "./marketplace-content-browser";
 import { OfficialLink } from "./official-link";
+
+type MetricKey = Extract<LeafKeys<typeof marketplace>, `metric.${string}`>;
 
 interface Props {
   active: boolean;
@@ -27,9 +32,10 @@ interface SearchState { keyword: string; view: SkillsShView; page: number }
 const initialSearch: SearchState = { keyword: "", view: "all-time", page: 0 };
 
 export function SkillsShPage(props: Props) {
+  const { t } = useTranslation("marketplace");
   const [session, setSession] = useMarketplaceSession("skills-sh", { input: "", search: initialSearch, scroll: 0 });
   const { input, search } = session;
-  const [selected, setSelected] = useState<{ skill: SkillsShSkill; metric: string } | null>(null);
+  const [selected, setSelected] = useState<{ skill: SkillsShSkill; metricKey: MetricKey } | null>(null);
   const listRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const previous = useRef<{ search: SearchState; listing: SkillsShListing } | null>(null);
@@ -51,7 +57,8 @@ export function SkillsShPage(props: Props) {
   const listing = catalog.data ?? fallback?.listing;
   const shownSearch = fallback?.search ?? search;
   const shownView = skillsShViews.find((view) => view.value === shownSearch.view)!;
-  const metric = shownSearch.keyword ? "累计安装量" : shownView.metric;
+  const metricKey: MetricKey = shownSearch.keyword ? "metric.allTime" : shownView.metricKey;
+  const metric = t(metricKey);
   function changeSearch(next: SearchState) {
     if (listRef.current) listRef.current.scrollTop = 0;
     setSession((value) => ({ ...value, search: next, scroll: 0 }));
@@ -60,7 +67,7 @@ export function SkillsShPage(props: Props) {
     const scroll = listRef.current?.scrollTop ?? 0;
     setSession((value) => ({ ...value, scroll }));
     opener.current = button;
-    setSelected({ skill, metric });
+    setSelected({ skill, metricKey });
   }
   return <>
     <main ref={listRef} hidden={selected !== null} className="discovery-page" aria-labelledby="skills-sh-title"
@@ -78,7 +85,7 @@ export function SkillsShPage(props: Props) {
                 setSession((value) => ({ ...value, input: "" }));
                 changeSearch({ keyword: "", view: view.value, page: 0 });
               }}>
-              {view.label}
+              {t(view.labelKey)}
             </Button>)}
           </div>
         </div>
@@ -94,7 +101,7 @@ export function SkillsShPage(props: Props) {
           <Button type="button" variant="ghost" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>刷新目录</Button>
         </form>
         {catalog.isError ? <div className="notice" role="alert">
-          <p>skills.sh 请求失败。{listing ? `保留上次成功结果：${shownSearch.keyword ? `搜索「${shownSearch.keyword}」` : shownView.label}，第 ${shownSearch.page + 1} 页。` : "尚无可显示的结果。"}</p>
+          <p>skills.sh 请求失败。{listing ? `保留上次成功结果：${shownSearch.keyword ? `搜索「${shownSearch.keyword}」` : t(shownView.labelKey)}，第 ${shownSearch.page + 1} 页。` : "尚无可显示的结果。"}</p>
           <p>{asAppError(catalog.error)?.detail}</p>
           <Button variant="outline" size="sm" onClick={() => void catalog.refetch()}>重试</Button>
           <OfficialLink url="https://www.skills.sh/" />
@@ -102,8 +109,12 @@ export function SkillsShPage(props: Props) {
         {catalog.isFetching ? <p role="status">正在加载 skills.sh…</p> : null}
         {listing ? <>
           <p className="text-xs text-muted-foreground">{shownSearch.keyword
-            ? `搜索「${shownSearch.keyword}」 · 返回 ${listing.skills.length} 项（最多 200 项）`
-            : `${shownView.label} · 榜单可浏览 ${formatNumber(listing.total)} 项 · 第 ${listing.page + 1} 页`} · {metric}</p>
+            ? t("summary.boardSearch", { keyword: shownSearch.keyword, num: listing.skills.length })
+            : t("summary.board", {
+                view: t(shownView.labelKey),
+                total: formatNumber(listing.total),
+                page: listing.page + 1,
+              })}{t("summary.metricSuffix", { metric })}</p>
           {shownSearch.keyword && listing.skills.length >= 200 ? <p role="status">已达到搜索返回上限，请缩小搜索范围。</p> : null}
           <div className="marketplace-grid">
             {listing.skills.map((skill) => {
@@ -131,11 +142,12 @@ export function SkillsShPage(props: Props) {
       </div>
     </main>
     {selected ? <SkillsShDetail {...props} key={skillsShKey(selected.skill.coordinate)} skill={selected.skill}
-      metric={selected.metric} onBack={() => setSelected(null)} /> : null}
+      metricKey={selected.metricKey} onBack={() => setSelected(null)} /> : null}
   </>;
 }
 
-function SkillsShDetail({ skill, metric, onBack, ...props }: Props & { skill: SkillsShSkill; metric: string; onBack: () => void }) {
+function SkillsShDetail({ skill, metricKey, onBack, ...props }: Props & { skill: SkillsShSkill; metricKey: MetricKey; onBack: () => void }) {
+  const { t } = useTranslation("marketplace");
   const heading = useRef<HTMLHeadingElement>(null);
   const { installed, collision } = skillsShInstallation(skill, props.snapshot);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
@@ -157,7 +169,7 @@ function SkillsShDetail({ skill, metric, onBack, ...props }: Props & { skill: Sk
         <p className="marketplace-detail-coordinate">{skillsShKey(skill.coordinate)}</p>
         <p className="marketplace-detail-metadata">收录于 skills.sh{skill.gitSource ? ` · GitHub 仓库：${skill.gitSource}` : ` · 来源：${skill.coordinate.source}`}</p>
         <div className="marketplace-detail-links">
-          <span>{metric} {skill.installs == null ? "—" : formatNumber(skill.installs)}</span><OfficialLink url={skill.officialUrl} />
+          <span>{t(metricKey)} {skill.installs == null ? "—" : formatNumber(skill.installs)}</span><OfficialLink url={skill.officialUrl} />
           {skill.gitSource ? <OfficialLink url={`https://github.com/${skill.gitSource}`} label="GitHub 仓库" /> : null}
         </div>
         {!skill.gitSource ? <p className="notice">此来源暂不支持应用内安装，可前往官方页面查看。</p> : null}

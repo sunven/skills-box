@@ -4,7 +4,7 @@ import type { mutation } from "../i18n/locales/zh-CN/mutation";
 import type { AppError, InventoryAgent, LocalModification, ProjectEntry, ScopeId } from "./types";
 
 export type BatchAction = "update" | "uninstall" | "uninstall_agents" | "attach" | "detach" | "copy_to_project" | "clean_records" | "restore";
-export const BATCH_ACTION_LABELS = {
+export const BATCH_ACTION_KEYS = {
   clean_records: "action.clean_records",
   restore: "action.restore",
   update: "action.update",
@@ -77,10 +77,13 @@ export interface BatchResult {
 
 /**
  * Display label for one batch target. `copyTag` is translated by the caller at
- * render time; the default keeps the reference Chinese label for call sites
- * that build view models without a translator (the mutation surface).
+ * render time; the target itself carries no UI copy, so composing the label
+ * stays a pure projection of already-translated parts.
  */
-export function batchTargetLabel(target: BatchTarget, copyTag = "复制到项目"): string {
+export function batchTargetLabel(
+  target: Pick<BatchTarget, "name" | "agentName" | "operation">,
+  copyTag: string,
+): string {
   return target.agentName
     ? `${target.name} · ${target.agentName}`
     : target.operation === "copy" ? `${target.name} · ${copyTag}`

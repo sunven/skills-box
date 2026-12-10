@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderOpen, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { asAppError, cleanAppData, fallbackError, getAppData, previewAppDataCleanup, revealAppData, revealBackup, saveDataPreferences } from "../lib/api";
 import type { AppDataCategory, AppDataCleanupResult, AppDataPreview, AppDataSelection, DataPreferences, AppError } from "../lib/types";
-import { formatEpochDateTime } from "../lib/update-view";
+import { formatEpochDateTime } from "../i18n/format";
 import { formatBytes } from "../lib/skill-content";
 import { useProjectsQuery } from "../hooks/use-projects";
 import { useModalFocus } from "../hooks/use-modal-focus";

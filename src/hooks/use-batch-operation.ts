@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import i18n from "../i18n";
 import {
   asAppError,
   fallbackError,
@@ -144,8 +145,8 @@ export function useBatchOperation(options: BatchOperationOptions) {
   const mutation = useMutation({
     action,
     scope,
-    fallbackFailure: "批量操作未完成。",
-    fallbackStart: "无法开始批量操作，请重新预览。",
+    fallbackFailure: i18n.t("fallbackFailure", { ns: "batch" }),
+    fallbackStart: i18n.t("fallbackStart", { ns: "batch" }),
   });
   const { running, result } = mutation.state;
 
@@ -204,7 +205,9 @@ export function useBatchOperation(options: BatchOperationOptions) {
         updatePreview((state) => ({
           ...state,
           preview: null,
-          error: asAppError(cause) ?? fallbackError("无法预览操作。"),
+          error:
+            asAppError(cause) ??
+            fallbackError(i18n.t("previewFailed", { ns: "batch" })),
         }));
       }
     } finally {
@@ -287,7 +290,9 @@ export function useBatchOperation(options: BatchOperationOptions) {
         if (isCurrent()) {
           updatePreview((current) => ({
             ...current,
-            error: asAppError(cause) ?? fallbackError("预览已失效，请重新预览。"),
+            error:
+              asAppError(cause) ??
+              fallbackError(i18n.t("previewExpired", { ns: "batch" })),
             confirmedDelete: false,
             confirmedCopies: false,
           }));
@@ -326,7 +331,7 @@ export function useBatchOperation(options: BatchOperationOptions) {
     const outcome = await mutation.start(
       taskEventDriver({
         total: candidates.length,
-        message: "正在准备批量操作…",
+        message: i18n.t("preparingMessage", { ns: "batch" }),
         launch: (onEvent) => startBatch(scope, {
           previewId: preview.id,
           revision: preview.revision,

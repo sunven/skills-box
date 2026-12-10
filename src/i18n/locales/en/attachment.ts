@@ -22,4 +22,12 @@ export const attachment = {
     detachAria: "Detach {{name}}",
     detach: "Detach",
   },
+  reason: {
+    broken: "Broken link; resolve the anomaly first",
+    native: "Shared canonical store; not attached separately",
+    notDetachable: "This attachment cannot be detached",
+    unmanaged: "Unmanaged skills cannot be attached",
+    copyOnly: "Copy-only skills have no canonical directory",
+    missingCanonical: "Canonical directory missing",
+  },
 } as const satisfies Catalog<typeof zhCN.attachment>;

@@ -22,7 +22,7 @@ export interface DiscoveryState {
 export interface DiscoveryInstallSeed { source: string; name: string }
 export type DiscoveryFilter = "uninstalled" | "available" | "all" | "new" | "ignored";
 export const discoveryQueryKey = ["discovery"] as const;
-export const installationLabels = {
+export const installationKeys = {
   installed: "installation.installed",
   notInstalled: "installation.not_installed",
   conflict: "installation.conflict",

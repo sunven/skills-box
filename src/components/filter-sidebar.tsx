@@ -1,4 +1,5 @@
 import { RotateCcw, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import { EnvironmentBadge } from "./environment-badge";
 import { EnvironmentMetrics } from "./environment-metrics";
@@ -60,6 +61,7 @@ export function FilterSidebar({
   onRecheck,
   onClose,
 }: FilterSidebarProps) {
+  const { t } = useTranslation("app");
   return (
     <aside aria-label="筛选" className="rail">
       <div className="rail-head">
@@ -89,16 +91,19 @@ export function FilterSidebar({
           {sources.length === 0 ? (
             <p className="filter-note">暂无来源</p>
           ) : (
-            sources.map((source) => (
-              <FilterRow
-                key={source.value}
-                label={source.label}
-                count={source.count}
-                active={activeSource === source.value}
-                onClick={() => onSourceChange(source.value)}
-                title={source.label}
-              />
-            ))
+            sources.map((source) => {
+              const text = source.labelKey ? t(source.labelKey) : source.label;
+              return (
+                <FilterRow
+                  key={source.value}
+                  label={text}
+                  count={source.count}
+                  active={activeSource === source.value}
+                  onClick={() => onSourceChange(source.value)}
+                  title={text}
+                />
+              );
+            })
           )}
         </section>
       </div>

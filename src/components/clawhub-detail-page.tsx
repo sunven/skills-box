@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { useQuery } from "@tanstack/react-query";
 import { TitlebarBack } from "./app-titlebar";
@@ -11,8 +12,8 @@ import {
   clawhubAddress,
   clawhubInitialVersion,
   clawhubKey,
-  clawhubMetricLabels,
-  clawhubVersionLabel,
+  clawhubMetricKeys,
+  clawhubVersionLabelKey,
   type ClawHubAliasDetail,
   type ClawHubCoordinate,
   type ClawHubMetrics as ClawHubMetricsValue,
@@ -205,9 +206,10 @@ export function ClawHubDetailPage({
 }
 
 export function ClawHubMetrics({ metrics }: { metrics: ClawHubMetricsValue }) {
-  const items = clawhubMetricLabels.flatMap(({ key, label }) => {
+  const { t } = useTranslation("marketplace");
+  const items = clawhubMetricKeys.flatMap(({ key, labelKey }) => {
     const count = metrics[key];
-    return count === null ? [] : [{ key, label, count }];
+    return count === null ? [] : [{ key, label: t(labelKey), count }];
   });
   if (items.length === 0) {
     return (
@@ -222,7 +224,7 @@ export function ClawHubMetrics({ metrics }: { metrics: ClawHubMetricsValue }) {
         <span
           key={key}
           role="group"
-          aria-label={`${label}：${formatNumber(count)}`}
+          aria-label={t("stats.description", { label, value: formatNumber(count) })}
         >
           {label} {formatNumber(count)}
         </span>
@@ -232,6 +234,7 @@ export function ClawHubMetrics({ metrics }: { metrics: ClawHubMetricsValue }) {
 }
 
 function NativeBody({ detail, active }: { detail: ClawHubNativeDetail; active: boolean }) {
+  const { t } = useTranslation("marketplace");
   const initial = clawhubInitialVersion(detail);
   const [selected, setSelected] = useState<string | null>(initial);
   const selectedVersion =
@@ -271,7 +274,9 @@ function NativeBody({ detail, active }: { detail: ClawHubNativeDetail; active: b
               >
                 {detail.versions.map((version) => (
                   <option key={version.version} value={version.version}>
-                    {clawhubVersionLabel(version.version, version.version === detail.latestVersion)}
+                    {t(clawhubVersionLabelKey(version.version === detail.latestVersion), {
+                      version: version.version,
+                    })}
                   </option>
                 ))}
               </select>

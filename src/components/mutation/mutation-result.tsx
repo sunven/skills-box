@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { asAppError, fallbackError, revealAppData } from "../../lib/api";
 import {
   mutationHeadingKey,
+  mutationRowLabel,
   type MutationAction,
   type MutationResultView,
   type MutationRow,
@@ -52,7 +53,7 @@ export function MutationResult({
   message,
   testIdPrefix,
   copy,
-  backupLabel = "备份",
+  backupLabel,
   showLog = true,
   showReveal = false,
   retryMode = "none",
@@ -63,7 +64,10 @@ export function MutationResult({
   renderRetry,
 }: MutationResultProps) {
   const { t } = useTranslation("mutation");
+  const { t: tBatch } = useTranslation("batch");
   const [revealError, setRevealError] = useState<string | null>(null);
+  const copyTag = tBatch("target.copyTag");
+  const resolvedBackupLabel = backupLabel ?? t("result.backupLabel");
   const retryNames = result.rows
     .filter((row) => retryableRow(row, retryMode))
     .map((row) => row.name);
@@ -74,7 +78,7 @@ export function MutationResult({
       await revealAppData(kind);
     } catch (error) {
       setRevealError(
-        (asAppError(error) ?? fallbackError("无法打开目录。")).message,
+        (asAppError(error) ?? fallbackError(t("result.revealFailed"))).message,
       );
     }
   };
@@ -101,55 +105,64 @@ export function MutationResult({
       ) : null}
 
       <ul className="mt-2 space-y-2">
-        {result.rows.map((row) => (
-          <li
-            key={row.name}
-            data-testid={`${testIdPrefix}-skill-result`}
-            data-skill-name={row.name}
-            data-skill-status={row.taskStatus ?? row.status}
-            className="rounded-md border border-border px-3 py-2.5"
-          >
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 break-words text-[13px] font-medium">
-                {row.name}
-              </span>
-              <Badge
-                variant={rowBadgeVariant(row.status)}
-                className="ml-auto shrink-0"
-              >
-                {t(row.statusKey)}
-              </Badge>
-              {onRetryRow && !renderRetry && retryableRow(row, retryMode) ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto h-7"
-                  disabled={disabled}
-                  onClick={() => onRetryRow(row.name)}
+        {result.rows.map((row) => {
+          const label = mutationRowLabel(row, copyTag);
+          const reason = row.reason ?? (row.reasonKey ? t(row.reasonKey) : null);
+          return (
+            <li
+              key={row.rowKey ?? row.name}
+              data-testid={`${testIdPrefix}-skill-result`}
+              data-skill-name={row.name}
+              data-skill-status={row.taskStatus ?? row.status}
+              className="rounded-md border border-border px-3 py-2.5"
+            >
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 break-words text-[13px] font-medium">
+                  {label}
+                </span>
+                <Badge
+                  variant={rowBadgeVariant(row.status)}
+                  className="ml-auto shrink-0"
                 >
-                  重试
-                </Button>
+                  {t(row.statusKey)}
+                </Badge>
+                {onRetryRow && !renderRetry && retryableRow(row, retryMode) ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-auto h-7"
+                    disabled={disabled}
+                    onClick={() => onRetryRow(row.name)}
+                  >
+                    {t("result.retry")}
+                  </Button>
+                ) : null}
+              </div>
+              {row.error ? (
+                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                  {row.error.message}
+                  {row.error.detail ? ` · ${row.error.detail}` : ""}
+                </p>
               ) : null}
-            </div>
-            {row.error ? (
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                {row.error.message}
-                {row.error.detail ? ` · ${row.error.detail}` : ""}
-              </p>
-            ) : null}
-            {!row.error && row.reason ? (
-              <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                {row.reason}
-              </p>
-            ) : null}
-            {row.backupPath ? (
-              <p className="mono mt-1 break-all text-muted-foreground">
-                备份：{row.backupPath}
-              </p>
-            ) : null}
-            {renderRetry && retryableRow(row, retryMode) ? renderRetry([row.name], "重试") : null}
-          </li>
-        ))}
+              {!row.error && reason ? (
+                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+                  {reason}
+                </p>
+              ) : null}
+              {row.backupPath ? (
+                <p className="mono mt-1 break-all text-muted-foreground">
+                  {t("result.pathLine", {
+                    label: resolvedBackupLabel,
+                    path: row.backupPath,
+                  })}
+                </p>
+              ) : null}
+              {renderRetry && retryableRow(row, retryMode)
+                ? renderRetry([row.name], t("result.retry"))
+                : null}
+            </li>
+          );
+        })}
       </ul>
 
       {result.warnings.length > 0 ? (
@@ -173,7 +186,10 @@ export function MutationResult({
             data-testid={`${testIdPrefix}-backup-path`}
             className="mono break-all text-muted-foreground"
           >
-            {backupLabel}：{result.backupPath}
+            {t("result.pathLine", {
+              label: resolvedBackupLabel,
+              path: result.backupPath,
+            })}
           </p>
         ) : null}
         {showLog && result.logPath ? (
@@ -181,7 +197,10 @@ export function MutationResult({
             data-testid={`${testIdPrefix}-log-path`}
             className="mono break-all text-muted-foreground"
           >
-            日志：{result.logPath}
+            {t("result.pathLine", {
+              label: t("result.logLabel"),
+              path: result.logPath,
+            })}
           </p>
         ) : null}
       </div>
@@ -195,14 +214,14 @@ export function MutationResult({
                 size="sm"
                 onClick={() => void doReveal("backups")}
               >
-                打开备份目录
+                {t("result.openBackups")}
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => void doReveal("logs")}
               >
-                打开日志目录
+                {t("result.openLogs")}
               </Button>
             </>
           ) : null}
@@ -213,12 +232,14 @@ export function MutationResult({
               disabled={disabled}
               onClick={() => onRetry(retryNames)}
             >
-              重试失败项
+              {t("result.retryFailed")}
             </Button>
           ) : null}
         </div>
       ) : null}
-      {renderRetry && retryNames.length > 0 ? renderRetry(retryNames, "重试失败项") : null}
+      {renderRetry && retryNames.length > 0
+        ? renderRetry(retryNames, t("result.retryFailed"))
+        : null}
       {revealError ? (
         <p className="mt-1.5 text-[12px] text-destructive">{revealError}</p>
       ) : null}

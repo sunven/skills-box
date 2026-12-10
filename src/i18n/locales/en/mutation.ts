@@ -9,6 +9,11 @@ export const mutation = {
     update: "Update",
     uninstall: "Uninstall",
     batch: "Batch operation",
+    generic: "Change",
+  },
+  exit: {
+    titleRunning: "Task running: {{kind}}",
+    titleGeneric: "A change task is running",
   },
   phase: {
     preparing: "Preparing",
@@ -130,5 +135,19 @@ export const mutation = {
     skipped: "Skipped",
     failed: "Failed",
     not_executed: "Not executed",
+    notExecutedFallback: "The batch stopped before this target ran.",
+  },
+  result: {
+    retry: "Retry",
+    retryFailed: "Retry failed items",
+    backupLabel: "Backup",
+    logLabel: "Log",
+    pathLine: "{{label}}: {{path}}",
+    openBackups: "Open backups folder",
+    openLogs: "Open logs folder",
+    revealFailed: "Could not open the folder.",
+  },
+  fallback: {
+    cancel: "Could not cancel the task.",
   },
 } as const satisfies Catalog<typeof zhCN.mutation>;

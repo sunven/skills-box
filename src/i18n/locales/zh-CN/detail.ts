@@ -65,7 +65,7 @@ export const detail = {
   },
   attachments: {
     title: "Agent 挂载",
-    count: "{{count}} 个",
+    count: "{{num}} 个",
     disabledScope: "当前作用域不可用，挂载已禁用",
     noneAttachable: "没有可挂载的 agent（需已检测、未挂载且不共享 canonical）",
     addHint: "为这个 skill 追加一个 agent 挂载",

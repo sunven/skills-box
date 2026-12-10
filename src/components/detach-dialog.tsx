@@ -6,7 +6,7 @@ import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
 import { MutationProgress } from "./mutation/mutation-progress";
 import { useModalFocus } from "../hooks/use-modal-focus";
-import { ATTACHMENT_LABELS } from "../lib/inventory-view";
+import { ATTACHMENT_KEYS } from "../lib/inventory-view";
 import type { AgentAttachment, AppError } from "../lib/types";
 
 interface DetachDialogProps {
@@ -113,7 +113,7 @@ export function DetachDialog({
             </div>
             <div className="kv-row">
               <dt>挂载模式</dt>
-              <dd data-testid="detach-mode">{t(ATTACHMENT_LABELS[target.mode])}</dd>
+              <dd data-testid="detach-mode">{t(ATTACHMENT_KEYS[target.mode])}</dd>
             </div>
             <div className="kv-row">
               <dt>挂载路径</dt>

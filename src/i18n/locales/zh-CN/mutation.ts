@@ -6,6 +6,11 @@ export const mutation = {
     update: "更新",
     uninstall: "卸载",
     batch: "批量操作",
+    generic: "变更",
+  },
+  exit: {
+    titleRunning: "{{kind}}任务正在运行",
+    titleGeneric: "变更任务正在运行",
   },
   phase: {
     preparing: "准备中",
@@ -126,5 +131,19 @@ export const mutation = {
     skipped: "跳过",
     failed: "失败",
     not_executed: "未执行",
+    notExecutedFallback: "批量操作已停止，此目标尚未执行。",
+  },
+  result: {
+    retry: "重试",
+    retryFailed: "重试失败项",
+    backupLabel: "备份",
+    logLabel: "日志",
+    pathLine: "{{label}}：{{path}}",
+    openBackups: "打开备份目录",
+    openLogs: "打开日志目录",
+    revealFailed: "无法打开目录。",
+  },
+  fallback: {
+    cancel: "无法取消任务。",
   },
 } as const;

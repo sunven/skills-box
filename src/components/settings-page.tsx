@@ -12,7 +12,7 @@ import {
   openExternalUrl, saveGitHubToken, setLocale, testGitHubAuth,
 } from "../lib/api";
 import type { AppError, GitHubAuthTestResult, GitHubTokenSource, SupportedLocale } from "../lib/types";
-import { formatEpochDateTime } from "../lib/update-view";
+import { formatEpochDateTime } from "../i18n/format";
 import { GLOBAL_SCOPE } from "../lib/types";
 import { useInventoryQuery } from "../hooks/use-inventory";
 import { ExtraAgentSettings } from "./extra-agent-settings";

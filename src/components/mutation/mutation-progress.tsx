@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { Button } from "../ui/button";
-import { TASK_PHASE_LABELS } from "../../lib/task-labels";
+import { TASK_PHASE_KEYS } from "../../lib/task-labels";
 import type { TaskPhase } from "../../lib/types";
 
 export interface MutationProgressProps {
@@ -45,8 +45,8 @@ export function MutationProgress({
         />
         <span className="font-medium">
           {phase
-            ? t(TASK_PHASE_LABELS[phase])
-            : (label ?? t(TASK_PHASE_LABELS.preparing))}
+            ? t(TASK_PHASE_KEYS[phase])
+            : (label ?? t(TASK_PHASE_KEYS.preparing))}
         </span>
         {indeterminate ? null : (
           <span className="num text-[12px] text-muted-foreground">

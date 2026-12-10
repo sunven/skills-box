@@ -22,9 +22,9 @@ import {
   type PluginContext,
   type PluginLayer,
   type ResolvedPluginContext,
-  pluginActionLabels,
-  pluginHostLabels,
-  pluginOutcomeLabels,
+  pluginActionKeys,
+  pluginHostKeys,
+  pluginOutcomeKeys,
   pluginQueryKey,
   pluginRequest,
   type PluginHost,
@@ -318,7 +318,7 @@ function NativeHostPage({
             disabled={busy || !!reason}
             onClick={() => void prepare(pluginRequest(host, action, p.id))}
           >
-            {t(pluginActionLabels[action])}
+            {t(pluginActionKeys[action])}
           </Button>
         </span>
       );
@@ -346,7 +346,7 @@ function NativeHostPage({
                 aria-pressed={host === h}
                 onClick={() => onHost?.(h)}
               >
-                {t(pluginHostLabels[h])}
+                {t(pluginHostKeys[h])}
               </Button>
             ))}
           </div>
@@ -381,7 +381,7 @@ function NativeHostPage({
         <p className="mono truncate" title={data?.configRoot}>
           {data
             ? `${data.configRoot} · ${data.version}`
-            : `${t(pluginHostLabels[host])} · ${t(pluginLayerKeys[context.layer])}`}
+            : `${t(pluginHostKeys[host])} · ${t(pluginLayerKeys[context.layer])}`}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -406,7 +406,7 @@ function NativeHostPage({
             onClick={() => setAdding(true)}
           >
             <Plus />
-            {t(pluginActionLabels.add_market)}
+            {t(pluginActionKeys.add_market)}
           </Button>
         </div>
       </div>
@@ -449,7 +449,7 @@ function NativeHostPage({
             shownResult.status === "succeeded" ? "positive" : "warning"
           }
         >
-          <strong>{t(pluginOutcomeLabels[shownResult.status])}</strong>
+          <strong>{t(pluginOutcomeKeys[shownResult.status])}</strong>
           <span>{contextLabel(shownResult.preview.context)}</span>
           <span>{shownResult.message}</span>
           <span className="text-muted-foreground">
@@ -483,7 +483,7 @@ function NativeHostPage({
                 .map((c) => (
                   <li key={c.action}>
                     {t("blocked.item", {
-                      action: t(pluginActionLabels[c.action]),
+                      action: t(pluginActionKeys[c.action]),
                       reason: c.blockedReason ?? "",
                     })}
                   </li>
@@ -601,7 +601,7 @@ function NativeHostPage({
                             )
                           }
                         >
-                          {t(pluginActionLabels[action])}
+                          {t(pluginActionKeys[action])}
                         </Button>
                       </span>
                     );
@@ -771,7 +771,7 @@ function NativeHostPage({
               </article>
             ))}
             <p className="native-plugin-footnote">
-              {t("footnote", { host: t(pluginHostLabels[host]) })}
+              {t("footnote", { host: t(pluginHostKeys[host]) })}
             </p>
           </section>
         </div>
@@ -789,7 +789,7 @@ function NativeHostPage({
       {preview && (
         <Dialog
           title={t("confirmTitle", {
-            action: t(pluginActionLabels[preview.request.action]),
+            action: t(pluginActionKeys[preview.request.action]),
           })}
           onClose={() => setPreview(null)}
           busy={busy}
@@ -798,7 +798,7 @@ function NativeHostPage({
             <dl>
               <dt>{t("confirm.hostScope")}</dt>
               <dd>
-                {t(pluginHostLabels[preview.request.host])} ·{" "}
+                {t(pluginHostKeys[preview.request.host])} ·{" "}
                 {contextLabel(preview.context)}
               </dd>
               {preview.context.projectRoot && (
@@ -883,7 +883,7 @@ function AddMarket({
   const [sparse, setSparse] = useState("");
   return (
     <Dialog
-      title={t("addMarket.title", { host: t(pluginHostLabels[host]) })}
+      title={t("addMarket.title", { host: t(pluginHostKeys[host]) })}
       onClose={onClose}
       busy={busy}
     >
@@ -1039,7 +1039,7 @@ function PluginDetail({
               plugin.selectedEnabled === null
                 ? t("detail.inheritedUnset")
                 : t(enabledStateKey(plugin.selectedEnabled)),
-            host: t(pluginHostLabels[host]),
+            host: t(pluginHostKeys[host]),
             state:
               plugin.effectiveEnabled === null
                 ? t("enabledState.unknown")

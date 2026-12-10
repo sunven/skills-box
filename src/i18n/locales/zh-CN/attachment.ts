@@ -19,4 +19,12 @@ export const attachment = {
     detachAria: "断开 {{name}}",
     detach: "断开",
   },
+  reason: {
+    broken: "断链；先处理异常",
+    native: "共享 canonical，不单独挂载",
+    notDetachable: "当前挂载不可断开",
+    unmanaged: "未受管 Skill 不能挂载",
+    copyOnly: "仅副本 Skill 缺少 canonical",
+    missingCanonical: "缺少 canonical 目录",
+  },
 } as const;

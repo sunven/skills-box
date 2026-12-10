@@ -8,7 +8,7 @@ import {
   setSkillAutoUpdate,
 } from "../lib/api";
 import { GLOBAL_SCOPE, type AppError, type SkillAutoUpdatePolicyView } from "../lib/types";
-import { formatEpochDateTime } from "../lib/update-view";
+import { formatEpochDateTime } from "../i18n/format";
 
 const STATUS_LABELS: Record<SkillAutoUpdatePolicyView["status"], string> = {
   active: "已开启",

@@ -398,7 +398,7 @@ describe("workspace projection", () => {
       updateMode: null,
       updateSkillName: null,
     });
-    expect(active.projectHeader?.lockLabel).toBe("锁损坏");
+    expect(active.projectHeader?.lockLabelKey).toBe("lock.corrupt");
     expect(active.projectHeader?.lockTone).toBe("negative");
   });
 });

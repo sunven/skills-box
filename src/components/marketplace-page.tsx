@@ -1,6 +1,7 @@
 import { ExpertPackPage } from "./expert-pack-page";
 import { formatNumber } from "../i18n/format";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Search } from "lucide-react";
 import { asAppError, listMarketplaceCategories, listMarketplaceSkills } from "../lib/api";
@@ -31,6 +32,7 @@ interface Props {
   sourceSwitch?: ReactNode;
 }
 function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, disabled, onView, onInstallOpenChange, sourceSwitch }: Props) {
+  const { t } = useTranslation("marketplace");
   const [input, setInput] = useMarketplaceSession("skillhub-input", "");
   const [search, setSearch] = useMarketplaceSession<{
     keyword: string;
@@ -81,15 +83,15 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
   const fallback = catalog.isError && !catalog.data ? previous.current : null;
   const listing = catalog.data ?? fallback?.listing;
   const shownSearch = fallback?.search ?? search;
-  const shownSortLabel = marketplaceSortOptions.find(
+  const shownSortLabelKey = marketplaceSortOptions.find(
     (option) => option.value === shownSearch.sort,
-  )!.label;
+  )!.labelKey;
   const shownCategoryLabel = categories.data?.find(
     (category) => category.key === shownSearch.category,
   )?.name ?? shownSearch.category;
-  const shownApiKeyLabel = marketplaceApiKeyOptions.find(
+  const shownApiKeyLabelKey = marketplaceApiKeyOptions.find(
     (option) => option.value === shownSearch.apiKey,
-  )!.label;
+  )!.labelKey;
   return (
     <>
     <main ref={listRef} hidden={selected !== null} className="discovery-page" aria-labelledby="marketplace-title"
@@ -114,7 +116,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                 aria-pressed={search.sort === option.value}
                 onClick={() => setSearch((s) => ({ ...s, sort: option.value, page: 1 }))}
               >
-                {option.label}
+                {t(option.labelKey)}
               </Button>
             ))}
           </div>
@@ -144,7 +146,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
               }}
             >
               {marketplaceApiKeyOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
+                <option key={option.value} value={option.value}>{t(option.labelKey)}</option>
               ))}
             </select>
           </div>
@@ -190,7 +192,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
             <p>
               SkillHub 请求失败。
               {listing
-                ? `保留上次成功结果：${shownSearch.keyword || "默认目录"}，第 ${shownSearch.page} 页（${shownSortLabel}${shownSearch.category ? ` · ${shownCategoryLabel}` : ""}${shownSearch.apiKey !== "all" ? ` · ${shownApiKeyLabel}` : ""}）。`
+                ? `保留上次成功结果：${shownSearch.keyword || "默认目录"}，第 ${shownSearch.page} 页（${t(shownSortLabelKey)}${shownSearch.category ? ` · ${shownCategoryLabel}` : ""}${shownSearch.apiKey !== "all" ? ` · ${t(shownApiKeyLabelKey)}` : ""}）。`
                 : "尚无可显示的结果。"}
             </p>
             <p>{asAppError(catalog.error)?.detail}</p>
@@ -208,11 +210,19 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
           <>
             <p className="text-xs text-muted-foreground">
               {shownSearch.keyword
-                ? `搜索「${shownSearch.keyword}」`
-                : "默认目录"}{" "}
-              · {shownSortLabel} · 共 {formatNumber(listing.total)} 项 · 第 {listing.page} 页
-              {shownSearch.category ? ` · ${shownCategoryLabel}` : ""}
-              {shownSearch.apiKey !== "all" ? ` · ${shownApiKeyLabel}` : ""}
+                ? t("summary.search", { keyword: shownSearch.keyword })
+                : t("summary.default")}
+              {t("summary.page", {
+                sort: t(shownSortLabelKey),
+                total: formatNumber(listing.total),
+                page: listing.page,
+              })}
+              {shownSearch.category
+                ? t("summary.suffix", { label: shownCategoryLabel })
+                : null}
+              {shownSearch.apiKey !== "all"
+                ? t("summary.suffix", { label: t(shownApiKeyLabelKey) })
+                : null}
             </p>
             <div className="marketplace-grid">
               {listing.skills.map((skill) => {
@@ -236,7 +246,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                       {marketplaceAddress(skill.coordinate)}
                     </p>
                     <p className="marketplace-description">
-                      {skill.description || "平台未提供描述。"}
+                      {skill.description || t("summary.noDescription")}
                     </p>
                     <MarketplaceStats stars={skill.stars} downloads={skill.downloads} />
                     <div className="flex items-center justify-between gap-2 mt-auto">

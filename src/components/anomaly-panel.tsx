@@ -106,11 +106,14 @@ function CategoryCard({
   label,
   description,
   group,
+  exampleSuffix,
   action,
 }: {
   label: string;
   description: string;
   group: AnomalyGroup;
+  /** Rendered after each example (`name · suffix`); update-derived groups use it. */
+  exampleSuffix?: string;
   action?: ReactNode;
 }) {
   return (
@@ -128,7 +131,7 @@ function CategoryCard({
         <ul className="mt-2 space-y-0.5 text-[12px] text-muted-foreground">
           {group.examples.map((example) => (
             <li key={example} className="mono truncate">
-              {example}
+              {exampleSuffix ? `${example} · ${exampleSuffix}` : example}
             </li>
           ))}
         </ul>
@@ -211,6 +214,11 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
                 label={category.label}
                 description={category.description}
                 group={anomalies[category.key]}
+                exampleSuffix={
+                  category.key === "pathMissing" || category.key === "checkFailed"
+                    ? category.label
+                    : undefined
+                }
                 action={
                   category.key === "stale" && onProcessStale ? (
                     <Button

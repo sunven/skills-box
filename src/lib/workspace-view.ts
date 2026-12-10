@@ -11,6 +11,8 @@ import {
   type InventoryFilters,
   type SortKey,
 } from "./inventory-view";
+import type { LeafKeys } from "../i18n/catalog";
+import type { app } from "../i18n/locales/zh-CN/app";
 import type {
   AnomalySummary,
   AnomalyView,
@@ -33,7 +35,6 @@ import { filterDiscoveries, type DiscoveryState } from "./discovery";
 import {
   applyUpdateReport,
   computeUpdateSummary,
-  formatEpochDateTime,
   selectUpdateDialog,
   summarizePersistedState,
   withUpdateAnomalies,
@@ -64,14 +65,20 @@ export interface ScopeProjectView {
 
 export type ProjectLockTone = "ok" | "warning" | "negative" | "muted";
 
+/** The `lock.*` half of the app catalog, naming one project lock state. */
+export type ProjectLockLabelKey = Extract<
+  LeafKeys<typeof app>,
+  `lock.${string}`
+>;
+
 export interface ProjectHeaderView {
   project: ProjectEntry;
   root: string;
   canonicalPath: string;
-  lockLabel: string;
+  lockLabelKey: ProjectLockLabelKey;
   lockTone: ProjectLockTone;
-  /** Formatted attempt time, or null when the scope was never checked. */
-  lastCheckLabel: string;
+  /** Epoch ms of the last scoped check attempt, or null when never checked. */
+  lastCheckAt: number | null;
 }
 
 export interface WorkspaceViewInput {
@@ -130,24 +137,24 @@ function lockView(
   error: AppError | null,
   unavailable: boolean,
   loading: boolean | undefined,
-): { label: string; tone: ProjectLockTone } {
-  if (unavailable) return { label: "—", tone: "muted" };
+): { labelKey: ProjectLockLabelKey; tone: ProjectLockTone } {
+  if (unavailable) return { labelKey: "lock.none", tone: "muted" };
   if (error) {
     if (error.code === "project.lock_unsupported") {
-      return { label: "锁版本不支持", tone: "negative" };
+      return { labelKey: "lock.unsupported", tone: "negative" };
     }
     if (isLockError(error)) {
       return error.code === "lock.corrupt"
-        ? { label: "锁损坏", tone: "negative" }
-        : { label: "锁读取失败", tone: "negative" };
+        ? { labelKey: "lock.corrupt", tone: "negative" }
+        : { labelKey: "lock.unreadable", tone: "negative" };
     }
     if (error.code === "project.root_unavailable") {
-      return { label: "路径不可用", tone: "negative" };
+      return { labelKey: "lock.rootUnavailable", tone: "negative" };
     }
-    return { label: "读取失败", tone: "negative" };
+    return { labelKey: "lock.readFailed", tone: "negative" };
   }
-  if (loading) return { label: "读取中", tone: "muted" };
-  return { label: "正常", tone: "ok" };
+  if (loading) return { labelKey: "lock.loading", tone: "muted" };
+  return { labelKey: "lock.ok", tone: "ok" };
 }
 
 type InventoryProjection = Pick<
@@ -284,11 +291,9 @@ function projectWorkspace(
           project: activeProject,
           root: activeProject.root,
           canonicalPath: projectCanonicalPath(activeProject.root),
-          lockLabel: lock.label,
+          lockLabelKey: lock.labelKey,
           lockTone: lock.tone,
-          lastCheckLabel: lastCheck
-            ? `上次检查：${formatEpochDateTime(lastCheck.lastAttemptAt)}`
-            : "尚未检查",
+          lastCheckAt: lastCheck ? lastCheck.lastAttemptAt : null,
         };
       })()
     : null;

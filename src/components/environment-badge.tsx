@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { environmentSummary } from "../lib/environment-display";
 import type { EnvReport } from "../lib/types";
 
@@ -12,11 +13,12 @@ export function EnvironmentBadge({
   isLoading,
   isError,
 }: EnvironmentBadgeProps) {
+  const { t } = useTranslation("environment");
   if (isLoading) {
     return (
       <span className="env-badge" data-testid="environment-badge">
         <span className="env-dot" data-tone="muted" />
-        检测中
+        {t("summary.checking")}
       </span>
     );
   }
@@ -25,12 +27,12 @@ export function EnvironmentBadge({
     return (
       <span className="env-badge" data-testid="environment-badge">
         <span className="env-dot" data-tone="destructive" />
-        环境异常
+        {t("summary.none")}
       </span>
     );
   }
 
-  const summary = environmentSummary(report);
+  const summary = environmentSummary(report, t);
   return (
     <span className="env-badge" data-testid="environment-badge">
       <span className="env-dot" data-tone={summary.tone} />

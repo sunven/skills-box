@@ -5,7 +5,6 @@ import {
   computeSourceOptions,
   computeStatusCounts,
   filterSkills,
-  formatEpochMs,
   formatUpdatedAt,
   hasLocalModificationWarning,
   isAnomalyRow,
@@ -13,6 +12,7 @@ import {
   shortHash,
   sortSkills,
 } from "./inventory-view";
+import { formatEpochMs } from "../i18n/format";
 import {
   attachment,
   makeSnapshot,
@@ -92,9 +92,14 @@ describe("inventory view model", () => {
 
     const sources = computeSourceOptions(skills);
     expect(sources).toEqual([
-      { value: "acme/skills", label: "acme/skills", count: 2 },
-      { value: "other/repo", label: "other/repo", count: 1 },
-      { value: UNKNOWN_SOURCE, label: "来源未知", count: 1 },
+      { value: "acme/skills", label: "acme/skills", labelKey: null, count: 2 },
+      { value: "other/repo", label: "other/repo", labelKey: null, count: 1 },
+      {
+        value: UNKNOWN_SOURCE,
+        label: UNKNOWN_SOURCE,
+        labelKey: "sourceUnknown",
+        count: 1,
+      },
     ]);
 
     const agents = computeAgentOptions(skills, makeSnapshot().agents);

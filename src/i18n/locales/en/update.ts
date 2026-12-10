@@ -24,4 +24,21 @@ export const update = {
     unknown: "Local modification?",
     noneDetected: "No modifications detected",
   },
+  badge: {
+    pathMissingNote:
+      "The skill can no longer be found at its source; it may have been deleted or moved.",
+    cached: "Cached result",
+    lastSuccess: "Last upstream success: {{time}}",
+    prevResult: "Previous result: {{state}}",
+  },
+  detail: {
+    copyOnly: "Copy-only skills have no canonical directory and cannot be updated.",
+    localModified:
+      "Local modifications detected; confirm to update this skill individually.",
+    localUnknown:
+      "Local modifications could not be confirmed; confirm to update this skill individually.",
+    pathMissing: "The skill can no longer be found at its source; updating is disabled.",
+    checkFailed: "Check failed; the previous result is kept.",
+    unableToCheck: "Updates could not be checked.",
+  },
 } as const satisfies Catalog<typeof zhCN.update>;

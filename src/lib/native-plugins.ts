@@ -12,7 +12,7 @@ export type PluginAction =
   | "update"
   | "reinstall"
   | "uninstall";
-export const pluginActionLabels = {
+export const pluginActionKeys = {
   add_market: "action.add_market",
   sync_market: "action.sync_market",
   remove_market: "action.remove_market",
@@ -23,7 +23,7 @@ export const pluginActionLabels = {
   reinstall: "action.reinstall",
   uninstall: "action.uninstall",
 } as const satisfies Record<PluginAction, LeafKeys<typeof plugin>>;
-export const pluginHostLabels = {
+export const pluginHostKeys = {
   codex: "host.codex",
   claude: "host.claude",
 } as const satisfies Record<PluginHost, LeafKeys<typeof plugin>>;
@@ -186,7 +186,7 @@ export const pluginRequest = (
   reference: "",
   sparsePaths: [],
 });
-export const pluginOutcomeLabels = {
+export const pluginOutcomeKeys = {
   succeeded: "outcome.succeeded",
   conflict: "outcome.conflict",
   partial: "outcome.partial",

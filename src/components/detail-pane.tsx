@@ -40,13 +40,12 @@ import type {
   SkillDetail,
 } from "../lib/types";
 import {
-  ATTACHMENT_LABELS,
+  ATTACHMENT_KEYS,
   UPDATE_STATE_KEYS,
-  formatEpochMs,
   formatUpdatedAt,
   shortHash,
 } from "../lib/inventory-view";
-import { formatEpochDateTime } from "../lib/update-view";
+import { formatEpochDateTime, formatEpochMs } from "../i18n/format";
 import type { UpdateViewSkill } from "../lib/types";
 import { UpdateStatus } from "./update-status";
 import { useSkillDetailQuery } from "../hooks/use-skill-detail";
@@ -225,7 +224,7 @@ function AgentAttachmentRow({
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span className="attach-name">{attachment.agentName}</span>
           <span className="attach-mode">
-            {t(ATTACHMENT_LABELS[attachment.mode])}
+            {t(ATTACHMENT_KEYS[attachment.mode])}
           </span>
         </div>
         <p className="attach-path" title={attachment.path}>
@@ -812,7 +811,7 @@ export const DetailPane = memo(function DetailPane({
               <div className="flex items-center justify-between gap-2">
                 <h4 className="detail-section-title">
                   {t("attachments.title")}{" "}
-                  <span className="count">{t("attachments.count", { count: attachments.length })}</span>
+                  <span className="count">{t("attachments.count", { num: attachments.length })}</span>
                 </h4>
                 {management === "managed" ? (
                   <Button

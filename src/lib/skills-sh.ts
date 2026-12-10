@@ -1,10 +1,17 @@
+import type { LeafKeys } from "../i18n/catalog";
+import type { marketplace } from "../i18n/locales/zh-CN/marketplace";
 import type { InventorySnapshot } from "./types";
 
+/** Board picks; `labelKey`/`metricKey` are translated by the view at render. */
 export const skillsShViews = [
-  { value: "all-time", label: "累计榜", metric: "累计安装量" },
-  { value: "trending", label: "24 小时趋势榜", metric: "24 小时安装量" },
-  { value: "hot", label: "热榜", metric: "最近一小时安装量" },
-] as const;
+  { value: "all-time", labelKey: "view.allTime", metricKey: "metric.allTime" },
+  { value: "trending", labelKey: "view.trending", metricKey: "metric.trending" },
+  { value: "hot", labelKey: "view.hot", metricKey: "metric.hot" },
+] as const satisfies readonly {
+  value: string;
+  labelKey: LeafKeys<typeof marketplace>;
+  metricKey: LeafKeys<typeof marketplace>;
+}[];
 export type SkillsShView = (typeof skillsShViews)[number]["value"];
 export interface SkillsShCoordinate { source: string; skillId: string }
 export interface SkillsShSkill {

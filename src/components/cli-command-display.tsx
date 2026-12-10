@@ -1,7 +1,10 @@
 import { MarketplaceCliHelp } from "./marketplace-cli-help";
+import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../i18n/format";
+import type { LeafKeys } from "../i18n/catalog";
+import type { app } from "../i18n/locales/zh-CN/app";
 import { useCliCommandRecords, useCliCommandPreview } from "../hooks/use-cli-commands";
-import type { CliCommandEntry, CliCommandRequest } from "../lib/cli-commands";
+import type { CliCommandEntry, CliCommandRecord, CliCommandRequest } from "../lib/cli-commands";
 import type { ScopeId } from "../lib/types";
 import { asAppError } from "../lib/api";
 import { Button } from "./ui/button";
@@ -33,13 +36,14 @@ export function CliPreviewHelp({ preview, emptyMessage = "请先选择操作目�
       <p className="text-xs text-muted-foreground">{emptyMessage}</p>}
   </CommandHelp>;
 }
-const labels = {
-  running: "正在执行的命令",
-  succeeded: "已执行的命令",
-  failed: "执行失败的命令",
-  cancelled: "已取消的命令",
-} as const;
+const CLI_STATUS_KEYS = {
+  running: "cli.status.running",
+  succeeded: "cli.status.succeeded",
+  failed: "cli.status.failed",
+  cancelled: "cli.status.cancelled",
+} as const satisfies Record<CliCommandRecord["status"], LeafKeys<typeof app>>;
 export function ActualCliCommands({ taskId, origin, source }: { taskId?: string | null; origin?: "environment" | "discovery" | "update-preview"; source?: string }) {
+  const { t } = useTranslation("app");
   const records = useCliCommandRecords().data ?? [];
   const matching = records.filter((record) => taskId ? record.context.taskId === taskId :
     origin && record.context.origin === origin && (source === undefined || record.context.source === source));
@@ -53,7 +57,17 @@ export function ActualCliCommands({ taskId, origin, source }: { taskId?: string 
           <CliCommandDisplay
             key={record.id}
             command={record.command}
-            label={`${origin ? "最近实际调用 · " : ""}${formatDateTime(record.startedAt)} · ${labels[record.status]}`}
+            label={
+              origin
+                ? t("cli.recentCall", {
+                    time: formatDateTime(record.startedAt),
+                    status: t(CLI_STATUS_KEYS[record.status]),
+                  })
+                : t("cli.call", {
+                    time: formatDateTime(record.startedAt),
+                    status: t(CLI_STATUS_KEYS[record.status]),
+                  })
+            }
           />
         ))}
       </CommandHelp>

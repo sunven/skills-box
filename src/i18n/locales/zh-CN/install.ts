@@ -83,7 +83,8 @@ export const install = {
   },
   cancelPreview: "取消预览",
   previewCancelled: "预览已取消，可重新开始。",
-  skillCount: "· {{count}} 个 skill",
+  skillCount_one: "· {{count}} 个 skill",
+  skillCount_other: "· {{count}} 个 skill",
   search: {
     label: "搜索待安装的 skill",
     placeholder: "搜索名称或描述",
@@ -116,7 +117,7 @@ export const install = {
   filter: {
     noMatch: "没有匹配的 skill",
     showing: "显示 {{shown}}/{{total}} 个 skill",
-    selected: " · 已选 {{count}} 个",
+    selected: " · 已选 {{num}} 个",
   },
   selectSkill: "选择 {{name}}",
   selectAgent: "选择 {{name}}",
@@ -146,7 +147,7 @@ export const install = {
   confirm: {
     scope: "作用域",
     source: "来源",
-    skills: "{{count}} 个 · {{list}}",
+    skills: "{{num}} 个 · {{list}}",
     targetPaths: "目标路径",
     sharedAgentsNote: "共享 canonical 的 agent（{{list}}）直接读取共享目录。",
     projectNote: "未勾选 agent 时只写入项目 canonical；extra agent 的项目链接由应用创建。",

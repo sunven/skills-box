@@ -1,6 +1,6 @@
 import { SelectionCheckbox } from "./selection-checkbox";
 import { useTranslation } from "react-i18next";
-import { BATCH_ACTION_LABELS } from "../lib/batch";
+import { BATCH_ACTION_KEYS } from "../lib/batch";
 import { isNativeSkillSource } from "../lib/marketplace";
 import type { BatchSelection } from "./batch-dialog";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -184,6 +184,7 @@ export function SkillListPane({
 }: SkillListPaneProps) {
   const { t } = useTranslation("batch");
   const { t: tNav } = useTranslation("nav");
+  const { t: tApp } = useTranslation("app");
   const [viewMode, setViewMode] = useState<"list" | "matrix">("list");
   const chooseView = (mode: "list" | "matrix") => {
     setViewMode(mode);
@@ -317,7 +318,7 @@ export function SkillListPane({
           >
             {SORT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {tApp(option.labelKey)}
               </option>
             ))}
           </select>
@@ -333,7 +334,7 @@ export function SkillListPane({
         >
           {STATUS_FILTERS.map((filter) => (
             <option key={filter.value} value={filter.value}>
-              {filter.value === "all" ? "全部状态" : filter.label} (
+              {filter.value === "all" ? "全部状态" : tApp(filter.labelKey)} (
               {statusCounts[filter.value]})
             </option>
           ))}
@@ -381,7 +382,7 @@ export function SkillListPane({
           >
             <ArrowUpCircle aria-hidden="true" />
             {updateCandidateCount
-              ? tNav("updateAllLabel", { count: updateCandidateCount })
+              ? tNav("updateAllLabel", { num: updateCandidateCount })
               : tNav("updateAll")}
           </Button>
         </div>
@@ -416,7 +417,7 @@ export function SkillListPane({
                   }
                   onClick={() => onBatch({ action, skills: checkedSkills })}
                 >
-                  批量{t(BATCH_ACTION_LABELS[action])}
+                  {t("batchAction", { action: t(BATCH_ACTION_KEYS[action]) })}
                 </Button>
               ),
             )}

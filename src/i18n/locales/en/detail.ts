@@ -14,8 +14,8 @@ export const detail = {
   expand: "Expand",
   hash: {
     full: "Full",
-    collapseAria: "Collapse full hash",
-    expandAria: "View full hash",
+    collapseAria: "Collapse full fingerprint",
+    expandAria: "View full fingerprint",
   },
   loading: "Loading details…",
   loadingContent: "Loading the content view…",
@@ -31,7 +31,7 @@ export const detail = {
     modifiedTitle:
       "The current files differ from the baseline fingerprint; confirm and back up before updating or uninstalling.",
     unknownTitle:
-      "The first scan found no comparable baseline or lock hash; confirm before updating or uninstalling.",
+      "The first scan found no comparable fingerprint in the baseline or the lock entry; confirm before updating or uninstalling.",
   },
   packNote:
     "Pack workflows use the confirmed install snapshot; no upstream updates are offered.",
@@ -60,13 +60,13 @@ export const detail = {
   },
   alert: {
     unmanaged:
-      "Unmanaged: this directory has no installation record, so updates and attachment management are unavailable; back it up and uninstall completely if needed.",
+      "Unmanaged: this directory has no lock entry, so updates and attachment management are unavailable; back it up and uninstall completely if needed.",
     copyOnly:
       "Copy-only: there is no canonical directory; updates and detaching are unavailable, complete uninstall is possible.",
     localModified:
       "Local modifications detected: the shared copy differs from the recorded baseline. An update overwrites them; back up first.",
     localUnknown:
-      "Local modifications could not be confirmed: the first scan found no comparable baseline and the lock hash cannot be compared either. Confirm before updating or uninstalling.",
+      "Local modifications could not be confirmed: the first scan found no comparable baseline fingerprint, and the lock entry's fingerprint cannot be compared either. Confirm before updating or uninstalling.",
   },
   progress: {
     detaching: "Detaching {{name}}…",
@@ -78,7 +78,7 @@ export const detail = {
   },
   attachments: {
     title: "Agent attachments",
-    count: "({{count}})",
+    count: "({{num}})",
     disabledScope: "The current scope is unavailable; attaching is disabled",
     noneAttachable:
       "No attachable agent (it must be detected, not yet attached, and not share the canonical store)",

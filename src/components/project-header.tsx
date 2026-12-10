@@ -1,5 +1,7 @@
 import { RefreshCw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
+import { formatEpochDateTime } from "../i18n/format";
 import type { ProjectHeaderView } from "../lib/workspace-view";
 
 interface ProjectHeaderProps {
@@ -17,6 +19,7 @@ export function ProjectHeader({
   refreshing,
   onRefresh,
 }: ProjectHeaderProps) {
+  const { t } = useTranslation("app");
   return (
     <section
       data-testid="project-header"
@@ -44,14 +47,18 @@ export function ProjectHeader({
               data-testid="project-lock-state"
               data-tone={view.lockTone}
             >
-              {view.lockLabel}
+              {t(view.lockLabelKey)}
             </dd>
           </div>
         </dl>
       </div>
       <div className="project-header-side">
         <span data-testid="project-last-check" className="canvas-stamp">
-          {view.lastCheckLabel}
+          {view.lastCheckAt != null
+            ? t("lastCheck.checked", {
+                time: formatEpochDateTime(view.lastCheckAt),
+              })
+            : t("lastCheck.never")}
         </span>
         <Button
           variant="outline"

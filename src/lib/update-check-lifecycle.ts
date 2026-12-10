@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import i18n from "../i18n";
 import { asAppError, checkUpdates, fallbackError } from "./api";
 import {
   GLOBAL_SCOPE,
@@ -143,7 +144,9 @@ class UpdateCheckLifecycle {
       }
     } catch (cause) {
       if (this.current(scope, revision)) {
-        error = asAppError(cause) ?? fallbackError("无法检查更新。");
+        error =
+          asAppError(cause) ??
+          fallbackError(i18n.t("detail.unableToCheck", { ns: "update" }));
         notify = true;
         if (skillIds === undefined)
           this.client.setQueryData(lastFullAttemptQueryKey(scope), Date.now());
