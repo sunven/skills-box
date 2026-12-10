@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::error::AppError;
+use crate::tr;
 use crate::lock::LockEntry;
 
 pub const PROJECT_LOCK_VERSIONS: &[u64] = &[1, 2];
@@ -52,20 +53,20 @@ impl ProjectLockFile {
             .map_err(|error| AppError::project_lock_corrupt(error.to_string()))?;
 
         let Some(version) = value.get("version") else {
-            return Err(AppError::project_lock_corrupt("缺少 version 字段"));
+            return Err(AppError::project_lock_corrupt(tr!("lock.format.missing_version")));
         };
         let Some(version) = version.as_u64() else {
-            return Err(AppError::project_lock_corrupt("version 字段不是整数"));
+            return Err(AppError::project_lock_corrupt(tr!("lock.format.version_not_integer")));
         };
         if !PROJECT_LOCK_VERSIONS.contains(&version) {
             return Err(AppError::project_lock_unsupported_version(version));
         }
 
         let Some(skills) = value.get("skills") else {
-            return Err(AppError::project_lock_corrupt("缺少 skills 字段"));
+            return Err(AppError::project_lock_corrupt(tr!("lock.format.missing_skills")));
         };
         let Some(skills) = skills.as_object() else {
-            return Err(AppError::project_lock_corrupt("skills 字段不是对象"));
+            return Err(AppError::project_lock_corrupt(tr!("lock.format.skills_not_object")));
         };
 
         let mut entries = BTreeMap::new();
@@ -106,7 +107,7 @@ impl ProjectLockFile {
 
 fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppError> {
     let Some(object) = raw.as_object() else {
-        return Err(entry_error(name, "条目不是对象"));
+        return Err(entry_error(name, tr!("lock.format.entry_not_object")));
     };
 
     let required = |field: &str| -> Result<String, AppError> {
@@ -114,7 +115,7 @@ fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppErro
             .get(field)
             .and_then(serde_json::Value::as_str)
             .map(str::to_string)
-            .ok_or_else(|| entry_error(name, format!("{field} 缺失或不是字符串")))
+            .ok_or_else(|| entry_error(name, tr!("lock.format.field_missing", field = field)))
     };
 
     let optional = |field: &str| -> Result<Option<String>, AppError> {
@@ -123,7 +124,7 @@ fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppErro
             Some(value) => value
                 .as_str()
                 .map(|value| Some(value.to_string()))
-                .ok_or_else(|| entry_error(name, format!("{field} 不是字符串"))),
+                .ok_or_else(|| entry_error(name, tr!("lock.format.field_not_string", field = field))),
         }
     };
 

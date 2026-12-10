@@ -15,6 +15,7 @@ use std::time::UNIX_EPOCH;
 
 use crate::baseline::LocalModification;
 use crate::error::AppError;
+use crate::tr;
 use crate::inventory::{AgentAttachment, AgentDir, ManagementState};
 use crate::paths::AppPaths;
 
@@ -117,13 +118,13 @@ pub(crate) fn read_skill_md(directory: &Path) -> SkillMdRead {
         let resolved = match fs::canonicalize(&path) {
             Ok(resolved) => resolved,
             Err(error) => {
-                return SkillMdRead::unreadable(format!("SKILL.md 符号链接不可解析：{error}"));
+                return SkillMdRead::unreadable(tr!("detail.symlink_unresolvable", error = error));
             }
         };
         let directory_resolved =
             fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
         if !resolved.starts_with(&directory_resolved) {
-            return SkillMdRead::unreadable("SKILL.md 符号链接指向 skill 目录之外，已拒绝读取。");
+            return SkillMdRead::unreadable(tr!("detail.symlink_outside"));
         }
     }
 
@@ -134,7 +135,7 @@ pub(crate) fn read_skill_md(directory: &Path) -> SkillMdRead {
         }
     };
     if !metadata.is_file() {
-        return SkillMdRead::unreadable("SKILL.md 不是普通文件。");
+        return SkillMdRead::unreadable(tr!("detail.not_regular_file"));
     }
     if metadata.len() > SKILL_MD_LIMIT_BYTES {
         return SkillMdRead::too_large();
@@ -156,7 +157,7 @@ pub(crate) fn read_skill_md(directory: &Path) -> SkillMdRead {
     let content = match String::from_utf8(bytes) {
         Ok(content) => content,
         Err(error) => {
-            return SkillMdRead::unreadable(format!("SKILL.md 不是有效的 UTF-8：{error}"));
+            return SkillMdRead::unreadable(tr!("detail.not_utf8", error = error));
         }
     };
     SkillMdRead {

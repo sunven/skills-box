@@ -11,6 +11,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use super::{Candidate, Driver, Progress, Release};
 use crate::AppState;
 use crate::error::AppError;
+use crate::tr;
 
 pub struct NativeDriver(pub AppHandle);
 
@@ -35,7 +36,7 @@ impl Driver for NativeDriver {
                 Ok(Some(Arc::new(NativeRelease(update))))
             }
             Some(_) => Err(AppError::app_update_check_failed(
-                "更新包下载地址必须使用 HTTPS。",
+                tr!("app_update.https_required"),
             )),
             None => Ok(None),
         }
@@ -102,7 +103,7 @@ fn ensure_writable_volume() -> Result<(), AppError> {
     let app = exe
         .ancestors()
         .find(|path| path.extension().is_some_and(|ext| ext == "app"))
-        .ok_or_else(|| AppError::app_update_install_failed("未找到当前运行的 .app 安装目录。"))?;
+        .ok_or_else(|| AppError::app_update_install_failed(tr!("app_update.install_dir_missing")))?;
     let path =
         CString::new(app.as_os_str().as_bytes()).map_err(AppError::app_update_install_failed)?;
     let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();

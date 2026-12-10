@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::baseline::LocalModification;
 use crate::error::AppError;
+use crate::tr;
 use crate::inventory::{AttachmentMode, ManagementState};
 use crate::lock::{LockEntry, LockFile};
 use crate::paths::AppPaths;
@@ -367,7 +368,7 @@ impl Service {
             return Ok(SkillEligibility {
                 policy_enabled: false,
                 permanent_eligible: false,
-                permanent_reason: Some(format!("Skill 没有 lock 条目：{skill_id}")),
+                permanent_reason: Some(tr!("auto_update.no_lock_entry", id = skill_id)),
             });
         };
         let identity = match policy_identity(entry) {
@@ -406,8 +407,9 @@ impl Service {
         skill_id: &str,
     ) -> Result<(), AppError> {
         let Some(entry) = lock.get(skill_id) else {
-            return Err(AppError::auto_update_ineligible(format!(
-                "Skill 没有 lock 条目：{skill_id}"
+            return Err(AppError::auto_update_ineligible(tr!(
+                "auto_update.no_lock_entry",
+                id = skill_id
             )));
         };
         let identity = policy_identity(entry)?;
@@ -441,9 +443,7 @@ impl Service {
         if scope.is_global() {
             Ok(())
         } else {
-            Err(AppError::auto_update_ineligible(
-                "首版仅支持 Global Scope 的 Skill 自动更新。",
-            ))
+            Err(AppError::auto_update_ineligible(tr!("auto_update.global_only")))
         }
     }
 }
@@ -469,19 +469,17 @@ fn disable(lock: &LockFile, file: &mut StateFile, skill_id: &str) -> Result<(), 
 pub(crate) fn policy_identity(entry: &LockEntry) -> Result<PolicyIdentity, AppError> {
     let source_type = entry.source_type.trim().to_ascii_lowercase();
     if source_type == "skillhub-pack" {
-        return Err(AppError::auto_update_ineligible(
-            "Expert Pack 不支持自动更新。",
-        ));
+        return Err(AppError::auto_update_ineligible(tr!("auto_update.expert_pack_unsupported")));
     }
     if update_target::supported_type(&source_type) {
         let source = update_target::resolve_source(entry).map_err(|error| {
-            AppError::auto_update_ineligible(format!("来源无法解析：{}", error.detail()))
+            AppError::auto_update_ineligible(tr!("auto_update.source_unresolvable", error = error.detail()))
         })?;
         let item = entry
             .skill_path
             .as_deref()
             .and_then(normalize_tree_path)
-            .ok_or_else(|| AppError::auto_update_ineligible("缺少有效的 skillPath。"))?;
+            .ok_or_else(|| AppError::auto_update_ineligible(tr!("auto_update.skill_path_missing")))?;
         return Ok(PolicyIdentity {
             scope: "global".to_string(),
             source_type,
@@ -492,9 +490,7 @@ pub(crate) fn policy_identity(entry: &LockEntry) -> Result<PolicyIdentity, AppEr
     if crate::marketplace::is_native_source_type(&source_type) {
         let source = entry.source.trim();
         if source.is_empty() {
-            return Err(AppError::auto_update_ineligible(
-                "Marketplace 条目缺少规范化坐标。",
-            ));
+            return Err(AppError::auto_update_ineligible(tr!("auto_update.coordinate_missing")));
         }
         let item = entry
             .skill_path
@@ -510,8 +506,9 @@ pub(crate) fn policy_identity(entry: &LockEntry) -> Result<PolicyIdentity, AppEr
             item_coordinate: item,
         });
     }
-    Err(AppError::auto_update_ineligible(format!(
-        "来源类型不支持自动更新：{source_type}"
+    Err(AppError::auto_update_ineligible(tr!(
+        "auto_update.source_type_unsupported",
+        source_type = &source_type
     )))
 }
 
@@ -522,9 +519,9 @@ fn ensure_canonical(paths: &AppPaths, entry: &LockEntry) -> Result<(), AppError>
     if canonical.is_dir() {
         Ok(())
     } else {
-        Err(AppError::auto_update_ineligible(format!(
-            "缺少 canonical 目录：{}",
-            canonical.display()
+        Err(AppError::auto_update_ineligible(tr!(
+            "auto_update.canonical_missing",
+            path = canonical.display()
         )))
     }
 }
@@ -662,28 +659,28 @@ fn load(path: &Path) -> Result<StateFile, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(StateFile::default());
         }
-        Err(error) => return Err(format!("无法打开策略文件：{error}")),
+        Err(error) => return Err(tr!("auto_update.policy_open_failed", error = error)),
     };
     let metadata = file
         .metadata()
-        .map_err(|error| format!("无法读取策略文件元数据：{error}"))?;
+        .map_err(|error| tr!("auto_update.policy_metadata_failed", error = error))?;
     if !metadata.is_file() || metadata.len() > MAX_STATE_BYTES {
-        return Err("策略文件不是普通文件或超过 1 MiB。".to_string());
+        return Err(tr!("auto_update.policy_not_regular"));
     }
     file.set_permissions(fs::Permissions::from_mode(0o600))
-        .map_err(|error| format!("无法设置策略文件权限：{error}"))?;
+        .map_err(|error| tr!("auto_update.policy_permissions_failed", error = error))?;
     let mut raw = String::new();
     (&mut file)
         .take(MAX_STATE_BYTES + 1)
         .read_to_string(&mut raw)
-        .map_err(|error| format!("无法读取策略文件：{error}"))?;
+        .map_err(|error| tr!("auto_update.policy_read_failed", error = error))?;
     if raw.len() as u64 > MAX_STATE_BYTES {
-        return Err("策略文件超过 1 MiB。".to_string());
+        return Err(tr!("auto_update.policy_too_large"));
     }
     let state: StateFile =
-        serde_json::from_str(&raw).map_err(|error| format!("策略文件 JSON 无效：{error}"))?;
+        serde_json::from_str(&raw).map_err(|error| tr!("auto_update.policy_json_invalid", error = error))?;
     if state.version != STATE_VERSION {
-        return Err(format!("不支持的策略文件版本：{}", state.version));
+        return Err(tr!("auto_update.policy_version_unsupported", version = state.version));
     }
     Ok(state)
 }

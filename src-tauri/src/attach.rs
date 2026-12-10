@@ -14,6 +14,7 @@ use std::fs;
 
 use crate::attachment_target::{self, AgentDirectoryState, TargetContext};
 use crate::error::AppError;
+use crate::tr;
 use crate::logs::{OperationEntry, OperationLog};
 use crate::paths::AppPaths;
 use crate::scope_layout::ScopeLayout;
@@ -110,18 +111,19 @@ fn attach_checked(
 
     if matches!(resolved.directory_state, AgentDirectoryState::Missing(_)) {
         fs::create_dir_all(&agent.skills_dir).map_err(|error| {
-            AppError::agent_attach_failed(format!(
-                "无法创建 {}：{error}",
-                agent.skills_dir.display()
+            AppError::agent_attach_failed(tr!(
+                "task.install.create_failed",
+                path = agent.skills_dir.display(),
+                error = error
             ))
         })?;
     }
     // The resolver checked the target; keep a final check after the directory
     // may have been created so a race still produces the historical message.
     if fs::symlink_metadata(target).is_ok() {
-        return Err(AppError::agent_attach_failed(format!(
-            "{} 已存在，已停止（不覆盖现有内容）。",
-            target.display()
+        return Err(AppError::agent_attach_failed(tr!(
+            "task.install.target_exists",
+            path = target.display()
         )));
     }
 
@@ -129,7 +131,7 @@ fn attach_checked(
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(canonical, target).map_err(|error| {
-            AppError::agent_attach_failed(format!("无法创建符号链接 {}：{error}", target.display()))
+            AppError::agent_attach_failed(tr!("attach.symlink_create_failed", path = target.display(), error = error))
         })?;
     }
 
@@ -137,9 +139,9 @@ fn attach_checked(
         .map(|metadata| metadata.file_type().is_symlink())
         .unwrap_or(false);
     if !created {
-        return Err(AppError::agent_attach_failed(format!(
-            "创建后未找到符号链接：{}",
-            target.display()
+        return Err(AppError::agent_attach_failed(tr!(
+            "attach.symlink_missing",
+            path = target.display()
         )));
     }
 

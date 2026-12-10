@@ -5,6 +5,7 @@ use crate::{
     tasks::{TaskOverall, TaskResult, TaskSkillStatus},
 };
 use std::collections::BTreeSet;
+use crate::tr;
 use std::path::{Path, PathBuf};
 
 /// Only successful, settled snapshots from this operation are candidates.
@@ -115,7 +116,7 @@ pub(crate) fn remove_successful_snapshot(
         PathBuf::from(display)
     };
     if !path.starts_with(paths.backups_dir()) {
-        return Err(super::error("备份路径不在应用备份目录中，已保留。"));
+        return Err(super::error(tr!("retention.backup_outside")));
     }
     match MarkerStore::new(paths).read() {
         MarkerRead::Corrupt(_) => return Ok(false),
@@ -127,6 +128,6 @@ pub(crate) fn remove_successful_snapshot(
         _ => {}
     }
     super::checked_remove(paths, &path)
-        .map_err(|e| super::error(format!("操作已完成，但备份未能自动删除：{}", e.message)))?;
+        .map_err(|e| super::error(tr!("retention.cleanup_failed", error = e.message)))?;
     Ok(true)
 }

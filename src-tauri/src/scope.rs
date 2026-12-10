@@ -8,6 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
 use crate::error::AppError;
+use crate::tr;
 use crate::security::validate_skill_id;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
@@ -64,7 +65,7 @@ impl ScopeId {
             Self::Project(id) => {
                 let prefix = format!("project:{id}/");
                 raw.strip_prefix(&prefix).ok_or_else(|| {
-                    AppError::path_invalid(format!("skill id 不属于当前项目 scope：{raw}"))
+                    AppError::path_invalid(tr!("scope.skill_id_not_in_project", raw = &raw))
                 })?
             }
         };
@@ -90,8 +91,8 @@ impl std::str::FromStr for ScopeId {
                     .ok()
                     .filter(|uuid| uuid.to_string() == id)
                     .map(Self::Project)
-                    .ok_or_else(|| format!("无效的 project scope id：{id}")),
-                None => Err(format!("未知的 scope：{raw}")),
+                    .ok_or_else(|| tr!("scope.invalid_project_id", id = &id)),
+                None => Err(tr!("scope.unknown_scope", raw = &raw)),
             },
         }
     }

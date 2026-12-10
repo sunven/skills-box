@@ -10,6 +10,7 @@
 use crate::agents::extras::{self, ExtraProjectDetachment, RemoveExtraAgentResult};
 use crate::attachment_target::{DetachEligibility, detach_eligibility};
 use crate::error::AppError;
+use crate::tr;
 use crate::inventory;
 use crate::paths::AppPaths;
 use crate::projects::{ProjectEntry, ProjectRegistry};
@@ -26,8 +27,8 @@ fn project_label(entry: &ProjectEntry) -> String {
     let name = &entry.project.display_name;
     let root = entry.project.root.display();
     match &entry.unavailable_reason {
-        Some(reason) => format!("{name}（{root}）：{reason}"),
-        None => format!("{name}（{root}）"),
+        Some(reason) => tr!("extra_guard.entry_with_reason", name = &name, root = &root, reason = &reason),
+        None => tr!("extra_guard.entry", name = &name, root = &root),
     }
 }
 
@@ -64,10 +65,10 @@ fn scan_project(
                 Some(attachment.mode),
             );
             if eligibility != DetachEligibility::Detachable {
-                return Err(AppError::extra_agent_remove_blocked(&[format!(
-                    "{}（{}）：请先使用「从 Agent 移除」处理此挂载。",
-                    name,
-                    paths.display(&attachment.path)
+                return Err(AppError::extra_agent_remove_blocked(&[tr!(
+                    "extra_guard.remove_first",
+                    name = &name,
+                    root = paths.display(&attachment.path)
                 )]));
             }
             skills.push(name.clone());
@@ -107,24 +108,24 @@ pub fn ensure_project_dir_change_allowed(
     let mut blockers = Vec::new();
     for entry in &list.projects {
         if !entry.available {
-            blockers.push(format!(
-                "{}：项目不可用，无法确认挂载",
-                project_label(entry)
+            blockers.push(tr!(
+                "extra_guard.project_unavailable",
+                name = project_label(entry)
             ));
             continue;
         }
         match scan_project(paths, &entry.project, agent_id, false) {
-            Ok((_, skills)) if !skills.is_empty() => blockers.push(format!(
-                "{}：仍有 {} 个挂载（{}）",
-                project_label(entry),
-                skills.len(),
-                crate::i18n::join_list(&skills)
+            Ok((_, skills)) if !skills.is_empty() => blockers.push(tr!(
+                "extra_guard.attachments_remaining",
+                name = project_label(entry),
+                count = skills.len(),
+                list = crate::i18n::join_list(&skills)
             )),
             Ok(_) => {}
-            Err(error) => blockers.push(format!(
-                "{}：无法检查挂载（{}）",
-                project_label(entry),
-                error.message
+            Err(error) => blockers.push(tr!(
+                "extra_guard.check_failed",
+                name = project_label(entry),
+                error = &error.message
             )),
         }
     }
@@ -167,10 +168,10 @@ pub fn remove_extra_agent(
         .map(|(index, entry)| {
             let (layout, skills) =
                 scan_project(paths, &entry.project, agent_id, true).map_err(|error| {
-                    AppError::extra_agent_remove_blocked(&[format!(
-                        "{}：无法检查挂载（{}）",
-                        project_label(entry),
-                        error.detail.as_deref().unwrap_or(&error.message)
+                    AppError::extra_agent_remove_blocked(&[tr!(
+                        "extra_guard.check_failed",
+                        name = project_label(entry),
+                        error = error.detail.as_deref().unwrap_or(&error.message)
                     )])
                 })?;
             Ok(ProjectScan {
@@ -190,9 +191,10 @@ pub fn remove_extra_agent(
             continue;
         };
         if !attachment.detachable {
-            return Err(AppError::extra_agent_remove_blocked(&[format!(
-                "全局 {}（{}）：请先使用「从 Agent 移除」处理此挂载。",
-                skill.name, attachment.path
+            return Err(AppError::extra_agent_remove_blocked(&[tr!(
+                "extra_guard.remove_first_global",
+                name = &skill.name,
+                root = &attachment.path
             )]));
         }
         global_skills.push(skill.name.clone());

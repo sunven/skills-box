@@ -17,6 +17,7 @@ use crate::attachment_target::{self, DetachEligibility};
 use crate::baseline::{BaselineStore, LocalModification};
 use crate::detail::{SkillDetail, SkillMdStatus, directory_mtime_epoch_ms, read_skill_md};
 use crate::error::AppError;
+use crate::tr;
 use crate::inventory::{
     self, AgentAttachment, AgentDir, AnomalyGroup, AnomalySummary, AttachmentMode, Catalog,
     InventorySkill, InventorySnapshot, ManagementState, frontmatter,
@@ -467,7 +468,7 @@ fn build_view(
         if located.management == ManagementState::Unmanaged {
             (
                 LocalModification::Unknown,
-                Some("未受管：没有 lock 条目，无法判断本地改动。".to_string()),
+                Some(tr!("read_model.unmanaged_note")),
             )
         } else if let Err(warning) = &readable_primary {
             (LocalModification::Unknown, Some(warning.clone()))
@@ -509,7 +510,7 @@ fn build_view(
         .attachments
         .iter()
         .filter(|attachment| attachment.mode == AttachmentMode::Broken)
-        .map(|attachment| format!("断链：{}", attachment.agent_name))
+        .map(|attachment| tr!("read_model.broken_attachment", agent = &attachment.agent_name))
         .collect();
     let directory_mtime = primary_for_reads.and_then(directory_mtime_epoch_ms);
 
@@ -554,12 +555,12 @@ fn readable_primary<'a>(
     if let (Some(primary), Some(root)) = (primary, project_root) {
         project_path::existing(root, primary).map_err(|error| match error {
             PathError::PhysicalEscape(_) | PathError::LexicalEscape(_) => {
-                "skill 路径解析到项目根之外，已拒绝读取。".to_string()
+                tr!("read_model.path_outside")
             }
             PathError::Missing(error)
             | PathError::Inspect { error, .. }
-            | PathError::Resolve { error, .. } => format!("无法解析 skill 目录：{error}"),
-            _ => "无法解析 skill 目录：路径无法规范化".to_string(),
+            | PathError::Resolve { error, .. } => tr!("read_model.resolve_failed", error = error),
+            _ => tr!("read_model.resolve_unnormalizable"),
         })?;
     }
     Ok(primary)
@@ -567,7 +568,7 @@ fn readable_primary<'a>(
 
 fn read_description(primary: Option<&Path>) -> (Option<String>, Vec<String>) {
     let Some(primary) = primary else {
-        return (None, vec!["未找到 SKILL.md".to_string()]);
+        return (None, vec![tr!("read_model.skill_md_missing")]);
     };
     let skill_md = read_skill_md(primary);
     match skill_md.status {
@@ -576,16 +577,16 @@ fn read_description(primary: Option<&Path>) -> (Option<String>, Vec<String>) {
             Ok(None) => (None, Vec::new()),
             Err(error) => (
                 None,
-                vec![format!("SKILL.md frontmatter 解析失败：{error}")],
+                vec![tr!("read_model.frontmatter_failed", error = error)],
             ),
         },
-        SkillMdStatus::Missing => (None, vec!["未找到 SKILL.md".to_string()]),
-        SkillMdStatus::TooLarge => (None, vec!["SKILL.md 超过 1 MiB，未加载内容。".to_string()]),
+        SkillMdStatus::Missing => (None, vec![tr!("read_model.skill_md_missing")]),
+        SkillMdStatus::TooLarge => (None, vec![tr!("read_model.skill_md_too_large")]),
         SkillMdStatus::Unreadable => (
             None,
-            vec![format!(
-                "无法读取 SKILL.md：{}",
-                skill_md.error.unwrap_or_else(|| "未知错误".to_string())
+            vec![tr!(
+                "read_model.skill_md_read_failed",
+                error = skill_md.error.unwrap_or_else(|| tr!("management.unknown_value"))
             )],
         ),
     }
@@ -701,9 +702,9 @@ fn anomalies(
         .filter(|skill| skill.management != ManagementState::Unmanaged)
         .filter_map(|skill| match skill.local_modification {
             LocalModification::Clean => None,
-            LocalModification::Modified => Some(format!("{} · 本地改动", skill.name)),
+            LocalModification::Modified => Some(tr!("read_model.local_modified", name = &skill.name)),
             LocalModification::Unknown if count_unknown_modified => {
-                Some(format!("{} · 本地改动?", skill.name))
+                Some(tr!("read_model.local_modified_unknown", name = &skill.name))
             }
             LocalModification::Unknown => None,
         })
@@ -756,7 +757,7 @@ fn resolve_root_in_catalog(
                 &copies
                     .iter()
                     .map(|attachment| {
-                        format!("{}（{}）", attachment.path.display(), attachment.agent_name)
+                        tr!("read_model.attachment_label", path = attachment.path.display(), agent = &attachment.agent_name)
                     })
                     .collect::<Vec<_>>(),
             );
@@ -772,9 +773,9 @@ fn resolve_root_in_catalog(
     let metadata =
         fs::metadata(&folder).map_err(|error| AppError::skill_dir_not_found(&folder, error))?;
     if !metadata.is_dir() {
-        return Err(AppError::path_invalid(format!(
-            "目标不是目录：{}",
-            folder.display()
+        return Err(AppError::path_invalid(tr!(
+            "read_model.not_directory",
+            path = folder.display()
         )));
     }
     Ok(folder)

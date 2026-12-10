@@ -13,6 +13,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::error::AppError;
+use crate::tr;
 use crate::project_lock::ProjectLockFile;
 use crate::scope::ScopeId;
 
@@ -72,20 +73,20 @@ impl LockFile {
             serde_json::from_str(raw).map_err(|error| AppError::lock_corrupt(error.to_string()))?;
 
         let Some(version) = value.get("version") else {
-            return Err(AppError::lock_corrupt("缺少 version 字段"));
+            return Err(AppError::lock_corrupt(tr!("lock.format.missing_version")));
         };
         let Some(version) = version.as_u64() else {
-            return Err(AppError::lock_corrupt("version 字段不是整数"));
+            return Err(AppError::lock_corrupt(tr!("lock.format.version_not_integer")));
         };
         if version != 3 {
             return Err(AppError::lock_unsupported_version(version));
         }
 
         let Some(skills) = value.get("skills") else {
-            return Err(AppError::lock_corrupt("缺少 skills 字段"));
+            return Err(AppError::lock_corrupt(tr!("lock.format.missing_skills")));
         };
         let Some(skills) = skills.as_object() else {
-            return Err(AppError::lock_corrupt("skills 字段不是对象"));
+            return Err(AppError::lock_corrupt(tr!("lock.format.skills_not_object")));
         };
 
         let mut entries = BTreeMap::new();
@@ -123,7 +124,7 @@ impl LockFile {
 
 fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppError> {
     let Some(object) = raw.as_object() else {
-        return Err(entry_error(name, "条目不是对象"));
+        return Err(entry_error(name, tr!("lock.format.entry_not_object")));
     };
 
     let required = |field: &str| -> Result<String, AppError> {
@@ -131,7 +132,7 @@ fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppErro
             .get(field)
             .and_then(serde_json::Value::as_str)
             .map(str::to_string)
-            .ok_or_else(|| entry_error(name, format!("{field} 缺失或不是字符串")))
+            .ok_or_else(|| entry_error(name, tr!("lock.format.field_missing", field = field)))
     };
 
     let optional = |field: &str| -> Result<Option<String>, AppError> {
@@ -140,7 +141,7 @@ fn parse_entry(name: &str, raw: &serde_json::Value) -> Result<LockEntry, AppErro
             Some(value) => value
                 .as_str()
                 .map(|value| Some(value.to_string()))
-                .ok_or_else(|| entry_error(name, format!("{field} 不是字符串"))),
+                .ok_or_else(|| entry_error(name, tr!("lock.format.field_not_string", field = field))),
         }
     };
 
@@ -189,15 +190,17 @@ impl ScopedLock {
     fn merge(path: &Path, mut entries: BTreeMap<String, LockEntry>) -> Result<Self, AppError> {
         for (name, record) in crate::marketplace::records::Records::read(path)?.skills {
             if entries.insert(name.clone(), record.entry()).is_some() {
-                return Err(AppError::lock_corrupt(format!(
-                    "Git 与市场记录同名：{name}"
+                return Err(AppError::lock_corrupt(tr!(
+                    "lock.format.duplicate_records",
+                    name = &name
                 )));
             }
         }
         for (name, record) in crate::expert_packs::records::Records::read(path)?.workflows {
             if entries.insert(name.clone(), record.entry()).is_some() {
-                return Err(AppError::lock_corrupt(format!(
-                    "工作流与其他技能记录同名：{name}"
+                return Err(AppError::lock_corrupt(tr!(
+                    "lock.format.workflow_duplicate",
+                    name = &name
                 )));
             }
         }
@@ -205,8 +208,11 @@ impl ScopedLock {
         for (name, entry) in &entries {
             let directory = entry.directory_name();
             if let Some(other) = directory_names.insert(directory.clone(), name.clone()) {
-                return Err(AppError::lock_corrupt(format!(
-                    "技能记录 {other} 与 {name} 指向同一目录：{directory}"
+                return Err(AppError::lock_corrupt(tr!(
+                    "lock.format.directory_conflict",
+                    other = &other,
+                    name = &name,
+                    directory = &directory
                 )));
             }
         }
@@ -243,7 +249,7 @@ pub(crate) fn restore_reference(
 ) -> Result<(), AppError> {
     if std::fs::symlink_metadata(lock_path).is_ok_and(|metadata| metadata.file_type().is_symlink())
     {
-        return Err(AppError::lock_corrupt("lock 不能是符号链接"));
+        return Err(AppError::lock_corrupt(tr!("lock.format.symlink")));
     }
     let raw = std::fs::read_to_string(lock_path)
         .map_err(|error| AppError::lock_read_failed(error.to_string()))?;
@@ -254,7 +260,7 @@ pub(crate) fn restore_reference(
         .and_then(|skills| skills.get_mut(name))
         .and_then(serde_json::Value::as_object_mut)
         .ok_or_else(|| {
-            AppError::lock_corrupt(format!("缺少 skills.{name} 记录，无法恢复跟踪 ref。"))
+            AppError::lock_corrupt(tr!("lock.format.tracking_ref_missing", name = &name))
         })?;
     match reference {
         Some(reference) => {

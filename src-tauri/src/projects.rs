@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::AppError;
+use crate::tr;
 use crate::fsutil::write_atomic;
 use crate::paths::AppPaths;
 use crate::scope::ScopeId;
-use crate::tr;
 
 pub const PROJECTS_VERSION: u32 = 1;
 
@@ -410,13 +410,13 @@ impl ProjectRegistry {
         let path = self.paths.projects_path();
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| {
-                AppError::path_app_data(format!("{}：{error}", parent.display()))
+                AppError::path_app_data(tr!("path.with_error", path = parent.display(), error = error))
             })?;
         }
         let serialized = serde_json::to_string_pretty(file)
             .map_err(|error| AppError::project_registry_corrupt(error.to_string()))?;
         write_atomic(&path, serialized.as_bytes())
-            .map_err(|error| AppError::path_app_data(format!("{}：{error}", path.display())))
+            .map_err(|error| AppError::path_app_data(tr!("path.with_error", path = path.display(), error = error)))
     }
 
     fn validate_root(
