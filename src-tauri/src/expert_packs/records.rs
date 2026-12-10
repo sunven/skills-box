@@ -1,4 +1,5 @@
 use super::Snapshot;
+use crate::tr;
 use crate::{error::AppError, lock::LockEntry};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -61,7 +62,7 @@ impl Records {
         if std::fs::symlink_metadata(&path)
             .is_ok_and(|m| !m.is_file() || m.file_type().is_symlink())
         {
-            return Err(AppError::lock_corrupt("专家包记录必须是普通文件"));
+            return Err(AppError::lock_corrupt(tr!("expert.records.not_regular_file")));
         }
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
@@ -69,17 +70,17 @@ impl Records {
             Err(e) => return Err(AppError::lock_read_failed(e.to_string())),
         };
         let result: Self = serde_json::from_slice(&bytes)
-            .map_err(|e| AppError::lock_corrupt(format!("专家包记录：{e}")))?;
+            .map_err(|e| AppError::lock_corrupt(tr!("expert.records.record_error", error = e)))?;
         result.validate()?;
         Ok(result)
     }
     fn validate(&self) -> Result<(), AppError> {
         if self.version != 1 {
-            return Err(AppError::lock_corrupt("不支持的专家包记录版本"));
+            return Err(AppError::lock_corrupt(tr!("expert.records.unsupported_version")));
         }
         for (slug, snapshot) in &self.packs {
             if slug != &snapshot.slug {
-                return Err(AppError::lock_corrupt("专家包记录身份不一致"));
+                return Err(AppError::lock_corrupt(tr!("expert.records.identity_mismatch")));
             }
             snapshot
                 .validate()
@@ -95,7 +96,7 @@ impl Records {
                     .as_ref()
                     != Some(name)
             {
-                return Err(AppError::lock_corrupt("专家包工作流记录身份不一致"));
+                return Err(AppError::lock_corrupt(tr!("expert.records.workflow_identity_mismatch")));
             }
         }
         Ok(())

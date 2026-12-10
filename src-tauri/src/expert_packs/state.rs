@@ -1,4 +1,5 @@
 use super::{Snapshot, records::Records};
+use crate::tr;
 use crate::{
     error::AppError,
     inventory::{AttachmentMode, ManagementState},
@@ -50,7 +51,7 @@ pub fn observe(
             != layout.project.as_ref().map(|p| &p.check_revision)
     {
         return Err(AppError::batch_target_changed(
-            "项目位置已变化，无法确认专家包状态。",
+            tr!("expert.state.project_moved"),
         ));
     }
     let layout = &current;
@@ -154,7 +155,7 @@ pub fn clean_content(
     if !std::fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink()) {
         return Err(AppError::skill_conflict(
             name,
-            "缺少完整受管内容；请先清理陈旧记录或残留文件。",
+            tr!("expert.state.missing_managed_content"),
         ));
     }
     for item in walkdir::WalkDir::new(&root).follow_links(false) {
@@ -164,7 +165,7 @@ pub fn clean_content(
         {
             return Err(AppError::skill_conflict(
                 name,
-                "内容包含符号链接或特殊文件。",
+                tr!("expert.state.special_file"),
             ));
         }
     }
@@ -178,7 +179,7 @@ pub fn clean_content(
     {
         return Err(AppError::skill_conflict(
             name,
-            "内容不完整或存在本地修改，请先处理后再安装专家包。",
+            tr!("expert.state.local_changes"),
         ));
     }
     Ok(())

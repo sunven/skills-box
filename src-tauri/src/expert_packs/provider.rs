@@ -5,6 +5,7 @@ use crate::{
         provider::{client, coordinate},
     },
 };
+use crate::tr;
 use serde::Serialize;
 use serde_json::Value;
 const API: &str = "https://api.skillhub.cn/api/v1";
@@ -45,7 +46,7 @@ pub struct Listing {
 fn summary(value: &Value) -> Result<Summary, AppError> {
     let slug = value["slug"]
         .as_str()
-        .ok_or_else(|| AppError::marketplace_unavailable("专家包缺少 slug"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.provider.slug_missing")))?;
     super::validate_slug(slug)?;
     Ok(Summary {
         slug: slug.into(),
@@ -57,7 +58,7 @@ fn summary(value: &Value) -> Result<Summary, AppError> {
 pub async fn list(keyword: &str, page: u32) -> Result<Listing, AppError> {
     if page == 0 || page > 100_000 || keyword.len() > 400 {
         return Err(AppError::marketplace_unavailable(
-            "无效的专家包分页或关键词",
+            tr!("expert.provider.invalid_paging"),
         ));
     }
     let value: Value = client()?
@@ -76,12 +77,12 @@ pub async fn list(keyword: &str, page: u32) -> Result<Listing, AppError> {
         .map_err(AppError::marketplace_unavailable)?;
     let values = value["skillSets"]
         .as_array()
-        .ok_or_else(|| AppError::marketplace_unavailable("专家包列表格式不受支持"))?;
+        .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.provider.list_unsupported")))?;
     Ok(Listing {
         packs: values.iter().map(summary).collect::<Result<_, _>>()?,
         total: value["total"]
             .as_u64()
-            .ok_or_else(|| AppError::marketplace_unavailable("专家包列表缺少 total"))?,
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.provider.list_missing_total")))?,
         page,
         page_size: 24,
     })
@@ -106,7 +107,7 @@ async fn resolve(reference: &Reference) -> Result<Coordinate, AppError> {
         || value.get("candidates").is_some()
     {
         return Err(AppError::marketplace_unavailable(
-            "成员身份不明确，无法固定完整来源",
+            tr!("expert.provider.member_ambiguity"),
         ));
     }
     Ok(resolved)
@@ -125,7 +126,7 @@ pub async fn detail(slug: &str) -> Result<Detail, AppError> {
         .map_err(AppError::marketplace_unavailable)?;
     let mut detail = parse(&value)?;
     if detail.summary.slug != slug {
-        return Err(AppError::marketplace_unavailable("返回了其他专家包"));
+        return Err(AppError::marketplace_unavailable(tr!("expert.provider.other_pack")));
     }
     detail.members = stream::iter(detail.members)
         .map(|mut member| async move {
@@ -151,21 +152,21 @@ fn parse(value: &Value) -> Result<Detail, AppError> {
     let parsed = (|| {
         let skills = value["skills"]
             .as_array()
-            .ok_or_else(|| AppError::marketplace_unavailable("专家包缺少完整成员定义"))?;
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.provider.members_undefined")))?;
         if skills.is_empty() || skills.len() > 100 {
-            return Err(AppError::marketplace_unavailable("专家包成员数量不受支持"));
+            return Err(AppError::marketplace_unavailable(tr!("expert.provider.member_count_unsupported")));
         }
         for item in skills {
             let slug = item["slug"]
                 .as_str()
-                .ok_or_else(|| AppError::marketplace_unavailable("成员缺少 slug"))?;
+                .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.provider.member_slug_missing")))?;
             super::validate_slug(slug)?;
             let namespace = match &item["namespace"] {
                 Value::Null => None,
                 Value::String(s) => Some(s.clone()),
                 _ => {
                     return Err(AppError::marketplace_unavailable(
-                        "成员 namespace 格式不受支持",
+                        tr!("expert.provider.member_namespace_unsupported"),
                     ));
                 }
             };
@@ -178,7 +179,7 @@ fn parse(value: &Value) -> Result<Detail, AppError> {
         }
         let declared: Vec<_> = value["skillSlugs"]
             .as_array()
-            .ok_or_else(|| AppError::marketplace_unavailable("专家包缺少 skillSlugs"))?
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.provider.missing_skill_slugs")))?
             .iter()
             .filter_map(Value::as_str)
             .collect();
@@ -189,7 +190,7 @@ fn parse(value: &Value) -> Result<Detail, AppError> {
                 .map(|m| m.slug.as_str())
                 .collect::<Vec<_>>()
         {
-            return Err(AppError::marketplace_unavailable("专家包成员定义不一致"));
+            return Err(AppError::marketplace_unavailable(tr!("expert.provider.member_def_mismatch")));
         }
         if value["published"] != 1
             || value["scope"] != 3
@@ -197,7 +198,7 @@ fn parse(value: &Value) -> Result<Detail, AppError> {
             || value.get("soulContent").is_some_and(|v| !v.is_null())
         {
             return Err(AppError::marketplace_unavailable(
-                "仅支持公开普通专家包，不支持 SOUL 组合包",
+                tr!("expert.provider.soul_unsupported"),
             ));
         }
         super::workflow::adapt(

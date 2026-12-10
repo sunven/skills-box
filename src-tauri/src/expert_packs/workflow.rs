@@ -1,5 +1,6 @@
 use super::Member;
 use crate::error::AppError;
+use crate::tr;
 
 /// Preserve the author's text; add missing identity fields and an explicit name map.
 pub fn adapt(
@@ -12,7 +13,7 @@ pub fn adapt(
     super::validate_slug(slug)?;
     if raw.trim().is_empty() || raw.len() > 2 * 1024 * 1024 || raw.contains('\0') {
         return Err(AppError::marketplace_unavailable(
-            "工作流为空或格式不受支持",
+            tr!("expert.workflow.empty_or_unsupported"),
         ));
     }
     let front =
@@ -26,11 +27,11 @@ pub fn adapt(
             .collect::<Vec<_>>()
             .join("\n");
         let yaml: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(&header).map_err(|e| {
-            AppError::marketplace_unavailable(format!("无法解析工作流 frontmatter：{e}"))
+            AppError::marketplace_unavailable(tr!("expert.workflow.frontmatter_parse_failed", error = e))
         })?;
         if yaml.contains_key(serde_yaml_ng::Value::String("<<".into())) {
             return Err(AppError::marketplace_unavailable(
-                "工作流身份不支持 YAML 合并字段",
+                tr!("expert.workflow.merge_unsupported"),
             ));
         }
         for key in ["name", "description"] {
@@ -39,7 +40,7 @@ pub fn adapt(
                     .as_str()
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| {
-                        AppError::marketplace_unavailable("工作流身份字段必须为非空文本")
+                        AppError::marketplace_unavailable(tr!("expert.workflow.identity_non_empty"))
                     })?;
                 let parsed = front.as_ref().and_then(|f| {
                     if key == "name" {
@@ -50,7 +51,7 @@ pub fn adapt(
                 });
                 if parsed != Some(value.trim()) {
                     return Err(AppError::marketplace_unavailable(
-                        "工作流身份字段格式无法被技能读取器识别",
+                        tr!("expert.workflow.identity_unrecognized"),
                     ));
                 }
                 fields.insert(key);
@@ -82,16 +83,16 @@ pub fn adapt(
     let mut installed = if front.is_some() {
         let first_line = raw
             .find('\n')
-            .ok_or_else(|| AppError::marketplace_unavailable("无法解析工作流"))?
+            .ok_or_else(|| AppError::marketplace_unavailable(tr!("expert.workflow.unparsable")))?
             + 1;
         format!("{}{}{}", &raw[..first_line], added, &raw[first_line..])
     } else {
         format!("---\n{added}---\n{raw}")
     };
     if crate::marketplace::original_name(&installed)? != name {
-        return Err(AppError::marketplace_unavailable("工作流 name 无效"));
+        return Err(AppError::marketplace_unavailable(tr!("expert.workflow.name_invalid")));
     }
-    installed.push_str("\n\n## 本地技能名称对照\n\n以下对照对应此次专家包安装；执行上方流程时使用本地技能名。\n\n| 官方成员引用 | 完整来源 | 本地技能名 |\n| --- | --- | --- |\n");
+    installed.push_str(&tr!("expert.workflow.local_name_table"));
     for member in members {
         // References are validated public slugs/coordinates, never arbitrary Markdown.
         installed.push_str(&format!(
