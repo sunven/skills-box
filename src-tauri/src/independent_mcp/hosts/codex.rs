@@ -2,6 +2,7 @@ use super::super::{
     Change, Configuration, Entry, Layer, Plan, RuntimeAction, Snapshot, without_nulls,
 };
 use super::external::HostRuntime;
+use crate::tr;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -25,7 +26,7 @@ pub(super) fn observe(
         revision.update(b"native-config-unavailable");
         snapshot
             .warnings
-            .push("无法核对原生生效配置，请在宿主检查配置语法或版本。".into());
+            .push(tr!("mcp.codex.unverified_config").into());
         for entry in &mut snapshot.entries {
             entry.effective = None;
         }
@@ -44,7 +45,7 @@ fn reconcile(snapshot: &mut Snapshot, native: &Value) {
         }
         snapshot
             .warnings
-            .push("宿主未返回配置层，生效来源未知。".into());
+            .push(tr!("mcp.codex.no_layer").into());
         return;
     };
     for entry in &mut snapshot.entries {
@@ -88,7 +89,7 @@ fn reconcile(snapshot: &mut Snapshot, native: &Value) {
                     effective: None,
                     effective_definition: None,
                     read_only_reason: Some(
-                        "此项来自祖先目录、profile 或宿主管理配置，请在其来源管理。".into(),
+                        tr!("mcp.codex.inherited_entry").into(),
                     ),
                 });
                 snapshot.entries.len() - 1
@@ -106,7 +107,7 @@ fn reconcile(snapshot: &mut Snapshot, native: &Value) {
             if let Some(reason) = skipped {
                 snapshot
                     .warnings
-                    .push(format!("{} 的来源未加载：{}", name, reason));
+                    .push(tr!("mcp.codex.source_unloaded", name = &name, reason = &reason));
             }
         }
     }
@@ -126,7 +127,7 @@ pub(super) fn validate_changes(observed: &Snapshot, changes: &[Change]) -> Resul
                         || (entry.definition.get("url").is_some() && next.get("command").is_some()))
             });
             if incompatible {
-                return Err("Codex 按字段合并配置，项目覆盖不能切换继承项的传输方式。请使用新的服务名或调整原来源。".into());
+                return Err(tr!("mcp.codex.field_merge_project").into());
             }
         }
     }
@@ -186,7 +187,7 @@ pub(super) fn apply(
                 })
             })
             .and_then(|layer| layer["version"].as_str())
-            .ok_or("无法取得用户配置版本，请重新读取。")?;
+            .ok_or(tr!("mcp.codex.user_version_missing"))?;
         return config.apply_with(plan, backup, |path, _| {
             rt.rpc(
                 "config/batchWrite",
@@ -209,24 +210,25 @@ pub(super) fn run(
         let row = value["data"]
             .as_array()
             .and_then(|rows| rows.iter().find(|r| r["name"] == name))
-            .ok_or("宿主未返回该 MCP 的状态。")?;
+            .ok_or(tr!("mcp.codex.status_missing"))?;
         let status = row["runtimeStatus"].as_str().unwrap_or("unknown");
         let label = match status {
-            "connected" => "已连接",
-            "authenticationRequired" => "需要授权",
-            "failed" => "连接失败",
-            "disabled" => "已禁用",
-            "cancelled" => "已取消",
-            "starting" => "正在连接",
-            "notStarted" => "尚未启动",
-            _ => "连接状态未知",
+            "connected" => tr!("mcp.status.connected"),
+            "authenticationRequired" => tr!("mcp.codex.status_auth_required"),
+            "failed" => tr!("mcp.status.failed"),
+            "disabled" => tr!("mcp.codex.status_disabled"),
+            "cancelled" => tr!("mcp.codex.status_cancelled"),
+            "starting" => tr!("mcp.codex.status_starting"),
+            "notStarted" => tr!("mcp.codex.status_not_started"),
+            _ => tr!("mcp.codex.status_unknown"),
         };
         return Ok((
             status.into(),
-            format!(
-                "{label}，认证状态 {}，工具数 {}。",
-                row["authStatus"].as_str().unwrap_or("未知"),
-                row["tools"].as_object().map_or(0, |o| o.len())
+            tr!(
+                "mcp.codex.summary",
+                label = &label,
+                auth = row["authStatus"].as_str().unwrap_or(&tr!("management.unknown_value")),
+                tools = row["tools"].as_object().map_or(0, |o| o.len())
             ),
         ));
     }
@@ -242,10 +244,10 @@ pub(super) fn run(
     let native = rt.rpc("config/read", json!({"cwd":rt.cwd(),"includeLayers":true}))?;
     let definition = &native["config"]["mcp_servers"][name];
     if !definition.is_object() {
-        return Err("此配置未被宿主加载，请核对项目的信任状态。".into());
+        return Err(tr!("mcp.codex.not_loaded").into());
     }
     if definition.get("url").is_none() {
-        return Err("此 stdio 服务不支持 OAuth 登录或退出授权。".into());
+        return Err(tr!("mcp.codex.stdio_no_oauth").into());
     }
     let mut profile = json!({"mcp_servers":{name.to_owned():definition}});
     for key in [
@@ -260,7 +262,7 @@ pub(super) fn run(
         }
     }
     let bytes = toml_edit::ser::to_string(&without_nulls(&profile))
-        .map_err(|_| "无法构造宿主授权上下文。")?;
+        .map_err(|_| tr!("mcp.codex.auth_context_failed"))?;
     fs::create_dir_all(rt.root()).map_err(|e| e.to_string())?;
     let mut file = tempfile::Builder::new()
         .prefix("skills-box-mcp-")
@@ -274,7 +276,7 @@ pub(super) fn run(
         .path()
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or("临时授权上下文无效。")?;
+        .ok_or(tr!("mcp.codex.temp_context_invalid"))?;
     args.extend([
         "-p".into(),
         filename.trim_end_matches(".config.toml").into(),
@@ -287,9 +289,9 @@ pub(super) fn run(
     Ok((
         if success { "completed" } else { "failed" }.into(),
         if success {
-            "宿主授权操作已完成。"
+            tr!("mcp.auth.completed")
         } else {
-            "授权未完成，宿主可能需要交互、项目批准或不同的授权方式。请在宿主核对后重试。"
+            tr!("mcp.auth.incomplete")
         }
         .into(),
     ))

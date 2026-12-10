@@ -1,5 +1,6 @@
 use super::hosts::{ConfirmedPlan, Hosts};
 use super::*;
+use crate::tr;
 use crate::{
     native_plugins::{Context, ResolvedContext},
     paths::AppPaths,
@@ -57,14 +58,14 @@ impl Service {
     fn resolve(&self, context: &Context) -> Result<ResolvedContext, String> {
         if context.scope.is_global() {
             if context.layer != Layer::User {
-                return Err("全局只能选择用户配置层。".into());
+                return Err(tr!("mcp.service.global_user_layer").into());
             }
             return Ok(ResolvedContext::default());
         }
         let entry = self
             .0
             .projects
-            .lookup_available(context.scope.project_id().ok_or("无效项目。")?)
+            .lookup_available(context.scope.project_id().ok_or(tr!("mcp.service.invalid_project"))?)
             .map_err(|e| e.message)?;
         Ok(ResolvedContext {
             target: context.clone(),
@@ -118,7 +119,7 @@ impl Service {
                     .is_some_and(|m| record["taskId"].as_str() == Some(&m.task_id))
             {
                 record["phase"] = json!("interrupted");
-                record["message"] = json!("上次 MCP 操作中断，请核对当前配置和备份。");
+                record["message"] = json!(tr!("mcp.service.interrupted"));
             }
             Ok(Page {
                 host,
@@ -143,7 +144,7 @@ impl Service {
                     .iter()
                     .any(|change| change.layer == Layer::User)
             {
-                return Err("修改全局定义请切换到全局管理。".into());
+                return Err(tr!("mcp.service.switch_global").into());
             }
             let (plan, details) = target.prepare(request.changes, &request.fingerprint)?;
             let token = uuid::Uuid::new_v4().to_string();
@@ -154,7 +155,7 @@ impl Service {
                 paths: details.paths,
                 consequences: details.consequences,
             };
-            let mut previews = service.0.previews.lock().map_err(|_| "预览状态不可用。")?;
+            let mut previews = service.0.previews.lock().map_err(|_| tr!("mcp.service.preview_state_unavailable"))?;
             previews
                 .retain(|_, prepared| (service.0.now)().saturating_sub(prepared.created) < 600_000);
             if previews.len() >= 16 {
@@ -177,18 +178,18 @@ impl Service {
             .0
             .previews
             .lock()
-            .map_err(|_| "预览状态不可用。")?
+            .map_err(|_| tr!("mcp.service.preview_state_unavailable"))?
             .remove(&token)
-            .ok_or("预览已失效，请重新确认。")?;
+            .ok_or(tr!("mcp.service.preview_invalid"))?;
         if (self.0.now)().saturating_sub(prepared.created) > 600_000 {
-            return Err("预览已过期。".into());
+            return Err(tr!("mcp.service.preview_expired").into());
         }
         let guard = self
             .0
             .tasks
             .begin_mcp(
                 prepared.plan.context().target.scope.clone(),
-                format!("{} MCP 配置", prepared.plan.host().command()),
+                tr!("mcp.service.preview_context", host = prepared.plan.host().command()),
             )
             .map_err(|e| e.message)?;
         let service = self.clone();
@@ -198,13 +199,16 @@ impl Service {
             let current = service.resolve(&prepared.plan.context().target)?;
             let target = service.0.hosts.target(host, &current)?;
             let ready = target.revalidate(&prepared.plan)?;
-            service.record(host, &current, "writing", "正在写入并核对配置。")?;
+            service.record(host, &current, "writing", &tr!("mcp.service.writing"))?;
             let backup = service.0.paths.app_data().join("mcp-backups").join(&token);
             let mut outcome = ready.execute(&backup);
             if let Err(error) = service.record(host, &current, "finished", &outcome.message) {
+                {
+                outcome.message.push(' ');
                 outcome
                     .message
-                    .push_str(&format!(" 操作记录保存失败：{error}"));
+                    .push_str(&tr!("mcp.service.record_save_failed", error = error));
+            }
             }
             Ok(outcome)
         })
@@ -216,12 +220,12 @@ impl Service {
             .0
             .active_action
             .lock()
-            .map_err(|_| "操作状态不可用。")?;
+            .map_err(|_| tr!("mcp.service.operation_state_unavailable"))?;
         let Some((active_host, active_context, cancel)) = active.as_ref() else {
             return Ok(());
         };
         if *active_host != host || active_context != context {
-            return Err("当前操作属于另一个 Agent 或配置层。".into());
+            return Err(tr!("mcp.service.operation_owned").into());
         }
         cancel.store(true, Ordering::Relaxed);
         Ok(())
@@ -247,7 +251,7 @@ impl Service {
             .0
             .active_action
             .lock()
-            .map_err(|_| "操作状态不可用。")? = Some((host, context.clone(), cancel.clone()));
+            .map_err(|_| tr!("mcp.service.operation_state_unavailable"))? = Some((host, context.clone(), cancel.clone()));
         let service = self.clone();
         let worker = tokio::task::spawn_blocking(move || {
             let _guard = guard;
@@ -274,7 +278,7 @@ impl Service {
         let context = self.resolve(&target)?;
         let target = self.0.hosts.target(host, &context)?;
         let ready = target.prepare_action(&name, &fingerprint, action)?;
-        self.record(host, &context, "writing", "正在执行 MCP 检测或授权。")?;
+        self.record(host, &context, "writing", &tr!("mcp.service.running"))?;
         let outcome = ready.run(cancel);
         let (status, message) = outcome.unwrap_or_else(|error: String| {
             (

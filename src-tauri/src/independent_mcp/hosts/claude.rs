@@ -1,5 +1,6 @@
 use super::super::{Configuration, Host, Layer, RuntimeAction, Snapshot};
 use super::external::{External, HostRuntime};
+use crate::tr;
 use crate::paths::AppPaths;
 use sha2::{Digest, Sha256};
 use std::{fs, sync::atomic::AtomicBool};
@@ -30,12 +31,12 @@ pub(super) fn observe(
                 revision.update(bytes);
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => revision.update([0]),
-            Err(_) => return Err("无法核对 Claude 项目批准设置，请检查文件权限。".into()),
+            Err(_) => return Err(tr!("mcp.claude.approval_check_failed").into()),
         }
     }
     snapshot
         .warnings
-        .push("生效关系按可读取的用户和项目定义展示，组织策略及项目批准状态需在宿主核对。".into());
+        .push(tr!("mcp.claude.effective_note").into());
 
     Ok(())
 }
@@ -52,7 +53,7 @@ pub(super) fn run(
         .iter()
         .rev()
         .find(|e| e.name == name)
-        .ok_or("MCP 配置已不存在。")?;
+        .ok_or(tr!("mcp.claude.config_missing"))?;
     let (_, output) = rt.run_mcp(
         &["mcp".into(), "get".into(), "--".into(), name.to_owned()],
         cancel,
@@ -68,7 +69,7 @@ pub(super) fn run(
         Layer::Local => "Local",
     };
     if !actual.starts_with(expected_label) {
-        return Err("Claude 当前选择了其他配置层，项目可能尚未批准。请在宿主核对项目信任与 MCP 批准后重试。".into());
+        return Err(tr!("mcp.claude.other_layer").into());
     }
     if matches!(action, RuntimeAction::Check) {
         return Ok(status(&output));
@@ -83,9 +84,9 @@ pub(super) fn run(
     Ok((
         if success { "completed" } else { "failed" }.into(),
         if success {
-            "宿主授权操作已完成。"
+            tr!("mcp.auth.completed")
         } else {
-            "授权未完成，宿主可能需要交互、项目批准或不同的授权方式。请在宿主核对后重试。"
+            tr!("mcp.auth.incomplete")
         }
         .into(),
     ))
@@ -99,18 +100,18 @@ fn status(output: &str) -> (String, String) {
         .trim()
         .to_lowercase();
     let (state, label) = if status.contains("pending approval") {
-        ("approval_required", "需要在 Claude Code 批准项目 MCP")
+        ("approval_required", tr!("mcp.claude.status_approval_required"))
     } else if status.contains("disabled") {
-        ("disabled", "此项目已禁用")
+        ("disabled", tr!("mcp.claude.status_project_disabled"))
     } else if status.contains("needs authentication") || status.contains("authentication required")
     {
-        ("authenticationRequired", "需要登录授权")
+        ("authenticationRequired", tr!("mcp.claude.status_login_required"))
     } else if status.contains("connected") && !status.contains("disconnected") {
-        ("connected", "已连接")
+        ("connected", tr!("mcp.status.connected"))
     } else if status.contains("failed") {
-        ("failed", "连接失败")
+        ("failed", tr!("mcp.status.failed"))
     } else {
-        ("unknown", "宿主未返回可识别的连接状态")
+        ("unknown", tr!("mcp.claude.status_unknown"))
     };
     (state.into(), label.into())
 }
