@@ -5,7 +5,8 @@
 **Last commit:** see `git log` — `fc8b94a` (first copy batch), `805d3a9` (second frontend batch),
 `661a8f3` (2026-02 review fix batch; fix-base was `836c0b5`), `e805c84` (2026-12-10 final frontend
 migration batch: tasks #14–#17, all remaining component copy), `aa414d3` (2026-12-10 backend batch 1:
-ClawHub marketplace cluster), `8bc2dce` (backend batch 2: copy-to-project + MCP config). `661a8f3` and `e805c84` were pushed to `origin/main` on 2026-12-10
+ClawHub marketplace cluster), `8bc2dce` (backend batch 2: copy-to-project + MCP config), `059f2ed` (backend
+batch 3: Claude native-plugin host). `661a8f3` and `e805c84` were pushed to `origin/main` on 2026-12-10
 after the user verified rendering + language switching in both zh-CN and en (`aa414d3` push status
 per `git status`).
 
@@ -82,14 +83,16 @@ notes, CLI preview `reason`, env warnings, native plugin / MCP `Result<_, String
 Done in batch 1 (`aa414d3`): the ClawHub cluster — `marketplace/clawhub/{package,github,list,
 search,detail}.rs`, 162 call sites, catalog groups `clawhub.package|github|catalog|search|detail`.
 Done in batch 2 (`8bc2dce`): `tasks/copy_to_project.rs` (43) + `independent_mcp/config.rs` (50);
-groups `task.copy.*` (+ shared `task.project_root_changed`) and `mcp.config.*`. Note: constructors
+groups `task.copy.*` (+ shared `task.project_root_changed`) and `mcp.config.*`.
+Done in batch 3 (`059f2ed`): `native_plugins/hosts/claude.rs` (40); groups `native.scope.*`
+(reusable layer labels) + `native.claude.*`. Note: constructors
 taking `&str` (`project_root_unavailable`, `task_internal`) need `&tr!(..)`; `tr!` named args must
 be `ident = expr`.
 Recipe per file: read all Chinese lines → design semantic keys (reuse a key when the zh literal is
 identical across files) → append zh verbatim + en to both catalogs → rewrite call sites with `tr!`
 → `cargo test --lib` + Han/full-width residual scan. Tests keep Chinese assertions and Chinese
 path fixtures (e.g. `references/中文 文档.md`) — zh catalog values must stay byte-identical.
-Next clusters (heaviest): `native_plugins/hosts/{claude,shared,codex}.rs` 40/38/33, `tasks/install.rs` 36,
+Next clusters (heaviest): `native_plugins/hosts/{shared,codex}.rs` 38/33 (reuse native.scope.*), `tasks/install.rs` 36,
 `tasks/stale_records.rs` 35, `app_data/mod.rs` 32, `tasks/uninstall.rs` 30, `agents/extras.rs` 30,
 `tasks/batch.rs` 29, `attachment_target.rs` 27, `tasks/manager.rs` 26.
 Of these, only 3 still have Chinese assertions as a safety net:
