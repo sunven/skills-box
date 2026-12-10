@@ -1,3 +1,4 @@
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -31,17 +32,17 @@ pub enum Action {
     Uninstall,
 }
 impl Action {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::AddMarket => "添加市场",
-            Self::SyncMarket => "同步市场",
-            Self::RemoveMarket => "移除市场",
-            Self::Install => "安装",
-            Self::Enable => "启用",
-            Self::Disable => "禁用",
-            Self::Update => "更新",
-            Self::Reinstall => "重新安装",
-            Self::Uninstall => "卸载",
+            Self::AddMarket => tr!("native.action.add_market"),
+            Self::SyncMarket => tr!("native.action.sync_market"),
+            Self::RemoveMarket => tr!("native.action.remove_market"),
+            Self::Install => tr!("native.action.install"),
+            Self::Enable => tr!("native.action.enable"),
+            Self::Disable => tr!("native.action.disable"),
+            Self::Update => tr!("native.action.update"),
+            Self::Reinstall => tr!("native.action.reinstall"),
+            Self::Uninstall => tr!("native.action.uninstall"),
         }
     }
 }
@@ -198,11 +199,11 @@ impl Layer {
             Self::Local => "local",
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::User => "全局",
-            Self::Project => "项目共享",
-            Self::Local => "仅自己在此项目",
+            Self::User => tr!("native.scope.user"),
+            Self::Project => tr!("native.scope.project"),
+            Self::Local => tr!("native.scope.local_private"),
         }
     }
 }

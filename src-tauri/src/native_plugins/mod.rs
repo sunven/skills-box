@@ -7,6 +7,7 @@ mod model;
 mod operations;
 pub(crate) mod transport;
 use crate::{paths::AppPaths, projects::ProjectRegistry, tasks::TaskManager};
+use crate::tr;
 use hosts::Observation;
 pub use model::*;
 use serde::{Deserialize, Serialize};
@@ -65,12 +66,12 @@ impl Service {
     fn resolve(&self, target: &Context) -> Result<ResolvedContext, String> {
         if target.scope.is_global() {
             if target.layer != Layer::User {
-                return Err("全局只能使用用户配置层。".into());
+                return Err(tr!("native.page.global_user_only").into());
             }
             return Ok(ResolvedContext::default());
         }
         if target.layer == Layer::User {
-            return Err("项目操作必须明确项目共享或个人配置层，不能写入全局。".into());
+            return Err(tr!("native.page.project_layer_required").into());
         }
         let entry = self
             .0
@@ -103,7 +104,7 @@ impl Service {
             .0
             .contracts
             .lock()
-            .map_err(|_| "兼容性状态不可用")?
+            .map_err(|_| tr!("native.page.compat_state_unavailable"))?
             .get(&key)
             .cloned()
             .unwrap_or_else(|| rt.host.defaults());
@@ -117,12 +118,12 @@ impl Service {
             .host
             .observe(rt, contract.capabilities, &roots, context)?;
         if observation.snapshot.version != version {
-            return Err("CLI 在读取期间变化，请重新检测。".into());
+            return Err(tr!("native.page.cli_changed").into());
         }
         observation.snapshot.source_kinds = contract.sources;
         if !projects.warnings.is_empty() {
             for m in &mut observation.snapshot.markets {
-                m.remove_blocked_reason = Some("项目注册信息读取不完整，无法确认移除影响。".into());
+                m.remove_blocked_reason = Some(tr!("native.page.project_registry_incomplete").into());
             }
         }
         Ok(observation)
@@ -138,13 +139,13 @@ impl Service {
             &self.record_path(record.preview.request.host),
             &serde_json::to_vec_pretty(record).map_err(|e| e.to_string())?,
         )
-        .map_err(|e| format!("无法保存插件操作记录：{e}"))
+        .map_err(|e| tr!("native.page.record_save_failed", error = e))
     }
     fn record(&self, host: Host) -> Result<Option<OperationRecord>, String> {
         match fs::read(self.record_path(host)) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map(Some)
-                .map_err(|_| "插件操作记录不可读；上次操作可能中断，请在宿主核对。".into()),
+                .map_err(|_| tr!("native.page.record_unreadable").into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
         }
@@ -157,8 +158,8 @@ impl Service {
         tokio::task::spawn_blocking(move||{
             let mut operation=service.record(host)?;
             let active=service.0.tasks.active_mutation().is_some_and(|m|m.kind==crate::interrupted::MutationKind::NativePlugin);
-            if let Some(r)=&mut operation {if matches!(r.phase.as_str(),"writing"|"verifying")&&!active{r.phase="interrupted".into();r.message=Some("上次操作异常中断。请核对当前可读取的原生状态；命令是否完整结束仍未知，必要时在宿主处理。".into());service.write_record(r)?;}}
-            if active{return Ok(PageState{snapshot:None,error:Some("原生操作正在执行，等待写入和核验结束。".into()),operation});}
+            if let Some(r)=&mut operation {if matches!(r.phase.as_str(),"writing"|"verifying")&&!active{r.phase="interrupted".into();r.message=Some(tr!("native.page.interrupted_message").into());service.write_record(r)?;}}
+            if active{return Ok(PageState{snapshot:None,error:Some(tr!("native.page.native_running").into()),operation});}
             match service.resolve(&target).and_then(|context|service.scoped_runtime(host,&context).and_then(|rt|service.observe_context(&rt,context))) {
                 Ok(obs)=>Ok(PageState{snapshot:Some(obs.snapshot),error:None,operation}),
                 Err(e)=>Ok(PageState{snapshot:None,error:Some(e),operation}),
@@ -189,7 +190,7 @@ impl Service {
                 affected_plugins: prepared.affected_plugins,
                 fingerprint: prepared.fingerprint,
             };
-            let mut previews = service.0.previews.lock().map_err(|_| "确认状态不可用")?;
+            let mut previews = service.0.previews.lock().map_err(|_| tr!("native.page.confirm_state_unavailable"))?;
             previews.retain(|_, (_, time)| crate::time::now_ms().saturating_sub(*time) < 600_000);
             if previews.len() >= 16 {
                 previews.clear();
@@ -205,11 +206,11 @@ impl Service {
             .0
             .previews
             .lock()
-            .map_err(|_| "确认状态不可用")?
+            .map_err(|_| tr!("native.page.confirm_state_unavailable"))?
             .remove(&token)
-            .ok_or("确认已失效，请重新预览。")?;
+            .ok_or(tr!("native.page.confirm_expired"))?;
         if crate::time::now_ms().saturating_sub(created) > 600_000 {
-            return Err("确认已过期，请重新预览。".into());
+            return Err(tr!("native.page.confirm_stale").into());
         }
         // Acquire and register before spawning, move ownership into the worker.
         // Dropping the IPC future cannot release the write slot or kill a child.
@@ -231,7 +232,7 @@ impl Service {
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
             let context = service.resolve(&preview.request.context)?;
-            if context != preview.context { return Err("项目已重新定位或确认目标变化，请重新预览；本次没有写入。".into()); }
+            if context != preview.context { return Err(tr!("native.page.target_changed").into()); }
             let rt = service.scoped_runtime(preview.request.host, &context)?;
             let before = service.observe_context(&rt, context.clone())?;
             let prepared = before.prepare(&preview.request)?;
@@ -240,7 +241,7 @@ impl Service {
                 return Ok(Outcome {
                     status: "conflict".into(),
                     message:
-                        "原生配置、目录、CLI 或安装记录已变化。请重新读取并再次确认；本次没有写入。"
+                        tr!("native.page.state_changed")
                             .into(),
                     executed: false,
                     command_succeeded: None,
@@ -271,11 +272,11 @@ impl Service {
             });
             if contract_changed {
                 let reason = if preview.request.context.layer != Layer::User {
-                    "原生命令返回或写后状态不符合预期；此配置层的操作已停用，请在宿主中核对。基本兼容性检查只覆盖用户层。"
+                    tr!("native.page.outcome_layer_unexpected")
                 } else if matches!(preview.request.action, Action::SyncMarket | Action::RemoveMarket) {
-                    "原生命令返回或写后状态不符合预期；此操作已停用，请在宿主中核对。基本兼容性检查不覆盖此操作。"
+                    tr!("native.page.outcome_action_unexpected")
                 } else {
-                    "原生命令返回或写后状态不符合预期；此操作已停用，请运行检查兼容性后重试。"
+                    tr!("native.page.outcome_check_compat")
                 }.to_string();
                 if let Ok(mut cache) = service.0.contracts.lock() {
                     let key = contracts::context_key(&rt, &before.snapshot.version, preview.request.context.layer);
@@ -303,7 +304,8 @@ impl Service {
             }
             let mut outcome = operations::outcome(preview, &before, after, output);
             if let Some(e) = record_error {
-                outcome.message.push_str(&format!(" 操作记录更新失败：{e}"));
+                outcome.message.push(' ');
+                outcome.message.push_str(&tr!("native.page.record_update_failed", error = e));
             }
             record.phase = "finished".into();
             record.outcome = Some(outcome.clone());
@@ -313,7 +315,7 @@ impl Service {
             Ok(outcome)
         })
         .await
-        .map_err(|e| format!("插件 worker 异常结束，操作记录保留，结果待核对：{e}"))?
+        .map_err(|e| tr!("native.page.worker_failed", error = e))?
     }
     pub async fn components_at(&self, host: Host, target: Context) -> Result<Vec<serde_json::Value>, String> {
         let service = self.clone();
@@ -343,7 +345,7 @@ impl Service {
                 .plugins
                 .iter()
                 .find(|p| p.id == id)
-                .ok_or("插件已不存在。")?;
+                .ok_or(tr!("native.page.plugin_missing"))?;
             Ok(inventory::details(p))
         })
         .await
@@ -354,7 +356,7 @@ impl Service {
         let guard = self
             .0
             .tasks
-            .begin_native_plugin(format!("{} · 隔离兼容性验证", host.command()))
+            .begin_native_plugin(tr!("native.page.contract_context", command = host.command()))
             .map_err(|e| e.message)?;
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
@@ -362,7 +364,7 @@ impl Service {
             let version = rt.version()?;
             let key = contracts::key(&rt, &version);
             let tested = contracts::verify(&rt)?;
-            let mut cache = service.0.contracts.lock().map_err(|_| "兼容性状态不可用")?;
+            let mut cache = service.0.contracts.lock().map_err(|_| tr!("native.page.compat_state_unavailable"))?;
             cache
                 .entry(key)
                 .or_insert_with(|| host.defaults())

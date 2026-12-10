@@ -1,4 +1,5 @@
 use super::model::*;
+use crate::tr;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,10 +9,10 @@ use std::{
 pub fn optional_json(path: &Path) -> Result<Value, String> {
     match fs::read(path) {
         Ok(bytes) if bytes.len() <= 8 * 1024 * 1024 => serde_json::from_slice(&bytes)
-            .map_err(|_| format!("无法解析 {}，相关操作暂不可用。", path.display())),
-        Ok(_) => Err(format!("{} 过大，无法可靠核对。", path.display())),
+            .map_err(|_| tr!("native.inventory.parse_failed", path = path.display())),
+        Ok(_) => Err(tr!("native.inventory.too_large", path = path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-        Err(e) => Err(format!("无法读取 {}：{e}", path.display())),
+        Err(e) => Err(tr!("native.inventory.read_failed", path = path.display(), error = e)),
     }
 }
 pub fn hash(value: &impl serde::Serialize) -> String {
@@ -30,9 +31,9 @@ pub fn valid_name(s: &str) -> bool {
         && !s.starts_with('-')
 }
 pub fn identity(s: &str) -> Result<(&str, &str), String> {
-    let (name, market) = s.split_once('@').ok_or("未知插件身份")?;
+    let (name, market) = s.split_once('@').ok_or(tr!("native.inventory.unknown_identity"))?;
     if !valid_name(name) || !valid_name(market) {
-        return Err("未知插件身份".into());
+        return Err(tr!("native.inventory.unknown_identity").into());
     }
     Ok((name, market))
 }
@@ -46,12 +47,12 @@ pub fn local_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
             )
         })
     {
-        return Err("本地内容路径超出插件目录。".into());
+        return Err(tr!("native.inventory.content_outside").into());
     }
-    let root = fs::canonicalize(root).map_err(|_| "本地内容尚未下载。")?;
-    let path = fs::canonicalize(root.join(p)).map_err(|_| "本地内容不存在或不可读。")?;
+    let root = fs::canonicalize(root).map_err(|_| tr!("native.inventory.content_not_downloaded"))?;
+    let path = fs::canonicalize(root.join(p)).map_err(|_| tr!("native.inventory.content_unreadable"))?;
     if !path.starts_with(&root) {
-        return Err("本地内容符号链接指向目录外，已跳过。".into());
+        return Err(tr!("native.inventory.content_symlink_escape").into());
     }
     Ok(path)
 }
@@ -59,7 +60,7 @@ pub fn component_details(plugin: &Plugin) -> Details {
     let mut d = Details::default();
     let Some(root) = plugin.local_root.as_ref().map(PathBuf::from) else {
         d.messages
-            .push("没有可读取的本地内容；不会为预览下载插件。".into());
+            .push(tr!("native.inventory.no_local_content").into());
         return d;
     };
     for file in [".codex-plugin/plugin.json", ".claude-plugin/plugin.json"] {
@@ -84,7 +85,7 @@ pub fn component_details(plugin: &Plugin) -> Details {
             if let Ok(entries) = fs::read_dir(dir) {
                 for entry in entries.take(501).flatten() {
                     if names.len() >= 500 {
-                        d.messages.push("组件过多，只展示前 500 项。".into());
+                        d.messages.push(tr!("native.inventory.too_many_components").into());
                         break;
                     }
                     if entry.file_type().is_ok_and(|t| !t.is_symlink()) {
@@ -112,9 +113,9 @@ pub fn component_details(plugin: &Plugin) -> Details {
                                     .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
                                     .map(|e| e.file_name().to_string_lossy().into_owned()),
                             ),
-                            Err(_) => d.messages.push(format!("组件目录不可读：{relative}")),
+                            Err(_) => d.messages.push(tr!("native.inventory.component_dir_unreadable", path = &relative)),
                         },
-                        Err(error) => d.messages.push(format!("{relative}：{error}")),
+                        Err(error) => d.messages.push(tr!("native.inventory.entry_error", path = &relative, error = &error)),
                     }
                 }
             }
@@ -156,7 +157,7 @@ pub fn component_details(plugin: &Plugin) -> Details {
                         names.extend(fields.keys().cloned());
                     }
                 }
-                Err(error) => d.messages.push(format!("{relative}：{error}")),
+                Err(error) => d.messages.push(tr!("native.inventory.entry_error", path = &relative, error = &error)),
             }
         }
         names.sort();
@@ -177,13 +178,13 @@ pub fn details(plugin: &Plugin) -> Details {
             if fs::metadata(&path).is_ok_and(|m| m.len() <= 128 * 1024) {
                 d.readme = fs::read_to_string(path).ok();
             } else {
-                d.messages.push("说明文件超过 128 KB，未加载。".into());
+                d.messages.push(tr!("native.inventory.readme_too_large").into());
             }
             break;
         }
     }
     if d.readme.is_none() {
-        d.messages.push("本地没有可读取的 README。".into());
+        d.messages.push(tr!("native.inventory.no_readme").into());
     }
     d
 }
