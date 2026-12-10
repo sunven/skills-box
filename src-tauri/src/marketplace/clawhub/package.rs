@@ -14,6 +14,7 @@ use crate::{
     git_tree::hex,
     marketplace::{Coordinate, MarketplaceSource, files, validate_version},
 };
+use crate::tr;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -55,7 +56,7 @@ impl StagedPackage {
         if !fs::symlink_metadata(&self.root).is_ok_and(|meta| meta.is_dir())
             || fs::canonicalize(&self.root).ok().as_ref() != Some(&self.root)
         {
-            return Err(AppError::clawhub_package_invalid("暂存目录已被移动或替换"));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.staging_moved_or_replaced")));
         }
         Ok(())
     }
@@ -67,16 +68,16 @@ impl StagedPackage {
         root: PathBuf,
     ) -> Result<Self, AppError> {
         let base = fs::canonicalize(directory.path()).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("暂存目录不可用：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.staging_unavailable", error = error))
         })?;
         let root = fs::canonicalize(&root).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("暂存目录不可用：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.staging_unavailable", error = error))
         })?;
         if root == base || !root.starts_with(&base) {
-            return Err(AppError::clawhub_package_invalid("暂存目录越界"));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.staging_outside_root")));
         }
         let markdown = fs::read_to_string(root.join(SKILL_FILE)).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法读取 SKILL.md：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.skill_md_read_failed", error = error))
         })?;
         let name = crate::marketplace::original_name(&markdown)
             .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
@@ -84,7 +85,7 @@ impl StagedPackage {
         let mut total_bytes = 0u64;
         for entry in walkdir::WalkDir::new(&root).follow_links(false) {
             let entry = entry.map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法检查暂存内容：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.staging_scan_failed", error = error))
             })?;
             if entry.file_type().is_file() {
                 file_count += 1;
@@ -92,9 +93,7 @@ impl StagedPackage {
                     entry
                         .metadata()
                         .map_err(|error| {
-                            AppError::clawhub_package_invalid(format!(
-                                "无法读取暂存文件信息：{error}"
-                            ))
+                            AppError::clawhub_package_invalid(tr!("clawhub.package.staging_file_info_failed", error = error))
                         })?
                         .len(),
                 );
@@ -149,7 +148,7 @@ pub async fn stage_archive(
 ) -> Result<StagedPackage, AppError> {
     if coordinate.source != MarketplaceSource::Clawhub {
         return Err(AppError::clawhub_package_invalid(
-            "原生安装包需要 ClawHub 来源坐标",
+            tr!("clawhub.package.requires_coordinate"),
         ));
     }
     coordinate.validate()?;
@@ -166,12 +165,12 @@ pub async fn stage_archive(
         client::Payload::NotFound => {
             return Err(AppError::clawhub_version_missing(
                 version,
-                "下载接口返回 HTTP 404",
+                tr!("clawhub.package.download_404"),
             ));
         }
         client::Payload::TooLarge => {
             return Err(AppError::clawhub_package_invalid(
-                "ClawHub 安装包超过 50 MB 下载限制",
+                tr!("clawhub.package.download_too_large"),
             ));
         }
         client::Payload::Body(bytes) => bytes,
@@ -179,7 +178,7 @@ pub async fn stage_archive(
     let version = listing.version.clone();
     tokio::task::spawn_blocking(move || extract_archive(bytes, &version, expected))
         .await
-        .map_err(|error| AppError::clawhub_package_invalid(format!("解压任务失败：{error}")))?
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.extract_task_failed", error = error)))?
 }
 
 #[derive(Debug, Clone)]
@@ -203,29 +202,20 @@ fn expected_files(listing: &VersionFiles) -> Result<BTreeMap<String, ExpectedFil
             .as_deref()
             .filter(|hash| hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
             .ok_or_else(|| {
-                AppError::clawhub_package_invalid(format!(
-                    "版本文件 {} 缺少可校验的 SHA-256",
-                    entry.path
-                ))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.file_missing_sha256", path = &entry.path))
             })?;
         if entry.size_bytes > MAX_FILE_BYTES {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "版本文件 {} 超过单文件大小限制",
-                entry.path
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.file_too_large", path = &entry.path)));
         }
         total = total.saturating_add(entry.size_bytes);
         if total > MAX_UNCOMPRESSED_BYTES {
             return Err(AppError::clawhub_package_invalid(
-                "版本内容超过解压后大小限制",
+                tr!("clawhub.package.content_too_large"),
             ));
         }
         let lower = entry.path.to_lowercase();
         if lower_paths.insert(lower, entry.path.clone()).is_some() {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "版本文件列表包含大小写冲突：{}",
-                entry.path
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.case_conflict", path = &entry.path)));
         }
         expected.insert(
             entry.path.clone(),
@@ -237,15 +227,13 @@ fn expected_files(listing: &VersionFiles) -> Result<BTreeMap<String, ExpectedFil
     }
     if !expected.contains_key(SKILL_FILE) {
         return Err(AppError::clawhub_package_invalid(
-            "版本文件列表缺少 SKILL.md",
+            tr!("clawhub.package.list_missing_skill_md"),
         ));
     }
     for path in expected.keys() {
         for (index, _) in path.match_indices('/') {
             if lower_paths.contains_key(&path[..index].to_lowercase()) {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "版本文件与目录路径冲突：{path}"
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.file_dir_conflict", path = path)));
             }
         }
     }
@@ -268,18 +256,18 @@ fn extract_archive(
     let directory = tempfile::Builder::new()
         .prefix("skills-box-clawhub-")
         .tempdir()
-        .map_err(|error| AppError::clawhub_package_invalid(format!("无法创建暂存目录：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
     let base = fs::canonicalize(directory.path())
-        .map_err(|error| AppError::clawhub_package_invalid(format!("暂存目录不可用：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_unavailable", error = error)))?;
     let root = base.join("package");
     fs::create_dir(&root)
-        .map_err(|error| AppError::clawhub_package_invalid(format!("无法创建暂存目录：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
-        AppError::clawhub_package_invalid(format!("安装包不是有效 ZIP：{error}"))
+        AppError::clawhub_package_invalid(tr!("clawhub.package.invalid_zip", error = error))
     })?;
     if archive.len() > MAX_ARCHIVE_ENTRIES {
-        return Err(AppError::clawhub_package_invalid("安装包条目数超过限制"));
+        return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.too_many_entries")));
     }
     let expected_dirs = expected_directories(&expected);
     let mut planned = Vec::new();
@@ -289,23 +277,23 @@ fn extract_archive(
     let mut meta_extra = false;
     for index in 0..archive.len() {
         let file = archive.by_index(index).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法读取安装包条目：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.entry_read_failed", error = error))
         })?;
         if file.encrypted() {
-            return Err(AppError::clawhub_package_invalid("安装包包含加密条目"));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.encrypted_entry")));
         }
         if file.is_symlink() {
-            return Err(AppError::clawhub_package_invalid("安装包包含符号链接"));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.symlink_entry")));
         }
         if file.enclosed_name().is_none() {
             return Err(AppError::clawhub_package_invalid(
-                "安装包条目路径越界或为绝对路径",
+                tr!("clawhub.package.entry_path_invalid"),
             ));
         }
         let raw = file
             .name()
             .map_err(|error| {
-                AppError::clawhub_package_invalid(format!("安装包条目名称无效：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.entry_name_invalid", error = error))
             })?
             .into_owned();
         let is_dir = file.is_dir();
@@ -313,9 +301,7 @@ fn extract_archive(
             raw.strip_suffix('/').unwrap_or(&raw).to_string()
         } else {
             if raw.ends_with('/') {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "安装包文件路径无效：{raw}"
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.file_path_invalid", raw = &raw)));
             }
             raw.clone()
         };
@@ -323,57 +309,45 @@ fn extract_archive(
             .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
         let lower = path.to_lowercase();
         if seen.insert(lower.clone(), path.clone()).is_some() {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "安装包包含重复路径：{path}"
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.duplicate_path", path = &path)));
         }
         if is_dir {
             if !expected_dirs.contains(&lower) {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "安装包包含未声明的目录：{path}"
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.undeclared_dir", path = &path)));
             }
             continue;
         }
         let size = file.size();
         let compressed = file.compressed_size();
         if size > MAX_FILE_BYTES {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "安装包文件 {path} 超过单文件大小限制"
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.entry_too_large", path = &path)));
         }
         if size > 0 && compressed == 0 {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "安装包文件 {path} 的压缩信息无效"
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.entry_compression_invalid", path = &path)));
         }
         total_uncompressed = total_uncompressed.saturating_add(size);
         total_compressed = total_compressed.saturating_add(compressed);
         let expected = match expected.get(&path) {
             Some(expected) => {
                 if expected.size != size {
-                    return Err(AppError::clawhub_package_invalid(format!(
-                        "安装包文件 {path} 的大小与版本文件列表不一致"
-                    )));
+                    return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.entry_size_mismatch", path = &path)));
                 }
                 Some(expected.clone())
             }
             None if path == META_FILE => {
                 if size > MAX_META_BYTES {
-                    return Err(AppError::clawhub_package_invalid("_meta.json 超过大小限制"));
+                    return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.meta_too_large")));
                 }
                 if meta_extra {
                     return Err(AppError::clawhub_package_invalid(
-                        "安装包包含重复的 _meta.json",
+                        tr!("clawhub.package.duplicate_meta"),
                     ));
                 }
                 meta_extra = true;
                 None
             }
             None => {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "安装包包含版本文件列表之外的文件：{path}"
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.unexpected_file", path = &path)));
             }
         };
         planned.push(PlannedEntry {
@@ -385,14 +359,12 @@ fn extract_archive(
     }
     for path in expected.keys() {
         if !seen.contains_key(&path.to_lowercase()) {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "安装包缺少版本文件列表中的文件：{path}"
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.missing_file", path = path)));
         }
     }
     if total_uncompressed > MAX_UNCOMPRESSED_BYTES {
         return Err(AppError::clawhub_package_invalid(
-            "安装包解压后大小超过限制",
+            tr!("clawhub.package.uncompressed_too_large"),
         ));
     }
     if total_uncompressed > 0
@@ -401,7 +373,7 @@ fn extract_archive(
                 > u128::from(total_compressed) * MAX_COMPRESSION_RATIO)
     {
         return Err(AppError::clawhub_package_invalid(
-            "安装包压缩比异常，已拒绝解压",
+            tr!("clawhub.package.compression_ratio"),
         ));
     }
 
@@ -409,12 +381,12 @@ fn extract_archive(
     let mut written_total = 0u64;
     for entry in planned {
         let mut source = archive.by_index(entry.index).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法读取安装包条目：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.entry_read_failed", error = error))
         })?;
         let destination = root.join(&entry.path);
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法创建技能目录：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_dir_create_failed", error = error))
             })?;
         }
         let mut output = fs::OpenOptions::new()
@@ -422,14 +394,14 @@ fn extract_archive(
             .create_new(true)
             .open(&destination)
             .map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法写入技能文件：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
             })?;
         let mut hasher = Sha256::new();
         let mut written = 0u64;
         let mut buffer = [0u8; 64 * 1024];
         loop {
             let read = source.read(&mut buffer).map_err(|error| {
-                AppError::clawhub_package_invalid(format!("解压 {} 失败：{error}", entry.path))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.extract_entry_failed", path = &entry.path, error = error))
             })?;
             if read == 0 {
                 break;
@@ -440,28 +412,19 @@ fn extract_archive(
                 .as_ref()
                 .map_or(MAX_META_BYTES, |expected| expected.size);
             if written > limit {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "解压 {} 时内容超过声明大小",
-                    entry.path
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.extract_size_exceeded", path = &entry.path)));
             }
             hasher.update(&buffer[..read]);
             output.write_all(&buffer[..read]).map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法写入技能文件：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
             })?;
         }
         if let Some(expected) = &entry.expected {
             if written != expected.size {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "解压 {} 后的大小与版本文件列表不一致",
-                    entry.path
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.extract_size_mismatch", path = &entry.path)));
             }
             if hex(&hasher.finalize()) != expected.sha256 {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "解压 {} 后的 SHA-256 与版本文件列表不一致",
-                    entry.path
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.extract_digest_mismatch", path = &entry.path)));
             }
         }
         #[cfg(unix)]
@@ -471,19 +434,19 @@ fn extract_archive(
             use std::os::unix::fs::PermissionsExt;
             let mut permissions = fs::metadata(&destination)
                 .map_err(|error| {
-                    AppError::clawhub_package_invalid(format!("无法读取技能文件权限：{error}"))
+                    AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_read_failed", error = error))
                 })?
                 .permissions();
             permissions.set_mode(permissions.mode() | entry.exec_bits);
             fs::set_permissions(&destination, permissions).map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法设置技能文件权限：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_write_failed", error = error))
             })?;
         }
         written_files += 1;
         written_total = written_total.saturating_add(written);
     }
     if written_files != expected.len() + usize::from(meta_extra) {
-        return Err(AppError::clawhub_package_invalid("安装包文件数量不一致"));
+        return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.file_count_mismatch")));
     }
     if meta_extra {
         validate_meta(&root.join(META_FILE), version)?;
@@ -491,7 +454,7 @@ fn extract_archive(
     verify_staged_tree(&root)?;
 
     let markdown = fs::read_to_string(root.join(SKILL_FILE)).map_err(|error| {
-        AppError::clawhub_package_invalid(format!("无法读取 SKILL.md：{error}"))
+        AppError::clawhub_package_invalid(tr!("clawhub.package.skill_md_read_failed", error = error))
     })?;
     let name = crate::marketplace::original_name(&markdown)
         .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
@@ -518,13 +481,13 @@ fn expected_directories(expected: &BTreeMap<String, ExpectedFile>) -> BTreeSet<S
 
 fn validate_meta(path: &Path, version: &str) -> Result<(), AppError> {
     let raw = fs::read(path).map_err(|error| {
-        AppError::clawhub_package_invalid(format!("无法读取 _meta.json：{error}"))
+        AppError::clawhub_package_invalid(tr!("clawhub.package.meta_read_failed", error = error))
     })?;
     let value: serde_json::Value = serde_json::from_slice(&raw)
-        .map_err(|error| AppError::clawhub_package_invalid(format!("_meta.json 无效：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.meta_invalid", error = error)))?;
     if value.get("version").and_then(serde_json::Value::as_str) != Some(version) {
         return Err(AppError::clawhub_package_invalid(
-            "_meta.json 的版本与请求版本不一致",
+            tr!("clawhub.package.meta_version_mismatch"),
         ));
     }
     Ok(())
@@ -533,12 +496,12 @@ fn validate_meta(path: &Path, version: &str) -> Result<(), AppError> {
 fn verify_staged_tree(root: &Path) -> Result<(), AppError> {
     for entry in walkdir::WalkDir::new(root).follow_links(false) {
         let entry = entry.map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法检查暂存内容：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.staging_scan_failed", error = error))
         })?;
         let kind = entry.file_type();
         if kind.is_symlink() || (!kind.is_file() && !kind.is_dir()) {
             return Err(AppError::clawhub_package_invalid(
-                "暂存内容包含符号链接或特殊文件",
+                tr!("clawhub.package.staging_special_file"),
             ));
         }
     }

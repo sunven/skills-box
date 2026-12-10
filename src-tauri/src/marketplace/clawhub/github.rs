@@ -10,6 +10,7 @@ use crate::{
     git_tree::hex,
     marketplace::{files, is_commit, read_bounded},
 };
+use crate::tr;
 use icu_collator::{Collator, CollatorPreferences, options::CollatorOptions};
 use icu_locale_core::locale;
 use sha2::{Digest, Sha256};
@@ -49,10 +50,10 @@ pub async fn read_skill_markdown(reference: &GithubReference) -> Result<String, 
         let (owner, repo) = reference
             .repo
             .split_once('/')
-            .ok_or_else(|| AppError::clawhub_unavailable("GitHub 仓库坐标无效"))?;
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.github.repo_coordinate_invalid")))?;
         let mut segments = url
             .path_segments_mut()
-            .map_err(|_| AppError::clawhub_unavailable("GitHub 原文地址无效"))?;
+            .map_err(|_| AppError::clawhub_unavailable(tr!("clawhub.github.raw_url_invalid")))?;
         segments.push(owner).push(repo).push(&reference.commit);
         for segment in reference.path.split('/') {
             segments.push(segment);
@@ -65,31 +66,28 @@ pub async fn read_skill_markdown(reference: &GithubReference) -> Result<String, 
         .await
         .map_err(AppError::clawhub_unavailable)?;
     if !response.status().is_success() {
-        return Err(AppError::clawhub_install_unsupported(format!(
-            "无法从固定提交读取 SKILL.md（HTTP {}）",
-            response.status()
-        )));
+        return Err(AppError::clawhub_install_unsupported(tr!("clawhub.github.skill_md_fetch_failed", status = response.status())));
     }
     let bytes = read_bounded(response, MAX_RAW_MARKDOWN_BYTES as u64)
         .await
         .map_err(AppError::clawhub_unavailable)?
-        .ok_or_else(|| AppError::clawhub_package_invalid("SKILL.md 超过大小限制"))?;
+        .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.github.skill_md_too_large")))?;
     String::from_utf8(bytes)
-        .map_err(|error| AppError::clawhub_package_invalid(format!("SKILL.md 不是 UTF-8：{error}")))
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.github.skill_md_not_utf8", error = error)))
 }
 
 /// Download, verify and stage one GitHub-backed skill folder.
 pub async fn stage(reference: &GithubReference) -> Result<StagedPackage, AppError> {
     if !is_commit(&reference.commit) {
         return Err(AppError::clawhub_install_unsupported(
-            "GitHub-backed 安装提交无效",
+            tr!("clawhub.github.commit_invalid"),
         ));
     }
     let bytes = download(reference).await?;
     let reference = reference.clone();
     tokio::task::spawn_blocking(move || extract_and_verify(bytes, &reference))
         .await
-        .map_err(|error| AppError::clawhub_package_invalid(format!("解压任务失败：{error}")))?
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.extract_task_failed", error = error)))?
 }
 
 async fn download(reference: &GithubReference) -> Result<Vec<u8>, AppError> {
@@ -103,15 +101,12 @@ async fn download(reference: &GithubReference) -> Result<Vec<u8>, AppError> {
         .await
         .map_err(AppError::clawhub_unavailable)?;
     if !response.status().is_success() {
-        return Err(AppError::clawhub_unavailable(format!(
-            "GitHub 归档下载失败（HTTP {}）",
-            response.status()
-        )));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.github.archive_fetch_failed", status = response.status())));
     }
     read_bounded(response, MAX_DOWNLOAD_BYTES as u64)
         .await
         .map_err(AppError::clawhub_unavailable)?
-        .ok_or_else(|| AppError::clawhub_package_invalid("GitHub 归档超过下载大小限制"))
+        .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.github.archive_too_large")))
 }
 
 fn client() -> Result<reqwest::Client, AppError> {
@@ -126,7 +121,7 @@ fn client() -> Result<reqwest::Client, AppError> {
             {
                 attempt.follow()
             } else {
-                attempt.error("GitHub 归档地址不可用")
+                attempt.error(tr!("clawhub.github.archive_url_unavailable"))
             }
         }))
         .timeout(Duration::from_secs(120))
@@ -150,49 +145,47 @@ fn extract_and_verify(
     let directory = tempfile::Builder::new()
         .prefix("skills-box-clawhub-github-")
         .tempdir()
-        .map_err(|error| AppError::clawhub_package_invalid(format!("无法创建暂存目录：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
     let base = fs::canonicalize(directory.path())
-        .map_err(|error| AppError::clawhub_package_invalid(format!("暂存目录不可用：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_unavailable", error = error)))?;
     let root = base.join("package");
     fs::create_dir(&root)
-        .map_err(|error| AppError::clawhub_package_invalid(format!("无法创建暂存目录：{error}")))?;
+        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
-        AppError::clawhub_package_invalid(format!("GitHub 归档不是有效 ZIP：{error}"))
+        AppError::clawhub_package_invalid(tr!("clawhub.github.invalid_zip", error = error))
     })?;
     if archive.len() > MAX_ARCHIVE_ENTRIES {
         return Err(AppError::clawhub_package_invalid(
-            "GitHub 归档条目数超过限制",
+            tr!("clawhub.github.too_many_entries"),
         ));
     }
     let mut entries = BTreeMap::new();
     let mut total_uncompressed = 0u64;
     for index in 0..archive.len() {
         let file = archive.by_index(index).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法读取 GitHub 归档：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.github.archive_read_failed", error = error))
         })?;
         if file.is_dir() {
             continue;
         }
         let normalized = normalize_repo_path(&file.name().map_err(|error| {
-            AppError::clawhub_package_invalid(format!("GitHub 归档条目名称无效：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.github.entry_name_invalid", error = error))
         })?);
         if normalized.is_empty() {
-            return Err(AppError::clawhub_package_invalid("GitHub 归档包含无效路径"));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.github.invalid_path")));
         }
         if is_mac_junk(&normalized) {
             continue;
         }
         let size = file.size();
         if size > MAX_FILE_BYTES {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "GitHub 归档文件 {normalized} 超过单文件限制"
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.github.entry_too_large", path = &normalized)));
         }
         total_uncompressed = total_uncompressed.saturating_add(size);
         if total_uncompressed > MAX_UNCOMPRESSED_BYTES {
             return Err(AppError::clawhub_package_invalid(
-                "GitHub 归档解压后大小超过限制",
+                tr!("clawhub.github.uncompressed_too_large"),
             ));
         }
         entries.insert(
@@ -225,52 +218,40 @@ fn extract_and_verify(
         .collect();
     if folder.is_empty() {
         return Err(AppError::clawhub_package_invalid(
-            "GitHub 归档中缺少技能子路径",
+            tr!("clawhub.github.missing_subpath"),
         ));
     }
     let collator = Collator::try_new(
         CollatorPreferences::from(locale!("en-US")),
         CollatorOptions::default(),
     )
-    .map_err(|error| AppError::clawhub_package_invalid(format!("排序器不可用：{error}")))?;
+    .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.github.sorter_unavailable", error = error)))?;
     folder.sort_by(|left, right| collator.compare(&left.0, &right.0));
 
     let mut hashed = Vec::with_capacity(folder.len());
     for (relative, plan) in &folder {
         files::validate_path(relative).map_err(|error| {
-            AppError::clawhub_package_invalid(format!(
-                "GitHub 技能路径 {} 无效：{}",
-                plan.path, error.message
-            ))
+            AppError::clawhub_package_invalid(tr!("clawhub.github.skill_path_invalid", path = &plan.path, detail = &error.message))
         })?;
         let mut source = archive.by_index(plan.index).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法读取 GitHub 归档：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.github.archive_read_failed", error = error))
         })?;
         let mut content = Vec::with_capacity(plan.size as usize);
         let mut buffer = [0u8; 64 * 1024];
         loop {
             let read = source.read(&mut buffer).map_err(|error| {
-                AppError::clawhub_package_invalid(format!(
-                    "读取 GitHub 归档 {} 失败：{error}",
-                    plan.path
-                ))
+                AppError::clawhub_package_invalid(tr!("clawhub.github.entry_read_failed", path = &plan.path, error = error))
             })?;
             if read == 0 {
                 break;
             }
             content.extend_from_slice(&buffer[..read]);
             if content.len() as u64 > plan.size {
-                return Err(AppError::clawhub_package_invalid(format!(
-                    "GitHub 归档 {} 的内容超过声明大小",
-                    plan.path
-                )));
+                return Err(AppError::clawhub_package_invalid(tr!("clawhub.github.extract_size_exceeded", path = &plan.path)));
             }
         }
         if content.len() as u64 != plan.size {
-            return Err(AppError::clawhub_package_invalid(format!(
-                "GitHub 归档 {} 的大小不一致",
-                plan.path
-            )));
+            return Err(AppError::clawhub_package_invalid(tr!("clawhub.github.size_mismatch", path = &plan.path)));
         }
         hashed.push((
             relative.clone(),
@@ -288,14 +269,14 @@ fn extract_and_verify(
     let actual = hex(&Sha256::digest(payload.as_bytes()));
     if actual != reference.content_hash {
         return Err(AppError::clawhub_package_invalid(
-            "GitHub 技能文件夹内容哈希与 ClawHub 解析结果不一致",
+            tr!("clawhub.github.content_fingerprint_mismatch"),
         ));
     }
     for (relative, _, _, content, exec_bits) in hashed {
         let destination = root.join(&relative);
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法创建技能目录：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_dir_create_failed", error = error))
             })?;
         }
         let mut output = fs::OpenOptions::new()
@@ -303,22 +284,22 @@ fn extract_and_verify(
             .create_new(true)
             .open(&destination)
             .map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法写入技能文件：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
             })?;
         output.write_all(&content).map_err(|error| {
-            AppError::clawhub_package_invalid(format!("无法写入技能文件：{error}"))
+            AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
         })?;
         #[cfg(unix)]
         if exec_bits != 0 {
             use std::os::unix::fs::PermissionsExt;
             let mut permissions = fs::metadata(&destination)
                 .map_err(|error| {
-                    AppError::clawhub_package_invalid(format!("无法读取技能文件权限：{error}"))
+                    AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_read_failed", error = error))
                 })?
                 .permissions();
             permissions.set_mode(permissions.mode() | exec_bits);
             fs::set_permissions(&destination, permissions).map_err(|error| {
-                AppError::clawhub_package_invalid(format!("无法设置技能文件权限：{error}"))
+                AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_write_failed", error = error))
             })?;
         }
     }

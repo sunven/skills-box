@@ -3,6 +3,7 @@
 use super::client;
 use crate::error::AppError;
 use crate::marketplace::{Coordinate, MarketplaceSource};
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -86,7 +87,7 @@ fn validate_cursor(cursor: Option<String>) -> Result<Option<String>, AppError> {
                 || cursor.len() > MAX_CURSOR
                 || cursor.chars().any(char::is_control)
             {
-                return Err(AppError::clawhub_unavailable("无效的目录游标"));
+                return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.invalid_cursor")));
             }
             Ok(Some(cursor.to_string()))
         }
@@ -96,13 +97,13 @@ fn validate_cursor(cursor: Option<String>) -> Result<Option<String>, AppError> {
 fn parse_listing(value: Value) -> Result<Listing, AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("目录响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.not_object")))?;
     let rows = object
         .get("items")
         .and_then(Value::as_array)
-        .ok_or_else(|| AppError::clawhub_unavailable("目录响应缺少 items"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.missing_items")))?;
     if rows.len() > MAX_ITEMS {
-        return Err(AppError::clawhub_unavailable("目录响应超出单次条目限制"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.too_many_items")));
     }
     let mut skills = Vec::with_capacity(rows.len());
     let mut seen = BTreeSet::new();
@@ -118,7 +119,7 @@ fn parse_listing(value: Value) -> Result<Listing, AppError> {
             .validate()
             .map_err(|error| AppError::clawhub_unavailable(error.message))?;
         if !seen.insert(coordinate.canonical()) {
-            return Err(AppError::clawhub_unavailable("目录响应包含重复条目"));
+            return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.duplicate_item")));
         }
         let name = optional_text(row, "displayName", MAX_NAME)?;
         let description = optional_text(row, "description", MAX_TEXT)?
@@ -139,12 +140,12 @@ fn parse_listing(value: Value) -> Result<Listing, AppError> {
         None | Some(Value::Null) => None,
         Some(Value::String(cursor)) => {
             if cursor.len() > MAX_CURSOR || cursor.chars().any(char::is_control) {
-                return Err(AppError::clawhub_unavailable("目录响应游标无效"));
+                return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.invalid_response_cursor")));
             }
             let cursor = cursor.trim();
             (!cursor.is_empty()).then(|| cursor.to_string())
         }
-        Some(_) => return Err(AppError::clawhub_unavailable("目录响应游标无效")),
+        Some(_) => return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.invalid_response_cursor"))),
     };
     Ok(Listing {
         skills,
@@ -157,7 +158,7 @@ pub(super) fn required_component(row: &Value, key: &str) -> Result<String, AppEr
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty() && value.len() <= MAX_VERSION)
         .map(str::to_string)
-        .ok_or_else(|| AppError::clawhub_unavailable(format!("目录条目缺少有效 {key}")))
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.entry_missing_field", field = key)))
 }
 
 /// Optional display text. Absent/null/blank strings stay missing so the UI
@@ -175,9 +176,7 @@ pub(super) fn optional_text(
         {
             Ok(Some(value.clone()))
         }
-        Some(_) => Err(AppError::clawhub_unavailable(format!(
-            "目录条目 {key} 无效或超长"
-        ))),
+        Some(_) => Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.entry_field_too_long", field = key))),
     }
 }
 
@@ -185,9 +184,7 @@ pub(super) fn optional_bool(row: &Value, key: &str) -> Result<Option<bool>, AppE
     match row.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(AppError::clawhub_unavailable(format!(
-            "目录条目 {key} 无效"
-        ))),
+        Some(_) => Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.entry_field_invalid", field = key))),
     }
 }
 
@@ -196,14 +193,14 @@ pub(super) fn metrics(row: &Value) -> Result<Metrics, AppError> {
         None | Some(Value::Null) => return Ok(Metrics::default()),
         Some(stats) => stats
             .as_object()
-            .ok_or_else(|| AppError::clawhub_unavailable("目录条目 stats 无效"))?,
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.stats_invalid")))?,
     };
     let count = |key: &str| match stats.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
             .as_u64()
             .map(Some)
-            .ok_or_else(|| AppError::clawhub_unavailable(format!("目录条目 stats.{key} 无效"))),
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.stats_field_invalid", field = key))),
     };
     Ok(Metrics {
         downloads: count("downloads")?,
@@ -216,11 +213,11 @@ pub(super) fn topics(row: &Value) -> Result<Vec<String>, AppError> {
     let values = match row.get("topics") {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(values)) => values,
-        Some(_) => return Err(AppError::clawhub_unavailable("目录条目 topics 无效")),
+        Some(_) => return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.topics_invalid"))),
     };
     if values.len() > MAX_TOPICS {
         return Err(AppError::clawhub_unavailable(
-            "目录条目 topics 超出数量限制",
+            tr!("clawhub.catalog.topics_too_many"),
         ));
     }
     values
@@ -230,7 +227,7 @@ pub(super) fn topics(row: &Value) -> Result<Vec<String>, AppError> {
                 .as_str()
                 .filter(|topic| !topic.trim().is_empty() && topic.len() <= MAX_TOPIC)
                 .map(str::to_string)
-                .ok_or_else(|| AppError::clawhub_unavailable("目录条目 topics 包含无效标签"))
+                .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.topics_invalid_tag")))
         })
         .collect()
 }
@@ -244,7 +241,7 @@ fn latest_version(row: &Value) -> Result<Option<String>, AppError> {
         Some(latest) => {
             let latest = latest
                 .as_object()
-                .ok_or_else(|| AppError::clawhub_unavailable("目录条目 latestVersion 无效"))?;
+                .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.latest_version_invalid")))?;
             match latest.get("version") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(version))
@@ -254,7 +251,7 @@ fn latest_version(row: &Value) -> Result<Option<String>, AppError> {
                 }
                 Some(_) => {
                     return Err(AppError::clawhub_unavailable(
-                        "目录条目 latestVersion.version 无效",
+                        tr!("clawhub.catalog.latest_version_number_invalid"),
                     ));
                 }
             }
@@ -265,7 +262,7 @@ fn latest_version(row: &Value) -> Result<Option<String>, AppError> {
         Some(tags) => {
             let tags = tags
                 .as_object()
-                .ok_or_else(|| AppError::clawhub_unavailable("目录条目 tags 无效"))?;
+                .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.catalog.tags_invalid")))?;
             match tags.get("latest") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(version))
@@ -274,7 +271,7 @@ fn latest_version(row: &Value) -> Result<Option<String>, AppError> {
                     Some(version.clone())
                 }
                 Some(_) => {
-                    return Err(AppError::clawhub_unavailable("目录条目 tags.latest 无效"));
+                    return Err(AppError::clawhub_unavailable(tr!("clawhub.catalog.tags_latest_invalid")));
                 }
             }
         }

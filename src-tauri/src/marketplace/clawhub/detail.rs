@@ -11,6 +11,7 @@ use crate::content::{SkillFileContent, SkillFileStatus};
 use crate::error::AppError;
 use crate::marketplace::files::{self, Entry, MAX_FILES};
 use crate::marketplace::{Coordinate, MarketplaceSource, validate_version};
+use crate::tr;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -126,7 +127,7 @@ pub async fn detail(coordinate: &Coordinate) -> Result<Detail, AppError> {
         }
         Ok(None) => match alias {
             Ok(Some(alias)) => Ok(Detail::Alias(alias)),
-            Ok(None) => Err(AppError::clawhub_detail_missing("上游返回 HTTP 404")),
+            Ok(None) => Err(AppError::clawhub_detail_missing(tr!("clawhub.detail.upstream_404"))),
             Err(error) => Err(error),
         },
         Err(error) => Err(error),
@@ -156,7 +157,7 @@ pub async fn version_files(
         Some(value) => parse_version_files(coordinate, version, &value),
         None => Err(AppError::clawhub_version_missing(
             version,
-            "上游返回 HTTP 404",
+            tr!("clawhub.detail.upstream_404"),
         )),
     }
 }
@@ -185,7 +186,7 @@ pub(crate) async fn read_file_with_listing(
     validate_version(version)?;
     if listing.coordinate != *coordinate || listing.version != version {
         return Err(AppError::clawhub_unavailable(
-            "版本文件列表与请求的坐标或版本不一致",
+            tr!("clawhub.detail.file_list_mismatch"),
         ));
     }
     files::validate_path(path)?;
@@ -194,7 +195,7 @@ pub(crate) async fn read_file_with_listing(
         .iter()
         .find(|entry| entry.path == path)
         .ok_or_else(|| {
-            AppError::clawhub_file_missing(path, format!("版本 v{version} 的文件列表中没有该路径"))
+            AppError::clawhub_file_missing(path, tr!("clawhub.detail.file_not_in_version", version = version))
         })?;
     let mut result = files::preview_metadata(entry);
     if entry.size_bytes > result.limit_bytes {
@@ -213,7 +214,7 @@ pub(crate) async fn read_file_with_listing(
     )
     .await?;
     match body {
-        client::Payload::NotFound => Err(AppError::clawhub_file_missing(path, "上游返回 HTTP 404")),
+        client::Payload::NotFound => Err(AppError::clawhub_file_missing(path, tr!("clawhub.detail.upstream_404"))),
         client::Payload::TooLarge => {
             result.status = SkillFileStatus::TooLarge;
             Ok(result)
@@ -227,7 +228,7 @@ pub(crate) async fn read_file_with_listing(
 fn validate_coordinate(coordinate: &Coordinate) -> Result<(), AppError> {
     if coordinate.source != MarketplaceSource::Clawhub {
         return Err(AppError::clawhub_unavailable(
-            "ClawHub 详情需要 ClawHub 来源坐标",
+            tr!("clawhub.detail.requires_coordinate"),
         ));
     }
     coordinate.validate()
@@ -278,32 +279,32 @@ async fn resolve_reference(coordinate: &Coordinate) -> Result<Option<ResolvedRef
 fn parse_resolved_reference(value: &Value) -> Result<Option<ResolvedReference>, AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("安装解析响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_not_object")))?;
     if object.get("installKind").and_then(Value::as_str) != Some("github") {
         return Ok(None);
     }
     if object.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(AppError::clawhub_unavailable("安装解析响应未成功"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_not_success")));
     }
     let github = object
         .get("github")
         .filter(|github| github.is_object())
-        .ok_or_else(|| AppError::clawhub_unavailable("安装解析响应缺少 github"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_missing_github")))?;
     let repo = github
         .get("repo")
         .and_then(Value::as_str)
         .filter(|repo| valid_repo(repo))
-        .ok_or_else(|| AppError::clawhub_unavailable("安装解析仓库无效"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_invalid_repo")))?;
     let path = github
         .get("path")
         .and_then(Value::as_str)
         .filter(|path| valid_repo_path(path))
-        .ok_or_else(|| AppError::clawhub_unavailable("安装解析子路径无效"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_invalid_subpath")))?;
     let commit = github
         .get("commit")
         .and_then(Value::as_str)
         .filter(|commit| crate::marketplace::is_commit(commit))
-        .ok_or_else(|| AppError::clawhub_unavailable("安装解析提交无效"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_invalid_commit")))?;
     let content_hash = match github.get("contentHash") {
         None | Some(Value::Null) => None,
         Some(Value::String(hash))
@@ -311,7 +312,7 @@ fn parse_resolved_reference(value: &Value) -> Result<Option<ResolvedReference>, 
         {
             Some(hash.to_ascii_lowercase())
         }
-        Some(_) => return Err(AppError::clawhub_unavailable("安装解析内容哈希无效")),
+        Some(_) => return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.resolve_invalid_content_fingerprint"))),
     };
     Ok(Some(ResolvedReference {
         repo: repo.to_string(),
@@ -384,7 +385,7 @@ async fn fetch_versions(coordinate: &Coordinate) -> Result<(Vec<VersionRef>, boo
         let (page_versions, next) = parse_version_page(&value)?;
         for version in page_versions {
             if !seen.insert(version.version.clone()) {
-                return Err(AppError::clawhub_unavailable("版本列表跨页包含重复版本"));
+                return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.version_duplicate_across_pages")));
             }
             versions.push(version);
         }
@@ -414,30 +415,30 @@ fn parse_version_files(
 ) -> Result<VersionFiles, AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("版本详情响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.version_not_object")))?;
     let skill = object
         .get("skill")
         .filter(|skill| skill.is_object())
-        .ok_or_else(|| AppError::clawhub_unavailable("版本详情响应缺少 skill"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.version_missing_skill")))?;
     let slug = skill
         .get("slug")
         .and_then(Value::as_str)
         .filter(|slug| *slug == coordinate.slug)
-        .ok_or_else(|| AppError::clawhub_unavailable("版本详情与请求的 ClawHub 标识不一致"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.version_identity_mismatch")))?;
     debug_assert_eq!(slug, coordinate.slug);
     let version_value = object
         .get("version")
         .filter(|version| version.is_object())
-        .ok_or_else(|| AppError::clawhub_unavailable("版本详情响应缺少 version"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.version_missing_version")))?;
     if version_value.get("version").and_then(Value::as_str) != Some(version) {
-        return Err(AppError::clawhub_unavailable("版本详情与请求的版本不一致"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.version_mismatch")));
     }
     let items = version_value
         .get("files")
         .and_then(Value::as_array)
-        .ok_or_else(|| AppError::clawhub_unavailable("版本详情响应缺少文件列表"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.version_missing_files")))?;
     if items.len() > MAX_FILES {
-        return Err(AppError::clawhub_unavailable("文件数量超过浏览上限"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.too_many_files")));
     }
     let mut paths = std::collections::BTreeSet::new();
     let mut files = Vec::with_capacity(items.len());
@@ -445,12 +446,12 @@ fn parse_version_files(
         let path = item.get("path").and_then(Value::as_str).unwrap_or("");
         validate_path(path)?;
         if !paths.insert(path.to_string()) {
-            return Err(AppError::clawhub_unavailable("文件列表包含重复路径"));
+            return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.duplicate_path")));
         }
         let size_bytes = item
             .get("size")
             .and_then(Value::as_u64)
-            .ok_or_else(|| AppError::clawhub_unavailable("文件缺少有效大小"))?;
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.file_size_invalid")))?;
         let sha256 = match item.get("sha256") {
             None | Some(Value::Null) => None,
             Some(Value::String(hash))
@@ -458,7 +459,7 @@ fn parse_version_files(
             {
                 Some(hash.clone())
             }
-            Some(_) => return Err(AppError::clawhub_unavailable("文件摘要无效")),
+            Some(_) => return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.file_digest_invalid"))),
         };
         files.push(Entry {
             path: path.to_string(),
@@ -469,7 +470,7 @@ fn parse_version_files(
     for path in &paths {
         for (index, _) in path.match_indices('/') {
             if paths.contains(&path[..index]) {
-                return Err(AppError::clawhub_unavailable("文件与目录路径冲突"));
+                return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.file_dir_conflict")));
             }
         }
     }
@@ -507,13 +508,13 @@ fn optional_text(row: &Value, key: &str, max: usize) -> Result<Option<String>, A
 fn parse_alias(coordinate: &Coordinate, value: &Value) -> Result<Option<AliasDetail>, AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("别名分类响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.alias_not_object")))?;
     let results = object
         .get("results")
         .and_then(Value::as_array)
-        .ok_or_else(|| AppError::clawhub_unavailable("别名分类响应缺少 results"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.alias_missing_results")))?;
     if results.len() > MAX_SEARCH_RESULTS {
-        return Err(AppError::clawhub_unavailable("别名分类响应超出单条上限"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.alias_too_many")));
     }
     for row in results {
         let owner = row
@@ -527,12 +528,12 @@ fn parse_alias(coordinate: &Coordinate, value: &Value) -> Result<Option<AliasDet
         let install = row
             .get("install")
             .and_then(Value::as_object)
-            .ok_or_else(|| AppError::clawhub_unavailable("别名分类条目缺少 install"))?;
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.alias_missing_install")))?;
         let kind = install
             .get("kind")
             .and_then(Value::as_str)
             .filter(|kind| !kind.is_empty() && kind.len() <= MAX_SEARCH_KIND)
-            .ok_or_else(|| AppError::clawhub_unavailable("别名分类条目 install.kind 无效"))?;
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.alias_install_kind_invalid")))?;
         if kind != "skills-sh" {
             return Ok(None);
         }
@@ -586,13 +587,13 @@ fn skills_sh_url(raw: &str) -> Option<String> {
 fn parse_version_page(value: &Value) -> Result<(Vec<VersionRef>, Option<String>), AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("版本列表响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.versions_not_object")))?;
     let items = object
         .get("items")
         .and_then(Value::as_array)
-        .ok_or_else(|| AppError::clawhub_unavailable("版本列表响应缺少 items"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.versions_missing_items")))?;
     if items.len() > MAX_VERSION_ITEMS {
-        return Err(AppError::clawhub_unavailable("版本列表超出单次条目限制"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.versions_too_many")));
     }
     let mut versions = Vec::with_capacity(items.len());
     let mut seen = std::collections::BTreeSet::new();
@@ -601,18 +602,18 @@ fn parse_version_page(value: &Value) -> Result<(Vec<VersionRef>, Option<String>)
             .get("version")
             .and_then(Value::as_str)
             .filter(|version| !version.trim().is_empty() && version.len() <= 200)
-            .ok_or_else(|| AppError::clawhub_unavailable("版本条目缺少有效 version"))?;
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.entry_missing_version")))?;
         validate_version(version)
-            .map_err(|_| AppError::clawhub_unavailable("版本条目 version 无效"))?;
+            .map_err(|_| AppError::clawhub_unavailable(tr!("clawhub.detail.entry_version_invalid")))?;
         if !seen.insert(version.to_string()) {
-            return Err(AppError::clawhub_unavailable("版本列表包含重复版本"));
+            return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.duplicate_version")));
         }
         let created_at = match item.get("createdAt") {
             None | Some(Value::Null) => None,
             Some(value) => Some(
                 value
                     .as_i64()
-                    .ok_or_else(|| AppError::clawhub_unavailable("版本条目 createdAt 无效"))?,
+                    .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.entry_created_at_invalid")))?,
             ),
         };
         versions.push(VersionRef {
@@ -626,11 +627,11 @@ fn parse_version_page(value: &Value) -> Result<(Vec<VersionRef>, Option<String>)
         Some(Value::String(cursor)) => {
             let cursor = cursor.trim();
             if cursor.len() > MAX_CURSOR || cursor.chars().any(char::is_control) {
-                return Err(AppError::clawhub_unavailable("版本列表游标无效"));
+                return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.versions_cursor_invalid")));
             }
             (!cursor.is_empty()).then(|| cursor.to_string())
         }
-        Some(_) => return Err(AppError::clawhub_unavailable("版本列表游标无效")),
+        Some(_) => return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.versions_cursor_invalid"))),
     };
     Ok((versions, cursor))
 }
@@ -644,33 +645,33 @@ fn parse_native(
 ) -> Result<NativeDetail, AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("详情响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.not_object")))?;
     let skill = object
         .get("skill")
         .filter(|skill| skill.is_object())
-        .ok_or_else(|| AppError::clawhub_unavailable("详情响应缺少 skill"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.missing_skill")))?;
     let slug = skill
         .get("slug")
         .and_then(Value::as_str)
         .filter(|slug| *slug == coordinate.slug)
-        .ok_or_else(|| AppError::clawhub_unavailable("详情与请求的 ClawHub 标识不一致"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.identity_mismatch")))?;
     debug_assert_eq!(slug, coordinate.slug);
     let owner = object
         .get("owner")
         .filter(|owner| owner.is_object())
-        .ok_or_else(|| AppError::clawhub_unavailable("详情响应缺少 owner"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.missing_owner")))?;
     let handle = owner
         .get("handle")
         .and_then(Value::as_str)
         .filter(|handle| *handle == coordinate.namespace)
-        .ok_or_else(|| AppError::clawhub_unavailable("详情与请求的 ClawHub 发布者不一致"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.detail.owner_mismatch")))?;
     debug_assert_eq!(handle, coordinate.namespace);
 
     let latest = match object.get("latestVersion") {
         None | Some(Value::Null) => None,
         Some(latest) if latest.is_object() => Some(latest),
         Some(_) => {
-            return Err(AppError::clawhub_unavailable("详情响应 latestVersion 无效"));
+            return Err(AppError::clawhub_unavailable(tr!("clawhub.detail.latest_version_invalid")));
         }
     };
     let latest_version = match latest.and_then(|latest| latest.get("version")) {
@@ -680,7 +681,7 @@ fn parse_native(
                 .as_str()
                 .filter(|version| !version.trim().is_empty() && version.len() <= 200)
                 .ok_or_else(|| {
-                    AppError::clawhub_unavailable("详情响应 latestVersion.version 无效")
+                    AppError::clawhub_unavailable(tr!("clawhub.detail.latest_version_number_invalid"))
                 })?;
             Some(version.to_string())
         }

@@ -9,6 +9,7 @@
 use super::{client, list};
 use crate::error::AppError;
 use crate::marketplace::{Coordinate, MarketplaceSource};
+use crate::tr;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -55,15 +56,13 @@ pub async fn search(query: &str) -> Result<Search, AppError> {
 fn validate_query(query: &str) -> Result<String, AppError> {
     let trimmed = query.trim();
     if trimmed.is_empty() {
-        return Err(AppError::clawhub_invalid_query("搜索关键词不能为空"));
+        return Err(AppError::clawhub_invalid_query(tr!("clawhub.search.query_empty")));
     }
     if trimmed.chars().count() > MAX_QUERY_CHARS {
-        return Err(AppError::clawhub_invalid_query(format!(
-            "搜索关键词超过 {MAX_QUERY_CHARS} 个字符"
-        )));
+        return Err(AppError::clawhub_invalid_query(tr!("clawhub.search.query_too_long", max = MAX_QUERY_CHARS)));
     }
     if trimmed.chars().any(char::is_control) {
-        return Err(AppError::clawhub_invalid_query("搜索关键词包含无效字符"));
+        return Err(AppError::clawhub_invalid_query(tr!("clawhub.search.query_invalid_chars")));
     }
     Ok(trimmed.to_string())
 }
@@ -71,13 +70,13 @@ fn validate_query(query: &str) -> Result<String, AppError> {
 fn parse_search(value: Value) -> Result<Search, AppError> {
     let object = value
         .as_object()
-        .ok_or_else(|| AppError::clawhub_unavailable("搜索响应不是对象"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.search.not_object")))?;
     let rows = object
         .get("results")
         .and_then(Value::as_array)
-        .ok_or_else(|| AppError::clawhub_unavailable("搜索响应缺少 results"))?;
+        .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.search.missing_results")))?;
     if rows.len() > MAX_RESULTS {
-        return Err(AppError::clawhub_unavailable("搜索响应超出单次条目限制"));
+        return Err(AppError::clawhub_unavailable(tr!("clawhub.search.too_many_items")));
     }
     let mut skills = Vec::with_capacity(rows.len());
     let mut seen = BTreeSet::new();
@@ -122,14 +121,14 @@ fn parse_search(value: Value) -> Result<Search, AppError> {
             }
         }
         let native_value = native_value
-            .ok_or_else(|| AppError::clawhub_unavailable("搜索结果缺少 native.skill"))?;
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.search.missing_native_skill")))?;
         let native = native_value.as_object().expect("checked object");
         let owner = list::required_component(row, "ownerHandle")?;
         let slug = list::required_component(row, "slug")?;
         if let Some(native_slug) = native.get("slug").and_then(Value::as_str) {
             if native_slug != slug {
                 return Err(AppError::clawhub_unavailable(
-                    "搜索结果 native.skill 与条目身份不一致",
+                    tr!("clawhub.search.native_skill_mismatch"),
                 ));
             }
         }
@@ -142,7 +141,7 @@ fn parse_search(value: Value) -> Result<Search, AppError> {
             .validate()
             .map_err(|error| AppError::clawhub_unavailable(error.message))?;
         if !seen.insert(coordinate.canonical()) {
-            return Err(AppError::clawhub_unavailable("搜索响应包含重复条目"));
+            return Err(AppError::clawhub_unavailable(tr!("clawhub.search.duplicate_item")));
         }
         let name = list::optional_text(row, "displayName", list::MAX_NAME)?.or(
             list::optional_text(native_value, "displayName", list::MAX_NAME)?,
@@ -183,7 +182,7 @@ fn optional_count(row: &Value, key: &str) -> Result<Option<u64>, AppError> {
         Some(value) => value
             .as_u64()
             .map(Some)
-            .ok_or_else(|| AppError::clawhub_unavailable(format!("搜索结果 {key} 无效"))),
+            .ok_or_else(|| AppError::clawhub_unavailable(tr!("clawhub.search.field_invalid", field = key))),
     }
 }
 
@@ -197,7 +196,7 @@ fn optional_version(row: &Value) -> Result<Option<String>, AppError> {
         {
             Ok(Some(version.clone()))
         }
-        Some(_) => Err(AppError::clawhub_unavailable("搜索结果 version 无效")),
+        Some(_) => Err(AppError::clawhub_unavailable(tr!("clawhub.search.version_invalid"))),
     }
 }
 
