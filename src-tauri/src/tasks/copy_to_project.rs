@@ -17,6 +17,7 @@ use crate::lock::LockEntry;
 use crate::paths::AppPaths;
 use crate::project_path::{self, Existence};
 use crate::projects::{Project, ProjectRegistry};
+use crate::tr;
 use crate::scope_layout::ScopeLayout;
 use crate::update::content_hash::HashVersion;
 
@@ -47,12 +48,12 @@ pub fn plan(
     pending: Option<&Project>,
 ) -> Result<BatchPlan, AppError> {
     if !source.is_global() || request.action != BatchAction::CopyToProject {
-        return Err(AppError::path_invalid("仅支持从全局复制到一个项目。"));
+        return Err(AppError::path_invalid(tr!("task.copy.global_only")));
     }
     let root = request
         .project_root
         .as_deref()
-        .ok_or_else(|| AppError::project_invalid_root("请选择项目目录。"))?;
+        .ok_or_else(|| AppError::project_invalid_root(tr!("task.copy.project_required")))?;
     let project = ProjectRegistry::new(paths.clone()).preview_root(root, pending)?;
     let layout = ScopeLayout::project(paths, project.clone());
     ensure_inside(&layout, &layout.canonical_dir)?;
@@ -62,12 +63,12 @@ pub fn plan(
         crate::project_lock::ProjectLockFile::read(&layout.lock_path)?.version(),
     );
     if request.skill_ids.is_empty() || request.skill_ids.len() > 10_000 {
-        return Err(AppError::skill_invalid_name("请选择要复制的技能。"));
+        return Err(AppError::skill_invalid_name(tr!("task.copy.skill_required")));
     }
     if request.agent_ids.len() > 200
         || request.agent_ids.iter().collect::<HashSet<_>>().len() != request.agent_ids.len()
     {
-        return Err(AppError::skill_invalid_name("Agent 选择重复或过多。"));
+        return Err(AppError::skill_invalid_name(tr!("task.copy.agents_invalid")));
     }
     let detected = inventory::detected_agent_dirs(paths);
     let agents = layout.install_targets(&detected);
@@ -78,13 +79,13 @@ pub fn plan(
         let name = source.scope.parse_skill_id(skill_id)?;
         super::install::validate_skill_name(name)?;
         if !seen.insert(name) {
-            return Err(AppError::skill_invalid_name("技能选择重复。"));
+            return Err(AppError::skill_invalid_name(tr!("task.copy.skill_duplicate")));
         }
         let mut local = LocalModification::Unknown;
         let inspected: Result<CopySkill, AppError> = (|| {
             let located = source
                 .locate(paths, name)?
-                .ok_or_else(|| AppError::batch_target_changed("技能已不存在。"))?;
+                .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.skill_missing")))?;
             if located.management == ManagementState::CopyOnly {
                 return Err(AppError::skill_copy_only(name));
             }
@@ -101,7 +102,7 @@ pub fn plan(
                 .ok_or_else(|| AppError::skill_unmanaged(name))?;
             if crate::expert_packs::is_native_source(&entry.source_type) {
                 return Err(AppError::batch_target_changed(
-                    "市场技能暂不支持复制到项目，请在技能市场选择目标项目独立安装。",
+                    tr!("task.copy.market_skill_unsupported"),
                 ));
             }
             let content = tree_fingerprint(canonical)?;
@@ -125,16 +126,16 @@ pub fn plan(
             if existed {
                 if tree_fingerprint(&target)? != content {
                     return Err(AppError::batch_target_changed(
-                        "项目已有同名技能，内容不同，不覆盖。",
+                        tr!("task.copy.name_conflict"),
                     ));
                 }
             } else if destination_entry.is_some() {
                 return Err(AppError::batch_target_changed(
-                    "项目已有同名安装记录，但内容缺失，不覆盖。",
+                    tr!("task.copy.record_conflict"),
                 ));
             } else if layout.locate(paths, name)?.is_some() {
                 return Err(AppError::batch_target_changed(
-                    "项目已有同名 Agent 内容，需先处理冲突。",
+                    tr!("task.copy.agent_conflict"),
                 ));
             }
             let mut copied_entry = entry.clone();
@@ -196,7 +197,7 @@ pub fn plan(
                 if let Some(agent_id) = agent_id {
                     if skill.existed && skill.destination_entry.is_none() {
                         target.reason =
-                            Some("项目已有未受管技能，保留其状态，无法新增独立挂载。".into());
+                            Some(tr!("task.copy.unmanaged_attach_blocked").into());
                     } else {
                         match attachment(paths, &layout, name, skill, agent_id, false) {
                             Ok(resolved) => {
@@ -208,11 +209,11 @@ pub fn plan(
                         }
                     }
                 } else if skill.existed {
-                    target.reason = Some("项目已有相同内容，复用，不重复复制。".into());
+                    target.reason = Some(tr!("task.copy.reused_same_content").into());
                 } else {
                     target.eligible = true;
                     if skill.entry.skill_folder_hash.is_empty() {
-                        target.reason = Some("包含无法可靠比较上游版本的文件名；内容仍可复制，项目更新检查会显示未知。".into());
+                        target.reason = Some(tr!("task.copy.uncomparable_filename").into());
                     }
                 }
                 fingerprint.push_str(&format!(
@@ -305,14 +306,14 @@ fn comparable_hash(root: &Path, version: HashVersion) -> Result<String, AppError
 fn ensure_inside(layout: &ScopeLayout, path: &Path) -> Result<(), AppError> {
     project_path::lexical(&layout.root, path)
         .and_then(|_| project_path::resolve(path, &layout.root, Existence::AllowMissing))
-        .map_err(|e| AppError::path_invalid(format!("项目路径不可用 {}：{e:?}", path.display())))?;
+        .map_err(|e| AppError::path_invalid(tr!("task.copy.project_path_unavailable", path = path.display(), error = format!("{e:?}"))))?;
     Ok(())
 }
 
 fn ensure_lock_path(layout: &ScopeLayout) -> Result<(), AppError> {
     ensure_inside(layout, &layout.lock_path)?;
     if fs::symlink_metadata(&layout.lock_path).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(AppError::path_invalid("项目安装记录不能是符号链接。"));
+        return Err(AppError::path_invalid(tr!("task.copy.record_is_symlink")));
     }
     Ok(())
 }
@@ -339,14 +340,14 @@ fn tree_fingerprint(root: &Path) -> Result<String, AppError> {
     let physical =
         fs::canonicalize(root).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
     if !physical.is_dir() {
-        return Err(AppError::batch_target_changed("技能内容不是目录。"));
+        return Err(AppError::batch_target_changed(tr!("task.copy.skill_not_directory")));
     }
     let mut hash = Sha256::new();
     visit(&physical, &physical, &mut hash)?;
     let entry = fs::read_to_string(physical.join("SKILL.md"))
-        .map_err(|e| AppError::batch_target_changed(format!("无法读取 SKILL.md：{e}")))?;
+        .map_err(|e| AppError::batch_target_changed(tr!("task.copy.skill_md_read_failed", error = e)))?;
     if entry.trim().is_empty() {
-        return Err(AppError::batch_target_changed("SKILL.md 为空。"));
+        return Err(AppError::batch_target_changed(tr!("task.copy.skill_md_empty")));
     }
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -368,10 +369,7 @@ fn visit(root: &Path, path: &Path, hash: &mut Sha256) -> Result<(), AppError> {
                 || !resolved.starts_with(root)
                 || lexical.is_none_or(|p| !p.starts_with(root))
             {
-                return Err(std::io::Error::other(format!(
-                    "链接必须是技能内部的有效相对链接：{}",
-                    path.display()
-                )));
+                return Err(std::io::Error::other(tr!("task.copy.link_invalid", target = path.display())));
             }
             hash.update(format!("{link:?}"));
         } else if metadata.is_dir() {
@@ -391,7 +389,7 @@ fn visit(root: &Path, path: &Path, hash: &mut Sha256) -> Result<(), AppError> {
                 hash.update(&buffer[..n]);
             }
         } else {
-            return Err(std::io::Error::other("不支持的技能文件类型。"));
+            return Err(std::io::Error::other(tr!("task.copy.unsupported_file_type")));
         }
         Ok(())
     })();
@@ -410,7 +408,7 @@ fn attachment(
     let located = if skill.existed || published {
         layout
             .locate(paths, name)?
-            .ok_or_else(|| AppError::batch_target_changed("项目副本已不存在。"))?
+            .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.copy_missing")))?
     } else {
         LocatedSkill {
             name: name.into(),
@@ -452,8 +450,8 @@ pub fn verify(
             != copy.layout.project.as_ref().map(|p| &p.check_revision)
     {
         return Err(AppError::project_root_unavailable(
-            "项目",
-            "项目根目录已变化。",
+            &tr!("task.copy.scope_project_label"),
+            &tr!("task.project_root_changed"),
         ));
     }
     ensure_inside(&current, &current.canonical_dir)?;
@@ -462,24 +460,24 @@ pub fn verify(
         crate::project_lock::ProjectLockFile::read(&current.lock_path)?.version(),
     ) != copy.hash_version
     {
-        return Err(AppError::batch_target_changed("项目锁版本与确认时不同。"));
+        return Err(AppError::batch_target_changed(tr!("task.copy.lock_version_changed")));
     }
     let name = &target.target.name;
     let skill = copy
         .skills
         .get(name)
-        .ok_or_else(|| AppError::batch_target_changed("来源内容不可用。"))?;
+        .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.source_unavailable")))?;
     let source = ScopeLayout::resolve_detected(paths, &registry, &crate::scope::ScopeId::Global)?;
     let located = source
         .locate(paths, name)?
-        .ok_or_else(|| AppError::batch_target_changed("全局技能已不存在。"))?;
+        .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.global_skill_missing")))?;
     if located.lock_entry != target.lock_entry
         || located.canonical_path.as_ref() != Some(&skill.source)
         || identity(&skill.source)? != skill.source_identity
         || tree_fingerprint(&skill.source)? != skill.content
     {
         return Err(AppError::batch_target_changed(
-            "全局内容或来源与确认时不同。",
+            tr!("task.copy.global_changed"),
         ));
     }
     let destination = current.canonical_dir.join(skill.entry.directory_name());
@@ -491,18 +489,18 @@ pub fn verify(
         skill.destination_entry.as_ref()
     };
     if lock.get(name) != expected_entry {
-        return Err(AppError::batch_target_changed("项目安装记录与确认时不同。"));
+        return Err(AppError::batch_target_changed(tr!("task.copy.record_changed")));
     }
     if skill.existed || published {
         if skill.existed && Some(identity(&destination)?) != skill.destination_identity {
-            return Err(AppError::batch_target_changed("项目内容位置与确认时不同。"));
+            return Err(AppError::batch_target_changed(tr!("task.copy.location_changed")));
         }
         if tree_fingerprint(&destination)? != skill.content {
-            return Err(AppError::batch_target_changed("项目内容与确认时不同。"));
+            return Err(AppError::batch_target_changed(tr!("task.copy.content_changed")));
         }
     } else if fs::symlink_metadata(&destination).is_ok() || current.locate(paths, name)?.is_some() {
         return Err(AppError::batch_target_changed(
-            "项目出现了同名内容，不覆盖。",
+            tr!("task.copy.target_appeared"),
         ));
     }
     if let Some(agent) = target.target.agent_id.as_deref() {
@@ -512,7 +510,7 @@ pub fn verify(
             .fingerprint
             .starts_with(&attachment_identity(&resolved))
         {
-            return Err(AppError::batch_target_changed("Agent 目标与确认时不同。"));
+            return Err(AppError::batch_target_changed(tr!("task.copy.agent_target_changed")));
         }
     }
     Ok(current)
@@ -557,11 +555,11 @@ pub fn execute(
     copy_tree(&skill.source, staged.path())
         .map_err(|e| AppError::agent_attach_failed(e.to_string()))?;
     if tree_fingerprint(staged.path())? != skill.content {
-        return Err(AppError::batch_target_changed("复制期间全局内容已变化。"));
+        return Err(AppError::batch_target_changed(tr!("task.copy.global_changed_during_copy")));
     }
     let hash = comparable_hash(staged.path(), copy.hash_version)?;
     if hash != skill.entry.skill_folder_hash {
-        return Err(AppError::batch_target_changed("复制版本与确认时不同。"));
+        return Err(AppError::batch_target_changed(tr!("task.copy.version_changed")));
     }
     verify(paths, plan, target, false)?;
     let original_lock = match fs::read(&layout.lock_path) {
@@ -595,7 +593,7 @@ pub fn execute(
         ensure_lock_path(&layout)?;
         if fs::read(&layout.lock_path).ok() != original_lock {
             return Err(AppError::batch_target_changed(
-                "项目安装记录在写入前发生变化。",
+                tr!("task.copy.record_changed_before_write"),
             ));
         }
         crate::fsutil::write_atomic(&layout.lock_path, &bytes)
@@ -609,14 +607,14 @@ pub fn execute(
     if result.is_err() {
         let cleanup = (|| -> Result<(), AppError> {
             if identity(&layout.root)? != copy.root_identity {
-                return Err(AppError::batch_target_changed("项目目录已变化。"));
+                return Err(AppError::batch_target_changed(tr!("task.copy.project_dir_changed")));
             }
             ensure_lock_path(&layout)?;
             ensure_inside(&layout, &destination)?;
             if lock_written {
                 if fs::read(&layout.lock_path).ok().as_deref() != Some(bytes.as_slice()) {
                     return Err(AppError::batch_target_changed(
-                        "项目安装记录已变化，保留当前内容。",
+                        tr!("task.copy.record_changed_keep"),
                     ));
                 }
                 match &original_lock {
@@ -630,20 +628,20 @@ pub fn execute(
                     Some(raw) => crate::fsutil::write_atomic(&baseline_path, raw),
                     None => baselines.clear(name),
                 }
-                .map_err(|e| AppError::task_internal("恢复副本基线", e))?;
+                .map_err(|e| AppError::task_internal(&tr!("task.copy.context_restore_baseline"), e))?;
             }
             if tree_fingerprint(&destination)? != skill.content {
                 return Err(AppError::batch_target_changed(
-                    "新副本内容已变化，保留当前内容。",
+                    tr!("task.copy.new_copy_changed"),
                 ));
             }
             fs::remove_dir_all(&destination)
-                .map_err(|e| AppError::task_internal("清理未完成副本", e))?;
+                .map_err(|e| AppError::task_internal(&tr!("task.copy.context_cleanup_copy"), e))?;
             Ok(())
         })();
         if let Err(error) = cleanup {
             return Err(AppError::task_internal(
-                "复制失败后的清理未完成，请查看备份",
+                &tr!("task.copy.cleanup_failed"),
                 error,
             ));
         }
@@ -677,7 +675,7 @@ fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
         } else if kind.is_file() {
             fs::copy(entry.path(), target)?;
         } else {
-            return Err(std::io::Error::other("不支持的技能文件类型。"));
+            return Err(std::io::Error::other(tr!("task.copy.unsupported_file_type")));
         }
     }
     fs::set_permissions(destination, fs::metadata(source)?.permissions())?;

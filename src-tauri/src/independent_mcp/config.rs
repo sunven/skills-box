@@ -1,4 +1,5 @@
 use super::{Host, Layer};
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -103,10 +104,7 @@ impl Configuration {
     fn validate_write_paths(&self) -> Result<(), String> {
         for path in self.files() {
             if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
-                return Err(format!(
-                    "配置文件是符号链接，请直接管理其目标文件：{}",
-                    path.display()
-                ));
+                return Err(tr!("mcp.config.config_symlink", path = path.display()));
             }
             if let Some(root) = &self.project_root {
                 if path != self.user_file {
@@ -114,7 +112,7 @@ impl Configuration {
                         let resolved = fs::canonicalize(parent).map_err(|e| e.to_string())?;
                         let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
                         if !resolved.starts_with(root) {
-                            return Err("项目配置目录指向项目根之外，请核对该路径。".into());
+                            return Err(tr!("mcp.config.project_dir_outside_root").into());
                         }
                     }
                 }
@@ -139,7 +137,7 @@ impl Configuration {
             let (path, keys) = self.location(layer)?;
             let document = self.parse(files.get(&path).and_then(Option::as_deref))?;
             if at(&document, &keys).is_some_and(|v| !v.is_object()) {
-                return Err(format!("MCP 配置结构无效：{}", path.display()));
+                return Err(tr!("mcp.config.structure_invalid_at", path = path.display()));
             }
             if let Some(servers) = at(&document, &keys).and_then(Value::as_object) {
                 for (name, definition) in servers {
@@ -177,7 +175,7 @@ impl Configuration {
                             if let Some(servers) =
                                 project["mcpServers"].as_object().filter(|s| !s.is_empty())
                             {
-                                warnings.push(format!("其他路径的项目个人 MCP 仍保存在 {} · {}：{}。项目重新定位不会迁移这些配置。", self.user_file.display(), path, crate::i18n::join_list(&servers.keys().cloned().collect::<Vec<_>>())));
+                                warnings.push(tr!("mcp.config.other_project_personal", user_file = self.user_file.display(), path = path, names = crate::i18n::join_list(&servers.keys().cloned().collect::<Vec<_>>())));
                             }
                         }
                     }
@@ -205,9 +203,9 @@ impl Configuration {
                 Layer::Project => self
                     .project_root
                     .as_ref()
-                    .ok_or("请先选择项目。")?
+                    .ok_or(tr!("mcp.config.project_required"))?
                     .join(".codex/config.toml"),
-                Layer::Local => return Err("Codex 未提供项目个人 MCP 配置层。".into()),
+                Layer::Local => return Err(tr!("mcp.config.codex_no_local_layer").into()),
             };
             return Ok((path, vec!["mcp_servers".into()]));
         }
@@ -216,7 +214,7 @@ impl Configuration {
             Layer::Project => Ok((
                 self.project_root
                     .as_ref()
-                    .ok_or("请先选择项目。")?
+                    .ok_or(tr!("mcp.config.project_required"))?
                     .join(".mcp.json"),
                 vec!["mcpServers".into()],
             )),
@@ -226,7 +224,7 @@ impl Configuration {
                     "projects".into(),
                     self.project_root
                         .as_ref()
-                        .ok_or("请先选择项目。")?
+                        .ok_or(tr!("mcp.config.project_required"))?
                         .to_string_lossy()
                         .into(),
                     "mcpServers".into(),
@@ -239,21 +237,21 @@ impl Configuration {
             return parse_json(bytes);
         }
         let text =
-            std::str::from_utf8(bytes.unwrap_or_default()).map_err(|_| "配置不是 UTF-8。")?;
-        toml_edit::de::from_str(text).map_err(|_| "配置 TOML 无法解析。".into())
+            std::str::from_utf8(bytes.unwrap_or_default()).map_err(|_| tr!("mcp.config.not_utf8"))?;
+        toml_edit::de::from_str(text).map_err(|_| tr!("mcp.config.toml_parse_failed").into())
     }
     pub fn prepare(&self, changes: Vec<Change>) -> Result<Plan, String> {
         self.validate_write_paths()?;
         if changes.is_empty() {
-            return Err("请选择至少一项配置。".into());
+            return Err(tr!("mcp.config.at_least_one").into());
         }
         if changes.len() > 100 {
-            return Err("一次最多处理 100 项配置。".into());
+            return Err(tr!("mcp.config.too_many").into());
         }
         let mut targets = std::collections::HashSet::new();
         for change in &changes {
             if !targets.insert((change.layer.native(), change.name.clone())) {
-                return Err("同一配置层包含重复服务名，请调整名称。".into());
+                return Err(tr!("mcp.config.duplicate_name").into());
             }
         }
         let before_files = self.documents()?;
@@ -264,22 +262,22 @@ impl Configuration {
                 || change.name.len() > 200
                 || change.name.chars().any(char::is_control)
             {
-                return Err("MCP 名称不能为空或包含控制字符，长度最多 200。".into());
+                return Err(tr!("mcp.config.name_invalid").into());
             }
             let (path, keys) = self.location(change.layer)?;
             let mut document = self.parse(after_files.get(&path).and_then(Option::as_deref))?;
             let original = document.clone();
             if self.host == Host::Claude && change.enabled.is_some() {
                 if change.layer != Layer::Local {
-                    return Err("Claude 启停写入项目个人配置，请选择项目。".into());
+                    return Err(tr!("mcp.config.claude_local_requires_project").into());
                 }
                 if !before.entries.iter().any(|e| e.name == change.name) {
-                    return Err("未找到此 MCP，请重新读取。".into());
+                    return Err(tr!("mcp.config.mcp_not_found").into());
                 }
                 let project_key = self
                     .project_root
                     .as_ref()
-                    .ok_or("请先选择项目。")?
+                    .ok_or(tr!("mcp.config.project_required"))?
                     .to_string_lossy()
                     .into_owned();
                 let project = object_at(&mut document, &["projects".into(), project_key])?;
@@ -287,7 +285,7 @@ impl Configuration {
                     .entry("disabledMcpServers")
                     .or_insert(json!([]))
                     .as_array_mut()
-                    .ok_or("项目禁用列表格式无效。")?;
+                    .ok_or(tr!("mcp.config.disabled_list_invalid"))?;
                 disabled.retain(|n| n.as_str() != Some(&change.name));
                 if change.enabled == Some(false) {
                     disabled.push(json!(change.name));
@@ -299,16 +297,16 @@ impl Configuration {
                         .entry(change.name.clone())
                         .or_insert(json!({}))
                         .as_object_mut()
-                        .ok_or("MCP 配置必须为对象。")?;
+                        .ok_or(tr!("mcp.config.must_be_object"))?;
                     definition.insert("enabled".into(), json!(enabled));
                 } else if let Some(definition) = &change.definition {
                     validate_host_definition(self.host, definition)?;
                     if servers.contains_key(&change.name) && !change.replace {
-                        return Err(format!("{} 已存在，请选择替换或重命名。", change.name));
+                        return Err(tr!("mcp.config.already_exists", name = change.name));
                     }
                     servers.insert(change.name.clone(), definition.clone());
                 } else if servers.remove(&change.name).is_none() {
-                    return Err(format!("{} 在此配置层不存在，请重新读取。", change.name));
+                    return Err(tr!("mcp.config.missing_in_layer", name = change.name));
                 }
             }
             let bytes = self.encode(
@@ -335,7 +333,7 @@ impl Configuration {
                         || (inherited.definition.get("url").is_some()
                             && project.definition.get("command").is_some())
                     {
-                        return Err("Codex 按字段合并配置，项目覆盖不能切换继承项的传输方式。请使用新的服务名，或在全局管理中调整原定义。".into());
+                        return Err(tr!("mcp.config.codex_field_merge").into());
                     }
                 }
             }
@@ -366,12 +364,12 @@ impl Configuration {
             return serde_json::to_vec_pretty(after).map_err(|e| e.to_string());
         }
         let text =
-            std::str::from_utf8(bytes.unwrap_or_default()).map_err(|_| "配置不是 UTF-8。")?;
+            std::str::from_utf8(bytes.unwrap_or_default()).map_err(|_| tr!("mcp.config.not_utf8"))?;
         let mut document = text
             .parse::<toml_edit::DocumentMut>()
-            .map_err(|_| "配置 TOML 无法解析。")?;
+            .map_err(|_| tr!("mcp.config.toml_parse_failed"))?;
         let replacement =
-            toml_edit::ser::to_document(after).map_err(|_| "配置包含 TOML 不支持的值。")?;
+            toml_edit::ser::to_document(after).map_err(|_| tr!("mcp.config.toml_unsupported_value"))?;
         patch_toml(
             document.as_table_mut(),
             replacement.as_table(),
@@ -393,7 +391,7 @@ impl Configuration {
     ) -> Result<Snapshot, String> {
         self.validate_write_paths()?;
         if self.read()?.fingerprint != plan.before.fingerprint {
-            return Err("配置已被外部修改，请重新预览。".into());
+            return Err(tr!("mcp.config.externally_modified").into());
         }
         let backup = backup_root.join(uuid::Uuid::new_v4().to_string());
         crate::fsutil::write_atomic_private(&backup.join("manifest.json"), &serde_json::to_vec_pretty(&json!({
@@ -406,17 +404,17 @@ impl Configuration {
             }
         }
         if self.read()?.fingerprint != plan.before.fingerprint {
-            return Err("配置在备份期间变化，请重新预览。".into());
+            return Err(tr!("mcp.config.changed_during_backup").into());
         }
         for (path, old, bytes) in &plan.writes {
             if read_bytes(path)? != *old {
-                return Err("配置在备份期间变化，请重新读取并核对。".into());
+                return Err(tr!("mcp.config.changed_during_backup_reload").into());
             }
             write(path, bytes)
-                .map_err(|e| format!("写入 {} 失败，已完成项请重新核对：{e}", path.display()))?;
+                .map_err(|e| tr!("mcp.config.write_failed", path = path.display(), error = e))?;
             let actual = read_bytes(path)?;
             if self.parse(actual.as_deref())? != self.parse(Some(bytes))? {
-                return Err("写入后配置与预期不同，请重新读取并核对。".into());
+                return Err(tr!("mcp.config.post_write_mismatch").into());
             }
         }
         let after = self.read()?;
@@ -460,10 +458,10 @@ fn patch_toml(
 fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::metadata(path) {
         Ok(m) if !m.is_file() || m.len() > 8 * 1024 * 1024 => {
-            return Err(format!("配置文件无效或超过 8 MB：{}", path.display()));
+            return Err(tr!("mcp.config.file_invalid_or_too_large", path = path.display()));
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("无法读取配置 {}：{e}", path.display())),
+        Err(e) => return Err(tr!("mcp.config.read_failed", path = path.display(), error = e)),
         _ => (),
     }
     fs::read(path).map(Some).map_err(|e| e.to_string())
@@ -472,10 +470,10 @@ fn parse_json(bytes: Option<&[u8]>) -> Result<Value, String> {
     let value: Value = bytes
         .map(serde_json::from_slice)
         .transpose()
-        .map_err(|_| "配置 JSON 无法解析。")?
+        .map_err(|_| tr!("mcp.config.json_parse_failed"))?
         .unwrap_or(json!({}));
     if !value.is_object() {
-        return Err("配置必须是 JSON 对象。".into());
+        return Err(tr!("mcp.config.must_be_json_object").into());
     }
     Ok(value)
 }
@@ -493,11 +491,11 @@ fn object_at<'a>(
     for key in keys {
         value = value
             .as_object_mut()
-            .ok_or("配置结构无效。")?
+            .ok_or(tr!("mcp.config.structure_invalid"))?
             .entry(key.clone())
             .or_insert_with(|| json!({}));
     }
-    value.as_object_mut().ok_or("MCP 配置必须是对象。".into())
+    value.as_object_mut().ok_or(tr!("mcp.config.must_be_object_alt").into())
 }
 pub fn validate_definition(value: &Value) -> Result<(), String> {
     let command = value.get("command");
@@ -508,20 +506,20 @@ pub fn validate_definition(value: &Value) -> Result<(), String> {
             .or(url)
             .is_none_or(|v| v.as_str().is_none_or(|s| s.trim().is_empty()))
     {
-        return Err("每项 MCP 必须且只能提供非空 command 或 url。".into());
+        return Err(tr!("mcp.config.entry_command_or_url").into());
     }
     if value
         .get("args")
         .is_some_and(|v| !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)))
     {
-        return Err("args 必须是字符串数组。".into());
+        return Err(tr!("mcp.config.args_not_array").into());
     }
     for key in ["env", "headers", "http_headers", "env_http_headers"] {
         if value.get(key).is_some_and(|v| {
             !v.as_object()
                 .is_some_and(|o| o.values().all(Value::is_string))
         }) {
-            return Err(format!("{key} 必须是字符串键值对象。"));
+            return Err(tr!("mcp.config.field_not_object", key = key));
         }
     }
     Ok(())
@@ -534,24 +532,24 @@ fn validate_host_definition(host: Host, value: &Value) -> Result<(), String> {
         && value.get("url").is_some()
         && !matches!(kind, Some("http" | "sse" | "ws"))
     {
-        return Err("Claude 远程 MCP 需要 http、sse 或 ws type。".into());
+        return Err(tr!("mcp.config.remote_type_invalid").into());
     }
     if value.get("command").is_some() && kind.is_some_and(|t| t != "stdio") {
-        return Err("command 的传输类型必须是 stdio。".into());
+        return Err(tr!("mcp.config.command_type_stdio").into());
     }
     if value.get("enabled").is_some_and(|v| !v.is_boolean()) {
-        return Err("enabled 必须是布尔值。".into());
+        return Err(tr!("mcp.config.enabled_not_bool").into());
     }
     Ok(())
 }
 
 pub fn parse_import(host: Host, text: &str) -> Result<Vec<(String, Value)>, String> {
     if text.len() > 1024 * 1024 {
-        return Err("粘贴配置超过 1 MB。".into());
+        return Err(tr!("mcp.config.paste_too_large").into());
     }
     let value: Value = match host {
-        Host::Claude => serde_json::from_str(text).map_err(|_| "JSON 无法解析。")?,
-        Host::Codex => toml_edit::de::from_str(text).map_err(|_| "TOML 无法解析。")?,
+        Host::Claude => serde_json::from_str(text).map_err(|_| tr!("mcp.config.paste_json_parse_failed"))?,
+        Host::Codex => toml_edit::de::from_str(text).map_err(|_| tr!("mcp.config.paste_toml_parse_failed"))?,
     };
     let key = if host == Host::Codex {
         "mcp_servers"
@@ -562,9 +560,9 @@ pub fn parse_import(host: Host, text: &str) -> Result<Vec<(String, Value)>, Stri
         .get(key)
         .or_else(|| (host == Host::Claude).then_some(&value))
         .and_then(Value::as_object)
-        .ok_or("未找到命名的 MCP 配置。")?;
+        .ok_or(tr!("mcp.config.import_not_found"))?;
     if servers.is_empty() || servers.len() > 100 {
-        return Err("一次导入需包含 1 到 100 项 MCP。".into());
+        return Err(tr!("mcp.config.import_range").into());
     }
     servers
         .iter()
