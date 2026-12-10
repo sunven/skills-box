@@ -5,6 +5,7 @@ use super::super::{
     transport::{self, Output, Runtime, same_path},
 };
 use super::{Evidence, Observation, shared::*};
+use crate::tr;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -33,10 +34,10 @@ impl ConfigLayer {
     }
     fn label(&self) -> String {
         let scope = match self.scope.as_str() {
-            "user" => "全局",
-            "project" => "项目共享",
-            "local" => "项目个人",
-            _ => "组织策略",
+            "user" => tr!("native.scope.user"),
+            "project" => tr!("native.scope.project"),
+            "local" => tr!("native.scope.local"),
+            _ => tr!("native.scope.policy"),
         };
         self.root
             .as_ref()
@@ -55,11 +56,11 @@ impl ConfigLayer {
 fn read_layer(scope: &str, root: Option<PathBuf>, path: PathBuf) -> Result<ConfigLayer, String> {
     let settings = optional_json(&path)?;
     if !settings.is_object() {
-        return Err(format!("原生配置格式未知：{}", path.display()));
+        return Err(tr!("native.claude.native_config_unknown", path = path.display()));
     }
     for field in ["enabledPlugins", "extraKnownMarketplaces"] {
         if !settings[field].is_null() && !settings[field].is_object() {
-            return Err(format!("原生配置 {field} 格式未知：{}", path.display()));
+            return Err(tr!("native.claude.native_config_field_unknown", field = field, path = path.display()));
         }
     }
     Ok(ConfigLayer {
@@ -83,13 +84,11 @@ pub(super) fn observe(
     let raw_plugins = listed.unwrap_or_else(|_| json!([]));
     let mut warnings = vec![];
     if let Some(error) = &inventory_error {
-        warnings.push(format!(
-            "原生安装清单读取失败：{error}。目录仍可浏览，安装状态待核对。"
-        ));
+        warnings.push(tr!("native.claude.manifest_read_failed", error = error));
         for capability in &mut capabilities {
             if capability.action != Action::AddMarket {
                 capability.blocked_reason =
-                    Some("原生安装清单读取不完整，无法确认操作影响，请重新读取。".into());
+                    Some(tr!("native.claude.manifest_incomplete").into());
             }
         }
     }
@@ -107,7 +106,7 @@ pub(super) fn observe(
         let mut records = vec![];
         if installed != json!({}) {
             if installed["version"] != 2 {
-                return Err("Claude 安装记录版本未知，无法确定跨作用域影响。".into());
+                return Err(tr!("native.claude.record_version_unknown").into());
             }
             for (id, rows) in obj(&installed["plugins"])? {
                 identity(id)?;
@@ -119,7 +118,7 @@ pub(super) fn observe(
                             Some("user" | "project" | "local" | "managed")
                         )
                     {
-                        return Err("Claude 安装作用域未知。".into());
+                        return Err(tr!("native.claude.record_scope_unknown").into());
                     }
                     row["id"] = json!(id);
                     records.push(row);
@@ -134,7 +133,7 @@ pub(super) fn observe(
                 .iter()
                 .any(|r| r["id"] == row["id"] && r["scope"] == row["scope"])
             {
-                return Err("CLI 与原生安装记录不一致，请重新读取。".into());
+                return Err(tr!("native.claude.cli_record_mismatch").into());
             }
         }
         evidence.extend([user.clone(), known.clone(), installed]);
@@ -147,10 +146,10 @@ pub(super) fn observe(
         let name = row["name"]
             .as_str()
             .filter(|s| valid_name(s))
-            .ok_or("市场身份无效。")?
+            .ok_or(tr!("native.claude.market_identity_invalid"))?
             .to_string();
         if markets.iter().any(|m: &Market| m.name == name) {
-            return Err("市场身份重复。".into());
+            return Err(tr!("native.claude.market_identity_duplicate").into());
         }
         let (source_kind, source, root, owned, reference, sparse) = {
             let s = &known[&name]["source"];
@@ -179,7 +178,7 @@ pub(super) fn observe(
         let mut affected = vec![];
         let mut non_user = false;
         for r in &records {
-            let id = r["id"].as_str().ok_or("插件身份缺失。")?;
+            let id = r["id"].as_str().ok_or(tr!("native.claude.plugin_identity_missing"))?;
             if identity(id)?.1 == name {
                 affected.push(id.to_string());
                 non_user |= r["scope"] != "user";
@@ -204,14 +203,14 @@ pub(super) fn observe(
                 })
                 .unwrap_or_default(),
             read_only_reason: (!owned)
-                .then(|| "无法确认来源完全属于当前用户配置，仅供查看。".into()),
+                .then(|| tr!("native.claude.source_not_user_exclusive").into()),
             remove_blocked_reason: if non_user {
-                Some("存在项目或其他作用域安装；原生移除会连带卸载，已阻止。".into())
+                Some(tr!("native.claude.cross_scope_remove_blocked").into())
             } else {
                 None
             },
             sync_blocked_reason: (!known[&name]["source"]["headersHelper"].is_null())
-                .then(|| "市场需要认证命令，请在宿主中批准并同步。".into()),
+                .then(|| tr!("native.claude.market_auth_required").into()),
             catalog_error: None,
             affected_plugins: affected,
             declarations: vec![],
@@ -229,7 +228,7 @@ pub(super) fn observe(
     }
     let mut ids: BTreeMap<String, ()> = catalogs.keys().map(|id| (id.clone(), ())).collect();
     for r in &records {
-        let id = r["id"].as_str().ok_or("原生插件身份缺失。")?;
+        let id = r["id"].as_str().ok_or(tr!("native.claude.native_plugin_identity_missing"))?;
         identity(id)?;
         ids.insert(id.into(), ());
     }
@@ -262,16 +261,16 @@ pub(super) fn observe(
             .map(|p| p.to_string_lossy().into_owned());
         let read_only = market_row.and_then(|m| m.read_only_reason.clone());
         let install_blocked = if market_row.is_none() {
-            Some("市场不可用，无法确认安装来源。".into())
+            Some(tr!("native.claude.market_unavailable").into())
         } else if market_row.is_some_and(|m| m.catalog_error.is_some()) {
-            Some("市场目录读取不完整，请修复后重新读取。".into())
+            Some(tr!("native.claude.market_dir_incomplete").into())
         } else if local
             .as_ref()
             .is_some_and(|root| root.join("package.json").exists())
         {
-            Some("插件包含 Node 包清单；依赖安装副作用尚未验证，请在宿主中处理。".into())
+            Some(tr!("native.claude.node_manifest_unverified").into())
         } else if source_missing && install_restriction(&entry).is_none() {
-            Some("市场内插件路径不存在或超出来源目录，无法确认安装内容。".into())
+            Some(tr!("native.claude.plugin_path_unknown").into())
         } else {
             install_restriction(&entry)
         };
@@ -302,7 +301,7 @@ pub(super) fn observe(
             user_enabled,
             selected_enabled: user_enabled,
             installed_in_target: installed.is_some(),
-            enabled_source: user_enabled.map(|_| "全局".into()),
+            enabled_source: user_enabled.map(|_| tr!("native.scope.user").into()),
             enabled_overridden: false,
             action_blocks: BTreeMap::new(),
             effective_enabled,
@@ -349,7 +348,7 @@ fn project(
                     .project_path
                     .as_ref()
                     .filter(|p| Path::new(p).is_absolute())
-                    .ok_or("原生项目安装缺少绝对路径，无法核对作用域。")?;
+                    .ok_or(tr!("native.claude.project_install_no_absolute_path"))?;
                 roots.insert(root.into());
             }
         }
@@ -419,7 +418,7 @@ fn project(
                         source: Value::Null,
                         local_root: None,
                         read_only_reason: None,
-                        install_blocked_reason: Some("市场或安装内容缺失，请在宿主核对。".into()),
+                        install_blocked_reason: Some(tr!("native.claude.market_or_content_missing").into()),
                     });
                 }
             }
@@ -427,7 +426,7 @@ fn project(
         if let Some(entries) = layer.settings["extraKnownMarketplaces"].as_object() {
             for (name, declaration) in entries {
                 if !valid_name(name) {
-                    return Err("市场声明身份未知。".into());
+                    return Err(tr!("native.claude.market_declaration_identity_unknown").into());
                 }
                 if !snapshot.markets.iter().any(|m| m.name == *name) {
                     let source = &declaration["source"];
@@ -439,17 +438,17 @@ fn project(
                                 .as_str()
                                 .or(source["url"].as_str())
                                 .or(source["path"].as_str())
-                                .unwrap_or("来源未知"),
+                                .unwrap_or(&tr!("native.scope.source_unknown")),
                         ),
                         root: None,
                         reference: None,
                         sparse_paths: vec![],
                         read_only_reason: None,
                         remove_blocked_reason: Some(
-                            "市场仅有配置声明，原生缓存与删除影响无法确认，请在宿主处理。".into(),
+                            tr!("native.claude.declaration_only").into(),
                         ),
                         sync_blocked_reason: None,
-                        catalog_error: Some("市场尚无可读取的原生目录。".into()),
+                        catalog_error: Some(tr!("native.claude.market_no_native_dir").into()),
                         affected_plugins: vec![],
                         declarations: vec![],
                         declared_in_target: false,
@@ -471,7 +470,7 @@ fn project(
                     == known[&m.name]["source"]
         });
         m.read_only_reason = (!m.declared_in_target).then(|| {
-            "此市场继承自其他配置层，或仅存在于共享缓存；当前层没有匹配的市场声明。".into()
+            tr!("native.claude.market_inherited_layer").into()
         });
         let foreign_install = snapshot
             .plugins
@@ -486,7 +485,7 @@ fn project(
         // across all projects. Never approve a cascade into another layer.
         if foreign_install {
             m.remove_blocked_reason =
-                Some("移除市场可能删除其他项目或配置层的安装，已阻止；请在宿主处理。".into());
+                Some(tr!("native.claude.remove_market_blocked").into());
         } else if !known[&m.name].is_null() {
             m.remove_blocked_reason = None;
         }
@@ -503,7 +502,7 @@ fn project(
                     .filter(|id| identity(id).is_ok_and(|(_, market)| market == m.name))
                 {
                     m.affected_plugins
-                        .push(format!("{id} · 配置 · {}", layer.label()));
+                        .push(tr!("native.claude.layer_entry", id = id, layer = layer.label()));
                 }
             }
         }
@@ -585,11 +584,11 @@ fn project(
         p.read_only_reason = layers
             .iter()
             .any(|l| l.scope == "managed" && !l.settings["enabledPlugins"][&p.id].is_null())
-            .then(|| "插件启用设置由组织策略控制，请在宿主中处理。".into());
+            .then(|| tr!("native.claude.enable_policy_controlled").into());
     }
 
     if !context.target.scope.is_global() {
-        snapshot.warnings.push("项目共享配置可随仓库提交，协作者仍需本机安装。继承、显式启用和显式禁用不同；清除覆盖需在宿主配置中处理后重新读取。".into());
+        snapshot.warnings.push(tr!("native.claude.project_shared_warning").into());
         if snapshot
             .plugins
             .iter()
@@ -600,7 +599,7 @@ fn project(
                     .is_some_and(|p| !Path::new(p).is_dir())
             })
         {
-            snapshot.warnings.push("原生安装记录中存在已不可用的项目路径。重新定位不会迁移这些记录，请查看插件详情并在宿主修复或重新安装。".into());
+            snapshot.warnings.push(tr!("native.claude.unavailable_project_paths").into());
         }
     }
     Ok(layers)
@@ -618,13 +617,13 @@ pub(super) fn check(
     if r.action == Action::AddMarket {
         validate_source(r, false, true)?;
         if !snapshot.source_kinds.contains(&r.source_kind) {
-            return Err("当前宿主不支持此市场来源格式。".into());
+            return Err(tr!("native.claude.market_source_unsupported").into());
         }
         return Ok(());
     }
     check_target(r, snapshot, false)?;
     if !ACTIONS.contains(&r.action) {
-        return Err("宿主不支持此动作。".into());
+        return Err(tr!("native.claude.action_unsupported").into());
     }
     Ok(())
 }
@@ -694,9 +693,9 @@ pub(super) fn confirmation_fingerprint(
 pub(super) fn consequences(r: &Request, snapshot: &Snapshot) -> (Vec<String>, Vec<String>) {
     let (mut lines, affected) = super::shared::consequences(r, snapshot);
     match r.action {
-        Action::RemoveMarket=>lines.push("Claude Code 会连带卸载所列插件，并尽可能删除保存的选项、密钥和插件数据。没有自动回滚。".into()),
-        Action::Uninstall=>lines.push("交由宿主卸载插件及其默认清理范围，可能删除插件数据、选项和密钥；Skills Box 不追加删除来源或凭据，不提供回滚。".into()),
-        Action::AddMarket|Action::Install=>lines.push("使用宿主的来源解析与本机凭据；此确认不保证远程内容不可变。需要命令批准、认证或信任时请在宿主处理。".into()),
+        Action::RemoveMarket=>lines.push(tr!("native.claude.remove_market_note").into()),
+        Action::Uninstall=>lines.push(tr!("native.claude.uninstall_note").into()),
+        Action::AddMarket|Action::Install=>lines.push(tr!("native.claude.install_note").into()),
         _=>(),
     }
     (lines, affected)
