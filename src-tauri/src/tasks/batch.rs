@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{install, uninstall, update};
+use crate::tr;
 use crate::attachment_target::{self, TargetContext};
 use crate::baseline::{BaselineStore, LocalModification};
 use crate::cli::ScopedCli;
@@ -30,16 +31,16 @@ pub enum BatchAction {
     Restore,
 }
 impl BatchAction {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Update => "更新",
-            Self::Uninstall => "卸载",
-            Self::UninstallAgents => "移除",
-            Self::Attach => "挂载",
-            Self::Detach => "解除挂载",
-            Self::CopyToProject => "复制到项目",
-            Self::CleanRecords => "清理记录",
-            Self::Restore => "恢复技能",
+            Self::Update => tr!("batch.action.update"),
+            Self::Uninstall => tr!("batch.action.uninstall"),
+            Self::UninstallAgents => tr!("batch.action.remove"),
+            Self::Attach => tr!("batch.action.attach"),
+            Self::Detach => tr!("batch.action.detach"),
+            Self::CopyToProject => tr!("batch.action.copy_to_project"),
+            Self::CleanRecords => tr!("batch.action.clean_records"),
+            Self::Restore => tr!("batch.action.restore"),
         }
     }
     pub fn has_agents(self) -> bool {
@@ -193,10 +194,10 @@ pub fn plan(
         return super::copy_to_project::plan(paths, layout, request, id, None);
     }
     if request.project_root.is_some() {
-        return Err(AppError::path_invalid("只有复制到项目可以选择目标目录。"));
+        return Err(AppError::path_invalid(tr!("task.batch.target_dir_only")));
     }
     if request.skill_ids.is_empty() || request.skill_ids.len() > 10_000 {
-        return Err(AppError::skill_invalid_name("请选择要操作的技能。"));
+        return Err(AppError::skill_invalid_name(tr!("task.batch.skills_required")));
     }
     let mut seen = HashSet::new();
     let mut names = Vec::new();
@@ -204,13 +205,13 @@ pub fn plan(
         let name = layout.scope.parse_skill_id(skill_id)?;
         install::validate_skill_name(name)?;
         if !seen.insert(skill_id.clone()) {
-            return Err(AppError::skill_invalid_name("技能选择重复。"));
+            return Err(AppError::skill_invalid_name(tr!("task.copy.skill_duplicate")));
         }
         names.push((skill_id.clone(), name.to_string()));
     }
     let selected_agents: HashSet<_> = request.agent_ids.iter().collect();
     if selected_agents.len() != request.agent_ids.len() || request.agent_ids.len() > 200 {
-        return Err(AppError::skill_invalid_name("Agent 选择重复或过多。"));
+        return Err(AppError::skill_invalid_name(tr!("task.copy.agents_invalid")));
     }
     // The selector sends its display order. Keep it fixed even if detection
     // changes; unknown/removed agents remain explicit skipped targets.
@@ -385,7 +386,7 @@ pub fn inspect(
     }
     let located = layout.locate(paths, name)?;
     let Some(located) = located else {
-        target.reason = Some("技能已不存在。".into());
+        target.reason = Some(tr!("task.copy.skill_missing"));
         return Ok(PlannedTarget {
             target,
             fingerprint: "missing".into(),
@@ -419,7 +420,7 @@ pub fn inspect(
                 .is_some_and(|e| e.source_type == "skillhub-pack")
             {
                 return Err(AppError::batch_target_changed(
-                    "专家包工作流不支持上游更新。",
+                    tr!("task.batch.expert_pack_no_update"),
                 ));
             }
             if let Some(entry) = located
@@ -427,9 +428,12 @@ pub fn inspect(
                 .as_ref()
                 .filter(|e| crate::expert_packs::is_native_source(&e.source_type))
             {
-                let source = crate::marketplace::source_label(&entry.source_type).unwrap_or("市场");
-                return Err(AppError::batch_target_changed(format!(
-                    "{source} 技能请使用单项更新或「更新全部」，以确认平台目标版本。"
+                let source = crate::marketplace::source_label(&entry.source_type)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| tr!("task.batch.market_label"));
+                return Err(AppError::batch_target_changed(tr!(
+                    "task.batch.market_skill_update",
+                    source = source
                 )));
             }
             let planned = update::plan_updates(paths, layout, &[name.to_string()])?;
@@ -438,18 +442,18 @@ pub fn inspect(
             }
             if target.local_modification != LocalModification::Clean {
                 return Err(AppError::batch_target_changed(
-                    "本地有改动或无法确认本地改动，请单独确认更新。",
+                    tr!("task.batch.local_modified"),
                 ));
             }
             let result = updates
                 .get(name)
-                .ok_or_else(|| AppError::batch_target_changed("尚无有效更新检查结果。"))?;
+                .ok_or_else(|| AppError::batch_target_changed(tr!("task.batch.no_check_result")))?;
             if result.state != UpdateState::Update || result.remote_hash.is_none() {
                 return Err(AppError::batch_target_changed(
                     result
                         .note
                         .clone()
-                        .unwrap_or_else(|| "没有可用更新。".into()),
+                        .unwrap_or_else(|| tr!("task.batch.no_updates")),
                 ));
             }
             if located
@@ -459,7 +463,7 @@ pub fn inspect(
                 != result.lock_hash.as_deref()
             {
                 return Err(AppError::batch_target_changed(
-                    "更新检查版本与当前安装记录不一致。",
+                    tr!("task.batch.version_mismatch"),
                 ));
             }
             let checked_source = result
@@ -471,7 +475,7 @@ pub fn inspect(
                 });
             if planned.items.first().map(|item| item.source.as_str()) != checked_source.as_deref() {
                 return Err(AppError::batch_target_changed(
-                    "来源或版本引用已变化，请重新检查更新。",
+                    tr!("task.batch.source_changed"),
                 ));
             }
             if let Some(item) = planned.items.first() {
@@ -493,7 +497,7 @@ pub fn inspect(
                 .extend(p.attachments.iter().map(|a| paths.display(&a.path)));
         }),
         BatchAction::Attach | BatchAction::Detach => (|| {
-            let id = agent_id.ok_or_else(|| AppError::agent_not_detected("请选择 Agent"))?;
+            let id = agent_id.ok_or_else(|| AppError::agent_not_detected(&tr!("task.batch.agent_required")))?;
             let context = TargetContext::for_layout(layout);
             let resolved = if action == BatchAction::Attach {
                 attachment_target::resolve_attach(
@@ -562,11 +566,16 @@ pub fn inspect(
 fn ensure_readable(layout: &ScopeLayout, path: &Path) -> Result<(), AppError> {
     if layout.project.is_some() {
         let root = fs::canonicalize(&layout.root)
-            .map_err(|_| AppError::project_root_unavailable("项目", "项目根目录无法读取。"))?;
+            .map_err(|_| {
+                AppError::project_root_unavailable(
+                    &tr!("task.copy.scope_project_label"),
+                    tr!("task.batch.project_root_unreadable"),
+                )
+            })?;
         let physical =
             fs::canonicalize(path).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
         if !physical.starts_with(root) {
-            return Err(AppError::path_invalid("目标目录超出项目范围。"));
+            return Err(AppError::path_invalid(tr!("task.batch.target_outside")));
         }
     }
     Ok(())
@@ -630,7 +639,7 @@ fn capture_contents(path: &Path, hasher: &mut Sha256) -> std::io::Result<()> {
             hasher.update(&buffer[..len]);
         }
     } else {
-        return Err(std::io::Error::other("目标中存在无法校验的特殊文件。"));
+        return Err(std::io::Error::other(tr!("task.batch.special_file")));
     }
     Ok(())
 }
@@ -701,8 +710,8 @@ pub(super) fn verify_target(
         || current.project.as_ref().map(|p| &p.check_revision) != plan.project_revision.as_ref()
     {
         return Err(AppError::project_root_unavailable(
-            "项目",
-            "项目根目录已变化。",
+            &tr!("task.copy.scope_project_label"),
+            &tr!("task.project_root_changed"),
         ));
     }
     let layout = &current;
@@ -727,7 +736,7 @@ pub(super) fn verify_target(
             fresh
                 .target
                 .reason
-                .unwrap_or_else(|| "内容或挂载范围与确认时不同。".into()),
+                .unwrap_or_else(|| tr!("task.batch.content_changed")),
         ));
     }
     Ok(())

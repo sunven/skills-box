@@ -4,6 +4,7 @@
 //! without asking, so the app must reject conflicts before spawning. Both the
 //! installer and the preview reuse [`find_conflicts`].
 
+use crate::tr;
 use std::collections::HashMap;
 use std::fs;
 
@@ -90,7 +91,7 @@ pub fn find_conflicts(
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => {
                     return Err(AppError::skill_read_failed_context(
-                        &format!("无法检查安装目标 {}", path.display()),
+                        &tr!("task.conflicts.check_target_failed", path = path.display()),
                         error,
                     ));
                 }

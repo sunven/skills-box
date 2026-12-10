@@ -4,6 +4,7 @@
 //! Generic URLs end in `.git` so the pinned CLI treats them as Git sources.
 
 use crate::error::AppError;
+use crate::tr;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceSpec {
@@ -39,13 +40,13 @@ pub fn validate_source(input: &str) -> Result<SourceSpec, AppError> {
         return Err(AppError::source_missing());
     }
     if value.chars().any(char::is_control) {
-        return Err(AppError::source_invalid("来源包含控制字符"));
+        return Err(AppError::source_invalid(tr!("task.source.control_chars")));
     }
     if value.contains('#') {
         return Err(AppError::source_unsupported_ref());
     }
     if is_local_path(value) {
-        return Err(AppError::source_unsupported_provider("本地路径"));
+        return Err(AppError::source_unsupported_provider(&tr!("task.source.local_path")));
     }
     if value.starts_with("git@")
         || value.starts_with("ssh://")
@@ -62,12 +63,12 @@ pub fn validate_source(input: &str) -> Result<SourceSpec, AppError> {
         return parse_https(value);
     }
     if value.starts_with("http://") {
-        return Err(AppError::source_unsupported_provider(
-            "HTTP（仅支持 HTTPS）",
-        ));
+        return Err(AppError::source_unsupported_provider(&tr!(
+            "task.source.http_unsupported"
+        )));
     }
     if value.contains("://") {
-        return Err(AppError::source_unsupported_provider("非 HTTPS 协议"));
+        return Err(AppError::source_unsupported_provider(&tr!("task.source.non_https")));
     }
 
     let lower = value.to_ascii_lowercase();
@@ -86,7 +87,7 @@ pub fn validate_source(input: &str) -> Result<SourceSpec, AppError> {
         return Err(AppError::source_unsupported_provider("Notion"));
     }
     if lower.starts_with("github.com/") || lower.starts_with("www.github.com/") {
-        return Err(AppError::source_invalid("GitHub URL 缺少 https://"));
+        return Err(AppError::source_invalid(tr!("task.source.missing_scheme")));
     }
 
     parse_shorthand(value)
@@ -94,16 +95,16 @@ pub fn validate_source(input: &str) -> Result<SourceSpec, AppError> {
 
 fn parse_https(value: &str) -> Result<SourceSpec, AppError> {
     let mut url =
-        reqwest::Url::parse(value).map_err(|_| AppError::source_invalid("HTTPS URL 格式无效"))?;
+        reqwest::Url::parse(value).map_err(|_| AppError::source_invalid(tr!("task.source.invalid_https_url")))?;
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(AppError::source_invalid("仓库 URL 不支持内嵌凭据"));
+        return Err(AppError::source_invalid(tr!("task.source.embedded_credentials")));
     }
     if url.query().is_some() {
-        return Err(AppError::source_invalid("不支持 URL 查询参数"));
+        return Err(AppError::source_invalid(tr!("task.source.query_unsupported")));
     }
     let host = url
         .host_str()
-        .ok_or_else(|| AppError::source_invalid("URL 缺少主机名"))?;
+        .ok_or_else(|| AppError::source_invalid(tr!("task.source.missing_host")))?;
     if matches!(
         host,
         "notion.so"
@@ -120,7 +121,7 @@ fn parse_https(value: &str) -> Result<SourceSpec, AppError> {
         .unwrap_or("");
     if matches!(host, "github.com" | "www.github.com") {
         if url.port().is_some() {
-            return Err(AppError::source_invalid("GitHub URL 不支持自定义端口"));
+            return Err(AppError::source_invalid(tr!("task.source.custom_port")));
         }
         return parse_github_path(path);
     }
@@ -130,7 +131,7 @@ fn parse_https(value: &str) -> Result<SourceSpec, AppError> {
         .iter()
         .any(|segment| !is_valid_component(segment) || matches!(*segment, "." | ".."))
     {
-        return Err(AppError::source_invalid("仓库路径包含空段或无效字符"));
+        return Err(AppError::source_invalid(tr!("task.source.repo_path_invalid")));
     }
     if segments
         .windows(2)
@@ -142,7 +143,7 @@ fn parse_https(value: &str) -> Result<SourceSpec, AppError> {
     // The pinned parser recognizes these hosts with unanchored regexes.
     // Do not let an embedded host name redirect a generic source elsewhere.
     if value.contains("github.com/") || (host != "gitlab.com" && value.contains("gitlab.com/")) {
-        return Err(AppError::source_invalid("来源会被 CLI 识别为另一 Git 主机"));
+        return Err(AppError::source_invalid(tr!("task.source.other_git_host")));
     }
     let git_path = if cleaned.ends_with(".git") {
         cleaned.to_string()
@@ -174,25 +175,25 @@ fn is_local_path(value: &str) -> bool {
 
 fn parse_github_path(path: &str) -> Result<SourceSpec, AppError> {
     if path.contains('?') {
-        return Err(AppError::source_invalid("不支持 URL 查询参数"));
+        return Err(AppError::source_invalid(tr!("task.source.query_unsupported")));
     }
     let cleaned = path.trim_end_matches('/');
     let cleaned = cleaned.strip_suffix(".git").unwrap_or(cleaned);
     if cleaned.contains('@') {
-        return Err(AppError::source_invalid("不支持 @skill 语法"));
+        return Err(AppError::source_invalid(tr!("task.source.at_skill_unsupported")));
     }
     parse_owner_repo(cleaned)
 }
 
 fn parse_shorthand(value: &str) -> Result<SourceSpec, AppError> {
     if value.contains('@') {
-        return Err(AppError::source_invalid("不支持 @skill 语法"));
+        return Err(AppError::source_invalid(tr!("task.source.at_skill_unsupported")));
     }
     if value.contains(':') {
-        return Err(AppError::source_invalid("来源包含无效字符"));
+        return Err(AppError::source_invalid(tr!("task.source.invalid_chars")));
     }
     if value.contains('?') {
-        return Err(AppError::source_invalid("来源包含查询参数"));
+        return Err(AppError::source_invalid(tr!("task.source.query_params")));
     }
     let cleaned = value.trim_end_matches('/');
     let cleaned = cleaned.strip_suffix(".git").unwrap_or(cleaned);
@@ -202,13 +203,13 @@ fn parse_shorthand(value: &str) -> Result<SourceSpec, AppError> {
 fn parse_owner_repo(value: &str) -> Result<SourceSpec, AppError> {
     let segments: Vec<&str> = value.split('/').collect();
     if segments.iter().any(|segment| segment.is_empty()) {
-        return Err(AppError::source_invalid("仓库路径包含空段"));
+        return Err(AppError::source_invalid(tr!("task.source.repo_path_empty_segment")));
     }
     if segments.len() > 2 {
         return Err(AppError::source_unsupported_subdir());
     }
     if segments.len() != 2 {
-        return Err(AppError::source_invalid("需要 owner/repo 两段"));
+        return Err(AppError::source_invalid(tr!("task.source.need_two_segments")));
     }
     let owner = segments[0];
     let repo = segments[1];
@@ -218,10 +219,10 @@ fn parse_owner_repo(value: &str) -> Result<SourceSpec, AppError> {
         .is_some_and(|first| first.is_ascii_alphanumeric())
         || !is_valid_component(owner)
     {
-        return Err(AppError::source_invalid("owner 格式无效"));
+        return Err(AppError::source_invalid(tr!("task.source.invalid_owner")));
     }
     if repo.starts_with('-') || !is_valid_component(repo) || repo == "." || repo == ".." {
-        return Err(AppError::source_invalid("repo 格式无效"));
+        return Err(AppError::source_invalid(tr!("task.source.invalid_repo")));
     }
     Ok(SourceSpec {
         normalized: format!("{owner}/{repo}"),
