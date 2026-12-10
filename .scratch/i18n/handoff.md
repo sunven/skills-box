@@ -8,7 +8,8 @@ migration batch: tasks #14–#17, all remaining component copy), `aa414d3` (2026
 ClawHub marketplace cluster), `8bc2dce` (backend batch 2: copy-to-project + MCP config), `059f2ed` (backend
 batch 3: Claude native-plugin host), `c5f0cf2` (backend batch 4: shared/codex hosts + key guard),
 `7b52a14` (batch 5: native-plugin service surface), `7414d0a` (batch 6: operations/contracts tail),
-`ee37b70` (batch 7: install + stale-records tasks), `a2cb5ff` (batch 8: app-data + uninstall), `a0c96d7` (batch 9: extra agents + attachment paths), `e67ac0d` (batch 10: batch planning + source validation). `661a8f3` and `e805c84` were pushed to `origin/main` on 2026-12-10
+`ee37b70` (batch 7: install + stale-records tasks), `a2cb5ff` (batch 8: app-data + uninstall), `a0c96d7` (batch 9: extra agents + attachment paths), `e67ac0d` (batch 10: batch planning + source validation), `061539a`/`7f159f7`/`ec77e6f`/
+`c7dffcb`/`d647146`/`cf45855`/`0e493e5`/`d4fd29c` (batches 11-18: remaining backend). `661a8f3` and `e805c84` were pushed to `origin/main` on 2026-12-10
 after the user verified rendering + language switching in both zh-CN and en (`aa414d3` push status
 per `git status`).
 
@@ -80,7 +81,11 @@ to pinned test assertions, en GLOSSARY-guarded via `locales.test.ts`). Only the 
 residuals above remain. Full suite: 62 files / 603 tests green (`TZ=Asia/Shanghai vitest run`),
 `tsc --noEmit` clean.
 
-**Backend** — ~1070 Chinese lines across ~105 files still (task progress/completion messages, diff
+**Backend — DONE (d4fd29c).** Production copy is fully catalog-driven; a Han+full-width scan
+reports only 3 deliberate lines: `i18n.rs` list separators (`、`/`；`, the language-aware
+implementation), one `baseline.rs` doc comment, and the recorded
+`display_name: "Codex（旧目录）"`. Test files/regions keep their zh fixtures and assertions.
+Started at ~1232 Chinese lines across 110 files (task progress/completion messages, diff
 notes, CLI preview `reason`, env warnings, native plugin / MCP `Result<_, String>` surfaces).
 Done in batch 1 (`aa414d3`): the ClawHub cluster — `marketplace/clawhub/{package,github,list,
 search,detail}.rs`, 162 call sites, catalog groups `clawhub.package|github|catalog|search|detail`.
@@ -185,7 +190,7 @@ Of these, only 3 still have Chinese assertions as a safety net:
    Conversely, prefixes rendered outside a ternary (`最近检测 ·{" "}{value}`) must stay a separate
    `…Prefix` key or the empty branch loses the prefix.
 
-## Remaining backend inventory (2026-12-10, after batch 9)
+## Remaining backend inventory (historical — all batches below are DONE as of d4fd29c)
 
 65 production files / 500 Chinese lines still (test-only files excluded: 31 files / 119
 lines are fixtures and zh assertions — deliberate). Batch order below keeps each batch
