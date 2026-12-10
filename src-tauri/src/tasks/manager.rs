@@ -2,6 +2,7 @@
 //! single-writer mutation permits, and cancellable preview tasks.
 
 use std::collections::HashMap;
+use crate::tr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -577,12 +578,12 @@ impl TaskManager {
         match self.try_acquire_mutation() {
             Ok(permit) => Ok(RegistryChangeGuard { _permit: permit }),
             Err(error) if error.code == ErrorCode::TaskBusy => match self.active_mutation() {
-                Some(active) => Err(error.detail(format!(
-                    "项目变更被拒绝：{} 正在执行（{}）。",
-                    active.kind.label(),
-                    crate::i18n::join_list(&active.skills)
+                Some(active) => Err(error.detail(tr!(
+                    "task.manager.busy_rejected",
+                    kind = active.kind.label(),
+                    skills = crate::i18n::join_list(&active.skills)
                 ))),
-                None => Err(error.detail("另一个写入操作正在进行，请等待完成后再试。")),
+                None => Err(error.detail(tr!("task.manager.another_write_running"))),
             },
             Err(error) => Err(error),
         }
@@ -701,7 +702,7 @@ impl TaskManager {
             tokio::select! {
                 _ = notified => {},
                 _ = tokio::time::sleep_until(deadline) => {
-                    return Err(AppError::app_update_install_failed("应用已安装，但后台任务尚未结束；请再次点击重启。"));
+                    return Err(AppError::app_update_install_failed(tr!("task.manager.restart_pending")));
                 }
             }
         }
@@ -864,7 +865,7 @@ impl TaskManager {
         Ok(CancelAck {
             task_id: task_id.to_string(),
             accepted: true,
-            message: Some("已请求取消".to_string()),
+            message: Some(tr!("task.manager.cancel_requested")),
         })
     }
 
@@ -881,7 +882,7 @@ impl TaskManager {
         self.run_scoped_native(
             scope,
             move |paths, layout| crate::detach::detach_agent(paths, layout, &skill_id, &agent_id),
-            |error| AppError::agent_detach_failed(format!("断链任务失败：{error}")),
+            |error| AppError::agent_detach_failed(tr!("task.manager.detach_failed", error = error)),
         )
         .await
     }
@@ -898,7 +899,7 @@ impl TaskManager {
         self.run_scoped_native(
             scope,
             move |paths, layout| crate::attach::attach_agent(paths, layout, &skill_id, &agent_id),
-            |error| AppError::agent_attach_failed(format!("挂载任务失败：{error}")),
+            |error| AppError::agent_attach_failed(tr!("task.manager.attach_failed", error = error)),
         )
         .await
     }
@@ -917,7 +918,7 @@ impl TaskManager {
             crate::agents::extras::add_user_agent(&paths, &entry)
         })
         .await
-        .map_err(|error| AppError::extra_agent_config(format!("保存额外 agent 失败：{error}")))?
+        .map_err(|error| AppError::extra_agent_config(tr!("task.manager.save_extra_agent_failed", error = error)))?
     }
 
     /// Change or clear one user extra's project skills directory. The project
@@ -956,7 +957,7 @@ impl TaskManager {
             crate::agents::extras::set_project_skills_dir(&paths, &agent_id, normalized.as_deref())
         })
         .await
-        .map_err(|error| AppError::extra_agent_config(format!("保存额外 agent 失败：{error}")))?
+        .map_err(|error| AppError::extra_agent_config(tr!("task.manager.save_extra_agent_failed", error = error)))?
     }
 
     /// Detach every attached skill, then remove one user-defined extra agent.
@@ -975,7 +976,7 @@ impl TaskManager {
             crate::extra_agent_guard::remove_extra_agent(&paths, &projects, &agent_id)
         })
         .await
-        .map_err(|error| AppError::extra_agent_config(format!("删除额外 agent 失败：{error}")))?
+        .map_err(|error| AppError::extra_agent_config(tr!("task.manager.delete_extra_agent_failed", error = error)))?
     }
 
     /// Plan and run a serialized update task. The selected ids are the
@@ -1218,7 +1219,7 @@ impl TaskManager {
     ) {
         emit(
             &sink,
-            TaskEvent::progress(&task_id, TaskPhase::Preparing, "正在准备预览…", 0, 1),
+            TaskEvent::progress(&task_id, TaskPhase::Preparing, tr!("task.manager.preview_preparing"), 0, 1),
         );
         if cancel.is_cancelled() {
             self.finish(&task_id, &sink, FinishOutcome::Cancelled);
@@ -1230,7 +1231,7 @@ impl TaskManager {
             TaskEvent::progress(
                 &task_id,
                 TaskPhase::Cloning,
-                "正在克隆仓库并读取 skill 列表…",
+                tr!("task.manager.preview_cloning"),
                 0,
                 1,
             ),
@@ -1269,7 +1270,7 @@ impl TaskManager {
                     TaskEvent::progress(
                         &task_id,
                         TaskPhase::Verifying,
-                        "正在解析预览结果…",
+                        tr!("task.manager.preview_parsing"),
                         0,
                         total,
                     ),
@@ -1299,13 +1300,13 @@ impl TaskManager {
                 self.finish(
                     &task_id,
                     &sink,
-                    FinishOutcome::Completed(result, format!("预览完成，共 {count} 个 skill。")),
+                    FinishOutcome::Completed(result, tr!("task.manager.preview_completed", count = count)),
                 );
             }
             PreviewParseOutcome::NoSkills => {
                 emit(
                     &sink,
-                    TaskEvent::progress(&task_id, TaskPhase::Verifying, "正在确认预览结果…", 0, 1),
+                    TaskEvent::progress(&task_id, TaskPhase::Verifying, tr!("task.manager.preview_confirming"), 0, 1),
                 );
                 let result = self.preview_result(
                     &task_id,
@@ -1323,7 +1324,7 @@ impl TaskManager {
                     &sink,
                     FinishOutcome::Completed(
                         result,
-                        "仓库中没有可安装的 skill（缺少 SKILL.md）。".to_string(),
+                        tr!("task.manager.no_installable_skill"),
                     ),
                 );
             }
@@ -1334,13 +1335,13 @@ impl TaskManager {
                         TaskEvent::progress(
                             &task_id,
                             TaskPhase::Verifying,
-                            "预览输出无法解析，已保留原始文本…",
+                            tr!("task.manager.preview_unparsed_keep"),
                             0,
                             1,
                         ),
                     );
                     let warning = AppError::source_preview_failed(
-                        "预览输出无法解析，已展示原始文本；可手动输入 skill 名。",
+                        tr!("task.manager.preview_unparsed_manual"),
                     );
                     let result = self.preview_result(
                         &task_id,
@@ -1358,7 +1359,7 @@ impl TaskManager {
                         &sink,
                         FinishOutcome::Completed(
                             result,
-                            "预览输出无法解析，已保留原始文本。".to_string(),
+                            tr!("task.manager.preview_unparsed_raw"),
                         ),
                     );
                 } else {
@@ -1428,7 +1429,7 @@ impl TaskManager {
                     if !result.skills.is_empty() || result.batch.is_some() =>
                 {
                     result.overall = TaskOverall::Cancelled;
-                    FinishOutcome::Completed(result, "操作已取消。".to_string())
+                    FinishOutcome::Completed(result, tr!("task.manager.operation_cancelled"))
                 }
                 _ => FinishOutcome::Cancelled,
             }
@@ -1505,7 +1506,7 @@ impl TaskManager {
             FinishOutcome::Cancelled => TaskEvent::finished(
                 task_id,
                 TaskPhase::Cancelled,
-                "任务已取消。",
+                tr!("task.manager.task_cancelled"),
                 0,
                 1,
                 TaskResult {

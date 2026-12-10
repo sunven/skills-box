@@ -1,4 +1,5 @@
 use super::{EventSink, TaskId, TaskManager};
+use crate::tr;
 use crate::{
     cli::preview::CommandPlan,
     error::AppError,
@@ -58,7 +59,7 @@ impl TaskManager {
             Ok::<_, AppError>(plan)
         })
         .await
-        .map_err(|e| AppError::task_internal("市场安装预览", e))??;
+        .map_err(|e| AppError::task_internal(&tr!("task.manager.context_market_preview"), e))??;
         let commands = plan.command_preview(&plan.publication.layout, None);
         let preview = Preview {
             detail: plan.detail.clone(),

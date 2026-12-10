@@ -1,4 +1,5 @@
 use super::{EventSink, TaskId, TaskManager};
+use crate::tr;
 use crate::{
     error::AppError,
     expert_packs::{self, Member, Snapshot, records::Records},
@@ -19,7 +20,7 @@ impl TaskManager {
         let paths = self.inner.paths.clone();
         tokio::task::spawn_blocking(move || expert_packs::state::list(&paths, &layout))
             .await
-            .map_err(|e| AppError::task_internal("读取专家包", e))?
+            .map_err(|e| AppError::task_internal(&tr!("task.manager.expert.context_read"), e))?
     }
     pub async fn forget_pack(&self, scope: ScopeId, slug: String) -> Result<(), AppError> {
         expert_packs::validate_slug(&slug)?;
@@ -40,12 +41,12 @@ impl TaskManager {
                 )?;
                 layout.ensure_mutation_ready()?;
                 if Records::read(&layout.lock_path)? != records {
-                    return Err(AppError::batch_target_changed("专家包记录已变化，请重试。"));
+                    return Err(AppError::batch_target_changed(tr!("task.manager.expert.record_changed")));
                 }
                 records.packs.remove(&slug);
                 records.save(&layout.lock_path)
             },
-            |e| AppError::task_internal("忘记专家包", e),
+            |e| AppError::task_internal(&tr!("task.manager.expert.context_forget"), e),
         )
         .await
     }
@@ -75,7 +76,7 @@ impl TaskManager {
                     async move {
                         let coordinate = reference.coordinate.ok_or_else(|| {
                             reference.error.unwrap_or_else(|| {
-                                AppError::marketplace_unavailable("成员缺少完整来源")
+                                AppError::marketplace_unavailable(tr!("task.manager.expert.member_missing_source"))
                             })
                         })?;
                         let (name, version, markdown) = if let Some(installed) =
@@ -101,7 +102,7 @@ impl TaskManager {
                             }
                             (
                                 detail.original_name.ok_or_else(|| {
-                                    AppError::marketplace_unavailable("成员缺少原始 name")
+                                    AppError::marketplace_unavailable(tr!("task.manager.expert.member_missing_original_name"))
                                 })?,
                                 detail.summary.version,
                                 detail.markdown,
@@ -150,9 +151,9 @@ impl TaskManager {
             stream::iter(missing.clone())
                 .map(|m| async move {
                     if provider::release_markdown(&m.coordinate, &m.version).await? != m.markdown {
-                        return Err(AppError::marketplace_unavailable(format!(
-                            "{} 原版本内容已变化，无法补齐。",
-                            m.name
+                        return Err(AppError::marketplace_unavailable(tr!(
+                            "task.manager.expert.original_content_changed",
+                            name = &m.name
                         )));
                     }
                     Ok::<_, AppError>(())
@@ -196,7 +197,7 @@ impl TaskManager {
             Plan::build(&paths, layout, snapshot, previous, downloads)
         })
         .await
-        .map_err(|e| AppError::task_internal("专家包预览", e))??;
+        .map_err(|e| AppError::task_internal(&tr!("task.manager.expert.context_preview"), e))??;
         let preview = plan.preview();
         let mut cache = self
             .inner

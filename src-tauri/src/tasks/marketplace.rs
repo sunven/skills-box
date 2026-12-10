@@ -19,6 +19,7 @@ use crate::{
     process::{CommandSpec, ExecOutput},
     scope_layout::ScopeLayout,
 };
+use crate::tr;
 use serde::Serialize;
 use std::{fs, sync::Arc};
 
@@ -150,9 +151,9 @@ pub(crate) fn validate_staged(
 ) -> Result<std::path::PathBuf, AppError> {
     plan.stage.check()?;
     if !output.success() {
-        return Err(AppError::cli_exit_nonzero(format!(
-            "SkillHub：{}",
-            output.stderr
+        return Err(AppError::cli_exit_nonzero(tr!(
+            "task.marketplace.source_line",
+            detail = &output.stderr
         )));
     }
     let result: serde_json::Value = serde_json::from_str(output.stdout.trim())
@@ -163,7 +164,7 @@ pub(crate) fn validate_staged(
         || result["targetDir"].as_str() != root.to_str()
     {
         return Err(AppError::verify_failed(
-            "SkillHub 返回的坐标或目录与请求不一致。",
+            tr!("task.marketplace.coordinate_mismatch"),
         ));
     }
     let lock: serde_json::Value = serde_json::from_slice(
@@ -174,7 +175,7 @@ pub(crate) fn validate_staged(
     let download = lock["skills"][plan.publication.coordinate.canonical()]["zip_url"]
         .as_str()
         .and_then(|url| reqwest::Url::parse(url).ok())
-        .ok_or_else(|| AppError::verify_failed("CLI 未记录具体版本的下载地址。"))?;
+        .ok_or_else(|| AppError::verify_failed(tr!("task.marketplace.no_download_url")))?;
     let params: std::collections::BTreeMap<_, _> = download.query_pairs().into_owned().collect();
     if download.scheme() != "https"
         || download.host_str() != Some("api.skillhub.cn")
@@ -184,7 +185,7 @@ pub(crate) fn validate_staged(
         || params.get("version") != Some(&plan.detail.summary.version)
     {
         return Err(AppError::verify_failed(
-            "CLI 下载来源、坐标或请求版本与确认内容不一致。",
+            tr!("task.marketplace.download_mismatch"),
         ));
     }
     Ok(root)
@@ -198,7 +199,7 @@ fn staged_root(plan: &Plan) -> Result<std::path::PathBuf, AppError> {
         .map_err(|e| AppError::verify_failed(e.to_string()))?
         .join(plan.publication.coordinate.canonical());
     if fs::canonicalize(&root).map_err(|e| AppError::verify_failed(e.to_string()))? != root {
-        return Err(AppError::verify_failed("CLI 暂存目录包含间接路径。"));
+        return Err(AppError::verify_failed(tr!("task.marketplace.staging_indirect_path")));
     }
     // Never trust CLI JSON version or _meta.json: both can report latest even
     // when the explicit release was downloaded. Validate the selected content.
@@ -207,7 +208,7 @@ fn staged_root(plan: &Plan) -> Result<std::path::PathBuf, AppError> {
         if item.file_type().is_symlink()
             || (!item.file_type().is_file() && !item.file_type().is_dir())
         {
-            return Err(AppError::verify_failed("技能包包含符号链接或特殊文件。"));
+            return Err(AppError::verify_failed(tr!("task.marketplace.package_special_file")));
         }
     }
     let markdown = fs::read_to_string(root.join("SKILL.md"))
@@ -216,7 +217,7 @@ fn staged_root(plan: &Plan) -> Result<std::path::PathBuf, AppError> {
         || markdown != plan.detail.markdown
     {
         return Err(AppError::verify_failed(
-            "下载内容与确认版本的 SKILL.md 不一致，请刷新详情。",
+            tr!("task.marketplace.skill_md_mismatch"),
         ));
     }
     Ok(root)
@@ -247,7 +248,7 @@ impl MutationAction for Action {
     fn profile(&self, _: &Plan) -> SessionProfile {
         SessionProfile {
             action: TaskAction::Install,
-            initial_message: "正在准备 SkillHub 安装…".into(),
+            initial_message: tr!("task.marketplace.preparing_install"),
             success_status: TaskSkillStatus::Installed,
             total: 1,
             cancellation: CancellationPolicy::SealOnly,
@@ -295,7 +296,7 @@ impl MutationAction for Action {
     ) -> Result<UnitOutcome, AppError> {
         reporter.progress(
             TaskPhase::Verifying,
-            "正在校验与发布技能…",
+            tr!("clawhub.verifying_publishing"),
             Some(plan.name()),
         );
         let result = publish(&self.paths, plan, &output);

@@ -1,4 +1,5 @@
 use super::TaskManager;
+use crate::tr;
 use crate::cli::preview::{self, CliCommandPreview, CliCommandRequest, CommandPlan};
 use crate::error::AppError;
 use crate::scope::ScopeId;
@@ -54,7 +55,7 @@ impl TaskManager {
             },
         )
         .await
-        .map_err(|e| AppError::task_internal("命令预览", e))??;
+        .map_err(|e| AppError::task_internal(&tr!("task.manager.context_command_preview"), e))??;
         let (layout, plan) = plan;
         let runtime = if plan.needs_cli() {
             Some(self.inner.runtime.cli_runtime().await?)

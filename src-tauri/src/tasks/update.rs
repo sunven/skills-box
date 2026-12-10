@@ -20,6 +20,7 @@ pub use changes::UpdateChangePreview;
 pub(crate) use preparation::Updates;
 
 use std::collections::HashMap;
+use crate::tr;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -258,7 +259,7 @@ pub fn plan_updates(
         if entry.source_type == "skillhub-pack" {
             plan.skipped.push(UpdateSkip {
                 name: name.clone(),
-                error: AppError::skill_source_unresolvable(name, "专家包工作流不支持上游更新"),
+                error: AppError::skill_source_unresolvable(name, tr!("task.update.expert_pack_no_update")),
             });
             continue;
         }
@@ -408,10 +409,7 @@ pub fn verify_update(
         .or_else(|| (cli_results.len() == 1).then(|| &cli_results[0]))
     else {
         return UpdateVerification {
-            result: Err(AppError::verify_failed(format!(
-                "CLI 未返回 skill「{}」的结果。",
-                item.name
-            ))),
+            result: Err(AppError::verify_failed(tr!("task.install.cli_no_result_for", name = &item.name))),
             warnings: Vec::new(),
         };
     };
@@ -424,7 +422,7 @@ pub fn verify_update(
                     entry
                         .reason
                         .clone()
-                        .unwrap_or_else(|| "CLI 跳过了该 skill。".to_string()),
+                        .unwrap_or_else(|| tr!("task.install.cli_skipped")),
                 )),
                 warnings: Vec::new(),
             };
@@ -436,7 +434,7 @@ pub fn verify_update(
                     entry
                         .error
                         .clone()
-                        .unwrap_or_else(|| "CLI 报告更新失败。".to_string()),
+                        .unwrap_or_else(|| tr!("task.update.cli_failed")),
                 )),
                 warnings: Vec::new(),
             };
@@ -456,11 +454,11 @@ pub fn verify_update(
         match verification.results.first() {
             Some(result) if result.status == TaskSkillStatus::Installed => Ok(()),
             Some(result) => Err(result.error.clone().unwrap_or_else(|| {
-                AppError::verify_failed(format!("更新后校验「{}」失败。", item.name))
+                AppError::verify_failed(tr!("task.update.verify_failed", name = &item.name))
             })),
-            None => Err(AppError::verify_failed(format!(
-                "更新后未生成 skill「{}」的校验结果。",
-                item.name
+            None => Err(AppError::verify_failed(tr!(
+                "task.update.missing_result",
+                name = &item.name
             ))),
         }
     };
@@ -471,9 +469,11 @@ pub fn verify_update(
             .ok_or_else(|| AppError::verify_lock_missing(&item.name))?;
         let actual_name = entry.skill_name.as_deref().unwrap_or(&entry.name);
         if actual_name != item.source_skill_name {
-            return Err(AppError::verify_failed(format!(
-                "更新后技能「{}」的上游名称不一致：预期 {}，实际 {}。",
-                item.name, item.source_skill_name, actual_name
+            return Err(AppError::verify_failed(tr!(
+                "task.update.upstream_name_mismatch",
+                name = &item.name,
+                expected = item.source_skill_name,
+                actual = actual_name
             )));
         }
         Ok(())
@@ -568,10 +568,10 @@ impl MutationAction for UpdateAction {
         let plan = item
             .skillhub()
             .filter(|plan| plan.prestaged)
-            .ok_or_else(|| AppError::task_internal("更新", "缺少暂存的 SkillHub 内容"))?;
+            .ok_or_else(|| AppError::task_internal(&tr!("task.update.context"), tr!("task.update.missing_staged_content")))?;
         reporter.progress(
             TaskPhase::Verifying,
-            "正在从已预览的暂存内容发布…",
+            tr!("task.update.publishing_staged"),
             Some(item.name.as_str()),
         );
         let outcome = crate::tasks::marketplace::publish_prestaged(&self.paths, plan);
@@ -587,7 +587,7 @@ impl MutationAction for UpdateAction {
     fn profile(&self, plan: &Self::Plan) -> SessionProfile {
         SessionProfile {
             action: TaskAction::Update,
-            initial_message: "正在准备更新…".to_string(),
+            initial_message: tr!("task.update.preparing"),
             success_status: TaskSkillStatus::Updated,
             total: plan.0.total(),
             cancellation: CancellationPolicy::BetweenUnits,
@@ -624,16 +624,16 @@ impl MutationAction for UpdateAction {
         self.layout.ensure_mutation_ready()?;
         if self.strict {
             if item.local_modification != LocalModification::Clean {
-                return Err(AppError::auto_update_ineligible(format!(
-                    "自动更新跳过 {}：本地文件与基线不一致或无法确认。",
-                    item.name
+                return Err(AppError::auto_update_ineligible(tr!(
+                    "task.update.skip_local_changed",
+                    name = &item.name
                 )));
             }
             if !item.copy_agents.is_empty() {
-                return Err(AppError::auto_update_ineligible(format!(
-                    "自动更新跳过 {}：存在 copy 挂载（{}）。",
-                    item.name,
-                    crate::i18n::join_list(&item.copy_agents)
+                return Err(AppError::auto_update_ineligible(tr!(
+                    "task.update.skip_copy_attachment",
+                    name = &item.name,
+                    agent = crate::i18n::join_list(&item.copy_agents)
                 )));
             }
             if item
@@ -641,15 +641,15 @@ impl MutationAction for UpdateAction {
                 .iter()
                 .any(|attachment| attachment.mode == AttachmentMode::Broken)
             {
-                return Err(AppError::auto_update_ineligible(format!(
-                    "自动更新跳过 {}：存在断链挂载。",
-                    item.name
+                return Err(AppError::auto_update_ineligible(tr!(
+                    "task.update.skip_broken_attachment",
+                    name = &item.name
                 )));
             }
         }
         reporter.progress(
             TaskPhase::Backup,
-            format!("正在备份 {}…", item.name),
+            tr!("task.uninstall.backing_up", name = &item.name),
             Some(item.name.as_str()),
         );
         item.check_source(&self.paths, &self.layout)?;
@@ -658,7 +658,7 @@ impl MutationAction for UpdateAction {
             let detail = item
                 .local_modification_detail
                 .clone()
-                .unwrap_or_else(|| "无法确认当前文件是否与基线一致。".to_string());
+                .unwrap_or_else(|| tr!("task.update.baseline_unknown"));
             warnings.push(AppError::update_local_modified(&item.name, detail));
         }
         if !item.copy_agents.is_empty() {
@@ -686,7 +686,7 @@ impl MutationAction for UpdateAction {
     fn command(&self, item: &Self::Unit, runtime: &CliRuntime, reporter: &Reporter) -> CommandSpec {
         reporter.progress(
             TaskPhase::RunningCli,
-            format!("正在更新 {}（skills add）…", item.name),
+            tr!("task.update.running_cli", name = &item.name),
             Some(item.name.as_str()),
         );
         item.command(&self.layout, runtime, self.timeout)
@@ -701,7 +701,7 @@ impl MutationAction for UpdateAction {
     ) -> Result<UnitOutcome, AppError> {
         reporter.progress(
             TaskPhase::Verifying,
-            format!("正在校验 {} 的 canonical、挂载与 lock…", item.name),
+            tr!("task.update.verifying", name = &item.name),
             Some(item.name.as_str()),
         );
         let verification = if let Some(plan) = item.skillhub() {
@@ -764,7 +764,7 @@ impl MutationAction for UpdateAction {
             preflight,
             Some(FinalProgress {
                 phase: TaskPhase::Verifying,
-                message: format!("已处理 {}", item.name),
+                message: tr!("task.update.processed", name = &item.name),
                 skill: Some(item.name.clone()),
             }),
         )
@@ -837,7 +837,7 @@ impl UpdateAction {
             backup_path: Some(backup_display),
             final_progress: Some(FinalProgress {
                 phase: TaskPhase::Verifying,
-                message: format!("已处理 {}", item.name),
+                message: tr!("task.update.processed", name = &item.name),
                 skill: Some(item.name.clone()),
             }),
         }

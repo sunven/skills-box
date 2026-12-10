@@ -6,6 +6,7 @@ use super::{
     TaskOverall, TaskPhase, TaskResult, TaskSkillResult,
 };
 use crate::error::AppError;
+use crate::tr;
 use crate::interrupted::MutationKind;
 use crate::logs::OperationLog;
 use crate::process::CancelToken;
@@ -60,7 +61,7 @@ impl TaskManager {
                     .await
                     .and_then(|(output, parsed)| {
                         if !output.success() {
-                            return Err(AppError::skill_install_failed("来源", output.stderr));
+                            return Err(AppError::skill_install_failed(&tr!("task.manager.batch.source_label"), output.stderr));
                         }
                         match parsed {
                             PreviewParseOutcome::Skills(skills) => Ok(skills),
@@ -80,7 +81,7 @@ impl TaskManager {
                     if matches.len() != 1 || matches[0].name != target.target.name {
                         return Err(AppError::skill_not_in_source(
                             &target.target.name,
-                            "原来源中找不到唯一的同名技能；可能已改名、删除或存在歧义。",
+                            tr!("task.manager.batch.no_unique_match"),
                         ));
                     }
                     Ok(())
@@ -116,7 +117,7 @@ impl TaskManager {
         let paths = self.inner.paths.clone();
         tokio::task::spawn_blocking(move || crate::tasks::stale_records::list(&paths, &layout))
             .await
-            .map_err(|e| AppError::task_internal("失效记录清单", e))?
+            .map_err(|e| AppError::task_internal(&tr!("task.manager.batch.context_invalid_records"), e))?
     }
 
     pub async fn preview_batch(
@@ -143,7 +144,7 @@ impl TaskManager {
                 .collect())
         })
         .await
-        .map_err(|error| AppError::task_internal("更新记录校验", error))?
+        .map_err(|error| AppError::task_internal(&tr!("task.manager.batch.context_records_verify"), error))?
     }
 
     pub(crate) async fn preview_checked_batch(
@@ -171,7 +172,7 @@ impl TaskManager {
             Ok(plan)
         })
         .await
-        .map_err(|e| AppError::task_internal("批量预览", e))??;
+        .map_err(|e| AppError::task_internal(&tr!("task.manager.batch.context_preview"), e))??;
         self.fill_batch_commands(&command_layout, &mut plan).await?;
         let preview = plan.preview.clone();
         let mut previews = self
@@ -218,7 +219,7 @@ impl TaskManager {
             batch::plan(&paths, &layout, original.request, id, updates)
         })
         .await
-        .map_err(|e| AppError::task_internal("批量预览", e))??;
+        .map_err(|e| AppError::task_internal(&tr!("task.manager.batch.context_preview"), e))??;
         self.fill_batch_commands(&command_layout, &mut fresh)
             .await?;
         let preview = fresh.preview.clone();
@@ -500,7 +501,7 @@ async fn run_targets(run: BatchRun, execution: &mut impl TargetExecutor) -> Fini
                 (sink)(TaskEvent::progress(
                     &task_id,
                     TaskPhase::Verifying,
-                    format!("已处理 {completed} / {total} 个目标"),
+                    tr!("task.manager.batch.processed_targets", done = completed, total = total),
                     completed,
                     total,
                 ));
@@ -536,7 +537,7 @@ async fn run_targets(run: BatchRun, execution: &mut impl TargetExecutor) -> Fini
     };
     FinishOutcome::Completed(
         result,
-        format!("批量{}已结束，{succeeded} 个目标成功。", action.label()),
+        tr!("task.manager.batch.finished", action = action.label(), succeeded = succeeded),
     )
 }
 

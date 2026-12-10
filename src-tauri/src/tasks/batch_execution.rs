@@ -1,5 +1,6 @@
 //! Execution of confirmed Batch targets, with action state retained for one batch.
 use std::collections::HashSet;
+use crate::tr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -100,14 +101,14 @@ impl BatchExecution {
                     != plan.project_revision.as_ref()
             {
                 return Err(AppError::project_root_unavailable(
-                    "项目",
-                    "项目根目录已变化。",
+                    &tr!("task.copy.scope_project_label"),
+                    &tr!("task.project_root_changed"),
                 ));
             }
             batch::verify_target(&paths, &current, &plan, &target)
         })
         .await
-        .map_err(|e| AppError::task_internal("批量校验", e))?
+        .map_err(|e| AppError::task_internal(&tr!("task.batch.context_validate"), e))?
     }
 }
 
@@ -124,7 +125,7 @@ impl TargetExecutor for BatchExecution {
             && self.copy_failed.contains(&target.target.name)
         {
             let mut blocked = target.target.clone();
-            blocked.reason = Some("该技能复制未成功，挂载未执行。".into());
+            blocked.reason = Some(tr!("task.batch.copy_failed_attach_skipped"));
             return TargetOutcome {
                 row: BatchRow {
                     target: blocked,
@@ -147,7 +148,7 @@ impl TargetExecutor for BatchExecution {
         (ctx.sink)(TaskEvent::progress(
             &ctx.task_id,
             TaskPhase::Preparing,
-            format!("正在{} {label}…", plan.preview.action.label()),
+            tr!("task.batch.running", action = plan.preview.action.label(), label = &label),
             completed,
             total,
         ));
@@ -216,7 +217,7 @@ impl TargetExecutor for BatchExecution {
                         update::plan_updates(&plan_paths, &plan_layout, &[name])?.into_execution()
                     })
                     .await
-                    .map_err(|e| AppError::task_internal("批量更新计划", e))
+                    .map_err(|e| AppError::task_internal(&tr!("task.batch.context_update_plan"), e))
                     .and_then(|r| r);
                     match prepared {
                         Ok(prepared) => unit_outcome(
@@ -245,7 +246,7 @@ impl TargetExecutor for BatchExecution {
                         uninstall::plan_uninstall(&plan_paths, &plan_layout, &skill_id)
                     })
                     .await
-                    .map_err(|e| AppError::task_internal("批量卸载计划", e))
+                    .map_err(|e| AppError::task_internal(&tr!("task.batch.context_uninstall_plan"), e))
                     .and_then(|r| r);
                     match prepared {
                         Ok(prepared) => unit_outcome(
@@ -269,7 +270,7 @@ impl TargetExecutor for BatchExecution {
                         )
                     })
                     .await
-                    .map_err(|e| AppError::task_internal("按 Agent 移除", e))
+                    .map_err(|e| AppError::task_internal(&tr!("task.batch.context_remove_by_agent"), e))
                     .and_then(|r| r)
                 }
                 BatchAction::Attach | BatchAction::Detach => {
@@ -300,7 +301,7 @@ impl TargetExecutor for BatchExecution {
                         Ok(())
                     })
                     .await
-                    .map_err(|e| AppError::task_internal("批量挂载", e))
+                    .map_err(|e| AppError::task_internal(&tr!("task.batch.context_attach"), e))
                     .and_then(|r| r)
                 }
                 BatchAction::CleanRecords => {
@@ -325,7 +326,7 @@ impl TargetExecutor for BatchExecution {
                         )
                     })
                     .await
-                    .map_err(|e| AppError::task_internal("清理记录", e))
+                    .map_err(|e| AppError::task_internal(&tr!("batch.action.clean_records"), e))
                     .and_then(|r| r);
                     result.map(|w| warnings.extend(w))
                 }
@@ -364,7 +365,7 @@ impl TargetExecutor for BatchExecution {
                         )
                     })
                     .await
-                    .map_err(|e| AppError::task_internal("复制到项目", e))
+                    .map_err(|e| AppError::task_internal(&tr!("batch.action.copy_to_project"), e))
                     .and_then(|r| r)
                 }
             },
@@ -469,7 +470,7 @@ fn unit_outcome(outcome: FinishOutcome, warnings: &mut Vec<AppError>) -> Result<
                     .skills
                     .into_iter()
                     .find_map(|r| r.error)
-                    .unwrap_or_else(|| AppError::verify_failed("目标未完成。")))
+                    .unwrap_or_else(|| AppError::verify_failed(tr!("task.batch.target_unfinished"))))
             }
         }
         FinishOutcome::Failed(error) => Err(error),

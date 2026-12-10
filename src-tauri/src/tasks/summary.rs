@@ -6,6 +6,7 @@
 //! apart between the actions.
 
 use super::manager::{TaskAction, TaskOverall, TaskSkillResult, TaskSkillStatus};
+use crate::tr;
 
 /// Number of successful rows and of everything else.
 pub fn counts(results: &[TaskSkillResult], success: TaskSkillStatus) -> (usize, usize) {
@@ -47,35 +48,35 @@ pub fn message(action: TaskAction, overall: TaskOverall, results: &[TaskSkillRes
         .unwrap_or("");
     match action {
         TaskAction::Install => match overall {
-            TaskOverall::Success => format!("安装完成，已验证 {succeeded} 个 skill。"),
+            TaskOverall::Success => tr!("task.summary.install_done", succeeded = succeeded),
             TaskOverall::Partial => {
-                format!("部分安装完成：{succeeded} 个成功，{unfinished} 个未完成。")
+                tr!("task.summary.install_partial", succeeded = succeeded, unfinished = unfinished)
             }
-            TaskOverall::Failed => format!("安装失败：{unfinished} 个 skill 未完成。"),
-            TaskOverall::Cancelled => "安装已取消。".to_string(),
+            TaskOverall::Failed => tr!("task.summary.install_failed", unfinished = unfinished),
+            TaskOverall::Cancelled => tr!("task.summary.install_cancelled"),
         },
         TaskAction::Update => match overall {
-            TaskOverall::Success => format!("更新完成：{succeeded} 个 skill 已更新。"),
+            TaskOverall::Success => tr!("task.summary.update_done", succeeded = succeeded),
             TaskOverall::Partial => {
-                format!("部分更新完成：{succeeded} 个成功，{unfinished} 个未完成。")
+                tr!("task.summary.update_partial", succeeded = succeeded, unfinished = unfinished)
             }
-            TaskOverall::Failed => format!("更新失败：{unfinished} 个 skill 未完成。"),
-            TaskOverall::Cancelled => format!("更新已取消：{succeeded} 个已更新。"),
+            TaskOverall::Failed => tr!("task.summary.update_failed", unfinished = unfinished),
+            TaskOverall::Cancelled => tr!("task.summary.update_cancelled", succeeded = succeeded),
         },
         TaskAction::Uninstall => match overall {
-            TaskOverall::Success => format!("已彻底卸载「{name}」。"),
-            TaskOverall::Partial => format!("卸载部分完成：「{name}」仍有残留。"),
+            TaskOverall::Success => tr!("task.summary.uninstall_done", name = &name),
+            TaskOverall::Partial => tr!("task.summary.uninstall_partial", name = &name),
             TaskOverall::Failed => {
-                format!("卸载未完成：「{name}」仍保留部分文件或 lock 条目。")
+                tr!("task.summary.uninstall_incomplete", name = &name)
             }
-            TaskOverall::Cancelled => "卸载已取消。".to_string(),
+            TaskOverall::Cancelled => tr!("task.summary.uninstall_cancelled"),
         },
-        TaskAction::Batch => "批量操作已结束。".to_string(),
+        TaskAction::Batch => tr!("task.summary.batch_done"),
         TaskAction::Preview => match overall {
-            TaskOverall::Success => "预览完成。".to_string(),
-            TaskOverall::Partial => "预览部分完成。".to_string(),
-            TaskOverall::Failed => "预览失败。".to_string(),
-            TaskOverall::Cancelled => "预览已取消。".to_string(),
+            TaskOverall::Success => tr!("task.summary.preview_done"),
+            TaskOverall::Partial => tr!("task.summary.preview_partial"),
+            TaskOverall::Failed => tr!("task.summary.preview_failed"),
+            TaskOverall::Cancelled => tr!("task.summary.preview_cancelled"),
         },
     }
 }

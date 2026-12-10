@@ -1,5 +1,6 @@
 //! Local Skill publication. Callers own preparation, backups and task lifetime.
 use super::{expert_packs, install::InstallTarget, uninstall::UninstallPlan};
+use crate::tr;
 use crate::{
     baseline::{BaselineStore, fingerprint_folder},
     error::AppError,
@@ -47,7 +48,7 @@ pub(super) fn check(
     {
         return Err(AppError::skill_conflict(
             &plan.name,
-            "当前作用域已安装同一市场坐标，请查看已有安装。",
+            tr!("task.publish.already_installed"),
         ));
     }
     if layout.scope != plan.layout.scope
@@ -56,7 +57,7 @@ pub(super) fn check(
             != plan.layout.project.as_ref().map(|p| &p.check_revision)
     {
         return Err(AppError::batch_target_changed(
-            "项目目录已变化，请重新预览。",
+            tr!("task.publish.project_dir_changed"),
         ));
     }
     if MarketplaceRecords::read(&layout.lock_path)?
@@ -77,7 +78,7 @@ pub(super) fn check(
             ) != plan.previous_fingerprint
         {
             return Err(AppError::batch_target_changed(
-                "本地内容或挂载已变化，请重新确认更新。",
+                tr!("task.publish.local_changed"),
             ));
         }
     } else if let Some(error) =
@@ -134,7 +135,7 @@ pub(super) fn check(
         .map_err(|e| AppError::path_invalid(format!("{e:?}")))?;
     }
     if fs::symlink_metadata(&layout.canonical_dir).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Err(AppError::path_invalid("技能目录不能是符号链接"));
+        return Err(AppError::path_invalid(tr!("task.expert.canonical_symlink")));
     }
     Ok(())
 }
@@ -245,7 +246,7 @@ fn publish_inner(
             let mut records = MarketplaceRecords::read(&layout.lock_path)?;
             if records.skills.get(name) != plan.publication().previous.as_ref() {
                 return Err(AppError::verify_failed(
-                    "安装记录在发布期间变化，已保留备份。",
+                    tr!("task.publish.record_changed"),
                 ));
             }
             records.skills.insert(name.into(), installed.clone());
@@ -302,7 +303,7 @@ fn publish_inner(
                     .map_err(|e| AppError::verify_failed(e.to_string()))?,
             )? != name)
     {
-        return Err(AppError::verify_failed("市场安装后校验失败"));
+        return Err(AppError::verify_failed(tr!("task.publish.verify_failed")));
     }
     Ok(())
 }

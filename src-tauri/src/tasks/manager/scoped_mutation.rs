@@ -4,6 +4,7 @@
 //! running; callers only receive a plan that can start a mutation session.
 
 use crate::error::AppError;
+use crate::tr;
 use crate::interrupted::MutationKind;
 use crate::paths::AppPaths;
 use crate::scope::ScopeId;
@@ -56,7 +57,7 @@ impl<P> PlannedMutation<P> {
             MutationKind::Update => TaskAction::Update,
             MutationKind::Uninstall => TaskAction::Uninstall,
             MutationKind::Batch => TaskAction::Batch,
-            MutationKind::NativePlugin | MutationKind::IndependentMcp => return Err(AppError::path_invalid("原生配置操作不能进入 Skill 变更协议。")),
+            MutationKind::NativePlugin | MutationKind::IndependentMcp => return Err(AppError::path_invalid(tr!("task.manager.native_config_blocked"))),
         };
         let registered = manager.register_mutation(
             action_kind,
