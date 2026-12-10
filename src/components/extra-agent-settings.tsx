@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -8,6 +9,7 @@ import { MutationProgress } from "./mutation/mutation-progress";
 import { addExtraAgent, fallbackError, removeExtraAgent, updateExtraAgent } from "../lib/api";
 import { promiseDriver, useMutation } from "../lib/mutation";
 import { computeAgentOptions } from "../lib/inventory-view";
+import i18n from "../i18n";
 import type { AppError, InventoryAgent, InventorySkill } from "../lib/types";
 import { GLOBAL_SCOPE } from "../lib/types";
 
@@ -28,15 +30,15 @@ function validateProjectSkillsDir(raw: string): AppError | null {
   if (!trimmed) return null;
   if (trimmed.startsWith("/")) {
     return {
-      message: "项目内 skills 目录必须是相对路径。",
-      hint: "例如 .acme/skills，不能以 `/` 开头。",
+      message: i18n.t("extraAgent.validation.relative", { ns: "settings" }),
+      hint: i18n.t("extraAgent.validation.relativeHint", { ns: "settings" }),
       retryable: false,
     };
   }
   if (trimmed.split("/").includes("..")) {
     return {
-      message: "项目内 skills 目录不能包含 `..`。",
-      hint: "目录必须位于项目根内。",
+      message: i18n.t("extraAgent.validation.traversal", { ns: "settings" }),
+      hint: i18n.t("extraAgent.validation.traversalHint", { ns: "settings" }),
       retryable: false,
     };
   }
@@ -46,15 +48,15 @@ function validateProjectSkillsDir(raw: string): AppError | null {
     .join("/");
   if (!normalized) {
     return {
-      message: "项目内 skills 目录不能是项目根本身。",
-      hint: "请填写项目根下的一个子目录，例如 .acme/skills。",
+      message: i18n.t("extraAgent.validation.notRoot", { ns: "settings" }),
+      hint: i18n.t("extraAgent.validation.notRootHint", { ns: "settings" }),
       retryable: false,
     };
   }
   if (normalized === ".agents/skills") {
     return {
-      message: "项目内 skills 目录不能使用 .agents/skills。",
-      hint: "canonical store 已经自动参与项目扫描，请换一个目录。",
+      message: i18n.t("extraAgent.validation.notCanonical", { ns: "settings" }),
+      hint: i18n.t("extraAgent.validation.notCanonicalHint", { ns: "settings" }),
       retryable: false,
     };
   }
@@ -72,6 +74,7 @@ export function ExtraAgentSettings({
   warnings,
   onChanged,
 }: ExtraAgentSettingsProps) {
+  const { t } = useTranslation("settings");
   const [id, setId] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [skillsDir, setSkillsDir] = useState("");
@@ -86,22 +89,22 @@ export function ExtraAgentSettings({
     action: "manage_add",
     scope: GLOBAL_SCOPE,
     onEnvironmentRecheck: onChanged,
-    fallbackFailure: "添加额外 agent 失败。",
-    fallbackStart: "添加额外 agent 失败。",
+    fallbackFailure: t("extraAgent.fallbackAdd"),
+    fallbackStart: t("extraAgent.fallbackAdd"),
   });
   const removeMutation = useMutation({
     action: "manage_remove",
     scope: GLOBAL_SCOPE,
     onEnvironmentRecheck: onChanged,
-    fallbackFailure: "删除额外 agent 失败。",
-    fallbackStart: "删除额外 agent 失败。",
+    fallbackFailure: t("extraAgent.fallbackRemove"),
+    fallbackStart: t("extraAgent.fallbackRemove"),
   });
   const updateMutation = useMutation({
     action: "manage_add",
     scope: GLOBAL_SCOPE,
     onEnvironmentRecheck: onChanged,
-    fallbackFailure: "修改额外 agent 失败。",
-    fallbackStart: "修改额外 agent 失败。",
+    fallbackFailure: t("extraAgent.fallbackUpdate"),
+    fallbackStart: t("extraAgent.fallbackUpdate"),
   });
   const adding = addMutation.state.running;
   const removing = removeMutation.state.running;
@@ -138,20 +141,20 @@ export function ExtraAgentSettings({
     const trimmedDir = skillsDir.trim();
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(trimmedId)) {
       setAddError({
-        message: "id 不合法。",
-        hint: "只能包含字母、数字、`-`、`_`、`.`，且不能以 `-` 开头。",
+        message: t("extraAgent.validation.id"),
+        hint: t("extraAgent.validation.idHint"),
         retryable: false,
       });
       return;
     }
     if (!trimmedName) {
-      setAddError(fallbackError("请填写显示名。"));
+      setAddError(fallbackError(t("extraAgent.validation.name")));
       return;
     }
     if (!trimmedDir.startsWith("~/") && !trimmedDir.startsWith("/")) {
       setAddError({
-        message: "skills 目录不合法。",
-        hint: "必须以 `~/` 开头或是绝对路径，例如 ~/.workbuddy/skills。",
+        message: t("extraAgent.validation.dir"),
+        hint: t("extraAgent.validation.dirHint"),
         retryable: false,
       });
       return;
@@ -167,7 +170,7 @@ export function ExtraAgentSettings({
     await addMutation.start(
       promiseDriver({
         total: 0,
-        message: "正在保存额外 agent…",
+        message: t("extraAgent.saving"),
         indeterminate: true,
         run: async () => {
           const added = await addExtraAgent({
@@ -178,8 +181,15 @@ export function ExtraAgentSettings({
           });
           setNotice(
             added.projectSkillsDir
-              ? `已添加 ${added.displayName}（${added.skillsDir}，项目目录 ${added.projectSkillsDir}）。`
-              : `已添加 ${added.displayName}（${added.skillsDir}）。检测到目录后即可作为安装目标。`,
+              ? t("extraAgent.addedWithProject", {
+                  name: added.displayName,
+                  dir: added.skillsDir,
+                  projectDir: added.projectSkillsDir,
+                })
+              : t("extraAgent.added", {
+                  name: added.displayName,
+                  dir: added.skillsDir,
+                }),
           );
           resetAddForm();
           return {
@@ -216,14 +226,17 @@ export function ExtraAgentSettings({
     await updateMutation.start(
       promiseDriver({
         total: 0,
-        message: "正在保存项目目录…",
+        message: t("extraAgent.savingProjectDir"),
         indeterminate: true,
         run: async () => {
           const updated = await updateExtraAgent(agent.id, next || null);
           setNotice(
             updated.projectSkillsDir
-              ? `已更新 ${updated.displayName} 的项目目录为 ${updated.projectSkillsDir}。`
-              : `已清空 ${updated.displayName} 的项目目录。`,
+              ? t("extraAgent.updatedProjectDir", {
+                  name: updated.displayName,
+                  projectDir: updated.projectSkillsDir,
+                })
+              : t("extraAgent.clearedProjectDir", { name: updated.displayName }),
           );
           setEditing(null);
           return {
@@ -245,7 +258,7 @@ export function ExtraAgentSettings({
     await removeMutation.start(
       promiseDriver({
         total: 0,
-        message: "正在删除额外 agent…",
+        message: t("extraAgent.deleting"),
         indeterminate: true,
         run: async () => {
           const result = await removeExtraAgent(agentId);
@@ -256,12 +269,17 @@ export function ExtraAgentSettings({
           const totalDetached = result.detached.length + projectDetached;
           setNotice(
             totalDetached > 0
-              ? `已删除 ${result.displayName}，并断开 ${totalDetached} 个挂载${
-                  result.projects.length > 0
-                    ? `（含 ${result.projects.length} 个项目）`
-                    : ""
-                }。`
-              : `已删除 ${result.displayName}。`,
+              ? result.projects.length > 0
+                ? t("extraAgent.deletedDetachedWithProjects", {
+                    name: result.displayName,
+                    num: totalDetached,
+                    projects: result.projects.length,
+                  })
+                : t("extraAgent.deletedDetached", {
+                    name: result.displayName,
+                    num: totalDetached,
+                  })
+              : t("extraAgent.deleted", { name: result.displayName }),
           );
           setConfirming(null);
           return {
@@ -283,7 +301,7 @@ export function ExtraAgentSettings({
       {warnings.length > 0 ? (
         <div className="notice mb-3" data-tone="warning">
           <div>
-            <p className="font-medium">配置警告</p>
+            <p className="font-medium">{t("extraAgent.configWarnings")}</p>
             <ul className="mt-0.5 list-disc pl-4">
               {warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
@@ -307,7 +325,7 @@ export function ExtraAgentSettings({
       {busy ? (
         <MutationProgress
           phase={null}
-          label="执行中"
+          label={t("extraAgent.running")}
           message={
             adding
               ? addMutation.state.message
@@ -324,10 +342,11 @@ export function ExtraAgentSettings({
 
       <section className="detail-section">
         <h3 className="detail-section-title">
-          已配置 <span className="count">{extras.length} 个</span>
+          {t("extraAgent.configured")}{" "}
+          <span className="count">{t("extraAgent.countBadge", { num: extras.length })}</span>
         </h3>
         {extras.length === 0 ? (
-          <p className="notice mt-2.5">还没有额外 agent。</p>
+          <p className="notice mt-2.5">{t("extraAgent.empty")}</p>
         ) : (
           <ul className="mt-2.5 space-y-1.5">
             {extras.map((agent) => {
@@ -353,13 +372,13 @@ export function ExtraAgentSettings({
                         {agent.displayName}
                       </span>
                       <span className="attach-mode">
-                        {agent.origin === "builtin" ? "内置" : "自定义"}
+                        {agent.origin === "builtin" ? t("extraAgent.builtin") : t("extraAgent.custom")}
                       </span>
                       {!agent.detected ? (
-                        <span className="attach-mode">未检测到</span>
+                        <span className="attach-mode">{t("extraAgent.notDetected")}</span>
                       ) : (
                         <span className="text-[12px] text-muted-foreground">
-                          {count} 个挂载
+                          {t("extraAgent.attachCount", { num: count })}
                         </span>
                       )}
                     </div>
@@ -372,13 +391,13 @@ export function ExtraAgentSettings({
                       title={agent.projectSkillsDir ?? ""}
                     >
                       {agent.projectSkillsDir
-                        ? `项目目录：${agent.projectSkillsDir}`
-                        : "项目目录：未配置"}
+                        ? t("extraAgent.projectDirSet", { path: agent.projectSkillsDir })
+                        : t("extraAgent.projectDirUnset")}
                     </p>
                     {editingThis ? (
                       <div className="mt-1.5 space-y-1.5">
                         <Input
-                          aria-label={`项目内 skills 目录 ${agent.displayName}`}
+                          aria-label={t("extraAgent.editDirAria", { name: agent.displayName })}
                           value={editingProjectDir}
                           disabled={busy}
                           placeholder=".acme/skills"
@@ -396,7 +415,7 @@ export function ExtraAgentSettings({
                             disabled={busy}
                             onClick={() => void handleEditSave(agent)}
                           >
-                            保存
+                            {t("extraAgent.save")}
                           </Button>
                           <Button
                             variant="ghost"
@@ -409,7 +428,7 @@ export function ExtraAgentSettings({
                               updateMutation.reset();
                             }}
                           >
-                            取消
+                            {t("extraAgent.cancel")}
                           </Button>
                         </div>
                         <MutationError
@@ -425,7 +444,7 @@ export function ExtraAgentSettings({
                     ) : null}
                     {confirmingThis ? (
                       <p className="mt-1 text-[12px] text-destructive">
-                        删除会先断开 {count} 个挂载，且不可撤销。
+                        {t("extraAgent.deleteWarn", { num: count })}
                       </p>
                     ) : null}
                   </div>
@@ -443,7 +462,7 @@ export function ExtraAgentSettings({
                               removeMutation.reset();
                             }}
                           >
-                            取消
+                            {t("extraAgent.cancel")}
                           </Button>
                           <Button
                             variant="destructive"
@@ -453,8 +472,8 @@ export function ExtraAgentSettings({
                             onClick={() => void handleDelete(agent.id)}
                           >
                             {removing && confirming === agent.id
-                              ? "正在删除…"
-                              : "确认删除"}
+                              ? t("extraAgent.deletingRow")
+                              : t("extraAgent.confirmDelete")}
                           </Button>
                         </>
                       ) : (
@@ -463,17 +482,17 @@ export function ExtraAgentSettings({
                             variant="ghost"
                             size="sm"
                             className="h-7 px-2 text-[12px]"
-                            aria-label={`编辑 ${agent.displayName}`}
+                            aria-label={t("extraAgent.editAria", { name: agent.displayName })}
                             disabled={busy}
                             onClick={() => startEditing(agent)}
                           >
-                            编辑
+                            {t("extraAgent.edit")}
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
                             className="h-7 px-2 text-[12px]"
-                            aria-label={`删除 ${agent.displayName}`}
+                            aria-label={t("extraAgent.deleteAria", { name: agent.displayName })}
                             disabled={busy}
                             onClick={() => {
                               setConfirming(agent.id);
@@ -481,7 +500,7 @@ export function ExtraAgentSettings({
                             }}
                           >
                             <Trash2 aria-hidden="true" />
-                            删除
+                            {t("extraAgent.delete")}
                           </Button>
                         </>
                       )}
@@ -504,11 +523,11 @@ export function ExtraAgentSettings({
       </section>
 
       <section className="detail-section mt-4">
-        <h3 className="detail-section-title">添加额外 Agent</h3>
+        <h3 className="detail-section-title">{t("extraAgent.addHeading")}</h3>
         <form className="mt-2.5 space-y-2.5" onSubmit={handleAdd}>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="block">
-              <span className="field-label">id</span>
+              <span className="field-label">{t("extraAgent.idLabel")}</span>
               <Input
                 value={id}
                 disabled={busy}
@@ -519,7 +538,7 @@ export function ExtraAgentSettings({
               />
             </label>
             <label className="block">
-              <span className="field-label">显示名</span>
+              <span className="field-label">{t("extraAgent.displayNameLabel")}</span>
               <Input
                 value={displayName}
                 disabled={busy}
@@ -530,7 +549,7 @@ export function ExtraAgentSettings({
             </label>
           </div>
           <label className="block">
-            <span className="field-label">skills 目录</span>
+            <span className="field-label">{t("extraAgent.skillsDirLabel")}</span>
             <Input
               value={skillsDir}
               disabled={busy}
@@ -542,7 +561,7 @@ export function ExtraAgentSettings({
             />
           </label>
           <label className="block">
-            <span className="field-label">项目内 skills 目录（可选）</span>
+            <span className="field-label">{t("extraAgent.projectDirLabel")}</span>
             <Input
               value={projectSkillsDir}
               disabled={busy}
@@ -554,16 +573,15 @@ export function ExtraAgentSettings({
             />
           </label>
           <p className="text-[12px] text-muted-foreground">
-            相对项目根，例如 .acme/skills；不能包含 `..` 或等于
-            .agents/skills。配置后该 agent 会出现在每个项目的安装/挂载目标中。
+            {t("extraAgent.projectDirHelp")}
           </p>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[12px] text-muted-foreground">
-              检测规则：该目录的父目录存在即视为已安装。
+              {t("extraAgent.detectRule")}
             </p>
             <Button type="submit" size="sm" disabled={busy}>
               <Plus aria-hidden="true" />
-              {adding ? "正在保存…" : "添加"}
+              {adding ? t("extraAgent.savingButton") : t("extraAgent.add")}
             </Button>
           </div>
           <MutationError

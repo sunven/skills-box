@@ -45,8 +45,22 @@ function AgentAvatars({ skill }: AgentAvatarsProps) {
             key={attachment.agentId}
             data-testid="agent-avatar"
             data-mode={attachment.mode}
-            title={`${attachment.agentName} · ${label}${broken ? "（断链）" : ""}`}
-            aria-label={`${attachment.agentName}（${label}${broken ? "，断链" : ""}）`}
+            title={
+              broken
+                ? t("avatar.titleBroken", {
+                    name: attachment.agentName,
+                    label,
+                  })
+                : t("avatar.title", { name: attachment.agentName, label })
+            }
+            aria-label={
+              broken
+                ? t("avatar.ariaBroken", {
+                    name: attachment.agentName,
+                    label,
+                  })
+                : t("avatar.aria", { name: attachment.agentName, label })
+            }
             className="agent-token"
           >
             {logo ? (
@@ -66,7 +80,7 @@ function AgentAvatars({ skill }: AgentAvatarsProps) {
       {remaining > 0 ? (
         <span
           data-testid="agent-more"
-          aria-label={`另有 ${remaining} 个 agent`}
+          aria-label={t("avatar.moreAria", { num: remaining })}
           className="mount-more"
         >
           +{remaining}
@@ -121,7 +135,7 @@ export const SkillRow = memo(function SkillRow({
       <SelectionCheckbox
         checked={checked}
         disabled={selectionDisabled}
-        label={`选择 skill ${skill.name}`}
+        label={tUpdate("skillRow.selectLabel", { name: skill.name })}
         onChange={() => onToggle(skill.id)}
       />
       <button
@@ -136,17 +150,19 @@ export const SkillRow = memo(function SkillRow({
           <div className="skill-name-line">
             <span className="skill-name">{skill.name}</span><PackLinks name={skill.name} textOnly />
             {skill.management === "copy_only" ? (
-              <span className="skill-note">仅副本</span>
+              <span className="skill-note">{tUpdate("skip.copy_only")}</span>
             ) : null}
             {skill.management === "unmanaged" ? (
               <span className="skill-note" data-tone="warning">
-                未受管
+                {tUpdate("skillRow.noteUnmanaged")}
               </span>
             ) : null}
-            {unattached ? <span className="skill-note">未挂载</span> : null}
+            {unattached ? (
+              <span className="skill-note">{tUpdate("skillRow.noteUnattached")}</span>
+            ) : null}
             {broken ? (
               <span className="skill-note" data-tone="negative">
-                断链
+                {tUpdate("skillRow.noteBroken")}
               </span>
             ) : null}
             {hasLocalModificationWarning(skill) ? (
@@ -158,8 +174,8 @@ export const SkillRow = memo(function SkillRow({
                 }
                 title={
                   skill.localModification === "modified"
-                    ? "当前文件与基线指纹不一致；更新或卸载前请确认并备份。"
-                    : "首次扫描没有可比较的基线或 lock hash；更新或卸载前请确认。"
+                    ? tUpdate("skillRow.localModifiedTitle")
+                    : tUpdate("skillRow.localUnknownTitle")
                 }
               >
                 {tUpdate(LOCAL_MODIFICATION_KEYS[skill.localModification])}
@@ -169,7 +185,7 @@ export const SkillRow = memo(function SkillRow({
             !hasLocalModificationWarning(skill) &&
             !broken ? (
               <Badge variant="warning" title={skill.warnings.join("\n")}>
-                警告
+                {tUpdate("skillRow.warningBadge")}
               </Badge>
             ) : null}
           </div>
@@ -177,7 +193,7 @@ export const SkillRow = memo(function SkillRow({
         </div>
         <div className="skill-col-source min-w-0">
           <div className="skill-source" title={skill.source ?? undefined}>
-            {skill.source ?? "来源未知"}
+            {skill.source ?? tUpdate("dialog.sourceUnknown")}
           </div>
           <div className="skill-updated">
             {formatUpdatedAt(skill.updatedAt)}
@@ -192,18 +208,18 @@ export const SkillRow = memo(function SkillRow({
       </button>
       <div
         className="skill-row-actions"
-        aria-label={`${skill.name} 的常用操作`}
+        aria-label={tUpdate("skillRow.actionsAria", { name: skill.name })}
       >
         <button
           type="button"
           className="skill-row-action"
-          aria-label={`打开目录 ${skill.name}`}
+          aria-label={tUpdate("skillRow.openFolderAria", { name: skill.name })}
           title={
             openingFolder
-              ? "正在打开目录…"
+              ? tUpdate("skillRow.openFolderBusy")
               : !skill.canonicalPath && skill.attachments.length === 0
-                ? "skill 目录不可用"
-                : "打开目录"
+                ? tUpdate("skillRow.openFolderUnavailable")
+                : tUpdate("skillRow.openFolderTitle")
           }
           disabled={
             openingFolder ||
@@ -223,8 +239,12 @@ export const SkillRow = memo(function SkillRow({
             type="button"
             className="skill-row-action"
             data-tone="accent"
-            aria-label={`更新 ${skill.name}`}
-            title={actionsDisabled ? "当前无法更新" : "更新"}
+            aria-label={tUpdate("skillRow.updateAria", { name: skill.name })}
+            title={
+              actionsDisabled
+                ? tUpdate("skillRow.updateDisabledTitle")
+                : tUpdate("skillRow.updateTitle")
+            }
             disabled={actionsDisabled}
             onClick={() => onUpdate(skill.name)}
           >
@@ -234,8 +254,8 @@ export const SkillRow = memo(function SkillRow({
         <button
           type="button"
           className="skill-row-action"
-          aria-label={`更多操作 ${skill.name}`}
-          title={checking ? "正在检查更新…" : "更多操作"}
+          aria-label={tUpdate("skillRow.moreAria", { name: skill.name })}
+          title={checking ? tUpdate("skillRow.moreChecking") : tUpdate("skillRow.moreTitle")}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           aria-busy={checking}

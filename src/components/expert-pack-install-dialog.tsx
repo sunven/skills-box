@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import {
   asAppError,
@@ -10,6 +11,7 @@ import type { PackPreview, LocalPack } from "../lib/expert-packs";
 import type { AppError, InventorySnapshot, ScopeId } from "../lib/types";
 import { taskEventDriver, useMutation } from "../lib/mutation";
 import { useModalFocus } from "../hooks/use-modal-focus";
+import { joinNames } from "../i18n/format";
 import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
 import { MutationProgress } from "./mutation/mutation-progress";
@@ -19,6 +21,13 @@ import {
   CliCommandPreviewList,
 } from "./cli-command-display";
 import { MarketplaceCliHelp } from "./marketplace-cli-help";
+
+const ACTION_KEYS = {
+  install: "installDialog.actionInstall",
+  reuse: "installDialog.actionReuse",
+  attach: "installDialog.actionAttach",
+} as const;
+
 export function ExpertPackInstallDialog({
   slug,
   title,
@@ -38,6 +47,7 @@ export function ExpertPackInstallDialog({
   disabled: boolean;
   onClose: () => void;
 }) {
+  const { t } = useTranslation("expert");
   const [local] = useState(initialLocal);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -48,8 +58,8 @@ export function ExpertPackInstallDialog({
   const mutation = useMutation({
     action: "install",
     scope,
-    fallbackFailure: "专家包安装未完成。",
-    fallbackStart: "无法开始专家包安装。",
+    fallbackFailure: t("installDialog.fallbackFailure"),
+    fallbackStart: t("installDialog.fallbackStart"),
   });
   const {
     running,
@@ -81,19 +91,19 @@ export function ExpertPackInstallDialog({
     try {
       setPreview(await preparePackInstall(scope, slug, agents));
     } catch (e) {
-      setPrepareError(asAppError(e) ?? fallbackError("无法准备专家包安装。"));
+      setPrepareError(asAppError(e) ?? fallbackError(t("installDialog.prepareError")));
     } finally {
       setPreparing(false);
     }
   }
   const failure = prepareError ?? startError ?? error;
   const agentNames = (ids: string[]) =>
-    ids
-      .map(
+    joinNames(
+      ids.map(
         (id) =>
           inventory?.installTargets.find((a) => a.id === id)?.displayName ?? id,
-      )
-      .join("、");
+      ),
+    );
   return (
     <div
       className="modal-overlay"
@@ -111,15 +121,20 @@ export function ExpertPackInstallDialog({
         <div className="modal-head">
           <div>
             <h2 id="pack-install-title" className="modal-title">
-              {local ? "补齐安装" : "安装专家包"} · {title}
+              {t("installDialog.title", {
+                action: local ? t("install.topUp") : t("install.pack"),
+                name: title,
+              })}
             </h2>
-            <p className="modal-sub">安装到 {scopeLabel} · 工作流和全部成员</p>
+            <p className="modal-sub">
+              {t("installDialog.sub", { scope: scopeLabel })}
+            </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭专家包安装"
+            aria-label={t("installDialog.closeAria")}
             disabled={preparing || !mutation.canClose()}
             onClick={close}
           >
@@ -131,12 +146,11 @@ export function ExpertPackInstallDialog({
             <>
               {local ? (
                 <p className="notice">
-                  按本地安装快照补齐，保留当前干净成员。原目标：
-                  {agentNames(agents)}
+                  {t("installDialog.localNote", { names: agentNames(agents) })}
                 </p>
               ) : (
                 <fieldset disabled={preparing || !!preview || disabled}>
-                  <legend className="font-medium mb-2">选择 Agent</legend>
+                  <legend className="font-medium mb-2">{t("installDialog.selectAgents")}</legend>
                   <div className="flex flex-wrap gap-4">
                     {inventory?.installTargets.map((agent) => (
                       <label key={agent.id} className="flex items-center gap-2">
@@ -153,7 +167,7 @@ export function ExpertPackInstallDialog({
                           }
                         />
                         {agent.displayName}
-                        {agent.shared ? "（共享目录）" : ""}
+                        {agent.shared ? t("installDialog.sharedSuffix") : ""}
                       </label>
                     ))}
                   </div>
@@ -164,20 +178,23 @@ export function ExpertPackInstallDialog({
                   disabled={preparing || disabled || !agents.length}
                   onClick={() => void prepare()}
                 >
-                  {preparing ? "正在解析成员与检查冲突…" : "预览安装"}
+                  {preparing ? t("installDialog.preparing") : t("installDialog.preview")}
                 </Button>
               ) : (
                 <>
                   <p>
-                    目标：{scopeLabel} · {agentNames(preview.snapshot.agents)}
+                    {t("installDialog.targetsLine", {
+                      scope: scopeLabel,
+                      names: agentNames(preview.snapshot.agents),
+                    })}
                   </p>
                   <div className="pack-table-wrap">
                     <table className="pack-table">
                       <thead>
                         <tr>
-                          <th>skill / 完整来源</th>
-                          <th>采用版本</th>
-                          <th>操作</th>
+                          <th>{t("installDialog.colSkill")}</th>
+                          <th>{t("installDialog.colVersion")}</th>
+                          <th>{t("installDialog.colAction")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -192,27 +209,22 @@ export function ExpertPackInstallDialog({
                                 <small>
                                   {member
                                     ? `@${member.coordinate.namespace}/${member.coordinate.slug}`
-                                    : "专家包工作流入口"}
+                                    : t("installDialog.workflowEntryFallback")}
                                 </small>
                               </td>
                               <td>
-                                {item.version ?? "确认的工作流内容"}
+                                {item.version ?? t("installDialog.versionFallback")}
                                 {item.snapshotVersion &&
                                   item.version !== item.snapshotVersion && (
                                     <small>
-                                      快照版本：{item.snapshotVersion} ·
-                                      保留当前版本
+                                      {t("installDialog.snapshotVersionNote", {
+                                        version: item.snapshotVersion,
+                                      })}
                                     </small>
                                   )}
                               </td>
                               <td>
-                                {
-                                  {
-                                    install: "新增",
-                                    reuse: "复用",
-                                    attach: "补挂载",
-                                  }[item.action]
-                                }
+                                {t(ACTION_KEYS[item.action])}
                                 {item.missingAgents.length > 0 && (
                                   <small>
                                     {agentNames(item.missingAgents)}
@@ -227,18 +239,19 @@ export function ExpertPackInstallDialog({
                   </div>
                   <details open>
                     <summary>
-                      最终安装的工作流 · {preview.snapshot.workflowName}
+                      {t("installDialog.workflowFinal", {
+                        name: preview.snapshot.workflowName,
+                      })}
                     </summary>
                     <p className="text-sm text-muted-foreground">
-                      保留官方流程，补齐缺失的 name /
-                      description，并追加成员引用与本地 skill 名的对照。
+                      {t("installDialog.workflowNote")}
                     </p>
                     <pre className="pack-document">
                       {preview.snapshot.installedWorkflow}
                     </pre>
                   </details>
                   <details>
-                    <summary>官方工作流原文</summary>
+                    <summary>{t("installDialog.originalWorkflowLabel")}</summary>
                     <pre className="pack-document">
                       {preview.snapshot.originalWorkflow}
                     </pre>
@@ -251,7 +264,7 @@ export function ExpertPackInstallDialog({
                         void mutation.start(
                           taskEventDriver({
                             total: preview.items.length,
-                            message: "正在准备专家包…",
+                            message: t("installDialog.startMessage"),
                             launch: (onEvent) =>
                               startPackInstall(
                                 scope,
@@ -262,7 +275,7 @@ export function ExpertPackInstallDialog({
                         )
                       }
                     >
-                      确认安装
+                      {t("installDialog.confirm")}
                     </Button>
                     <Button
                       variant="outline"
@@ -272,7 +285,7 @@ export function ExpertPackInstallDialog({
                         mutation.reset();
                       }}
                     >
-                      重新预览
+                      {t("installDialog.repreview")}
                     </Button>
                   </div>
                 </>
@@ -298,7 +311,7 @@ export function ExpertPackInstallDialog({
               cancelling={cancelling}
               canCancel
               onCancel={() =>
-                void mutation.cancel("当前 skill 写入完成后停止后续项。")
+                void mutation.cancel(t("installDialog.cancelReason"))
               }
             />
           )}
@@ -318,10 +331,10 @@ export function ExpertPackInstallDialog({
                 testIdPrefix="expert-pack"
               />
               <p className="text-sm">
-                已完成的 skill 保留。缺失项可从本地快照重新预览补齐。
+                {t("installDialog.resultNote")}
               </p>
               <Button variant="outline" onClick={close}>
-                返回专家包
+                {t("installDialog.backToPack")}
               </Button>
             </>
           )}

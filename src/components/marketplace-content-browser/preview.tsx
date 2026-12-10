@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import type { SkillFileContent } from "../../lib/types";
 import { fileName, formatBytes, parentDir } from "../../lib/skill-content";
 import { Button } from "../ui/button";
@@ -10,6 +11,7 @@ export function VersionedFilePreview({ source, path, file, unavailable, notice, 
   source: VersionedSource; path: string; file: SkillFileContent | undefined;
   unavailable?: ReactNode; notice?: ReactNode; onNavigate: (path: string) => void;
 }) {
+  const { t } = useTranslation("marketplace");
   const [raw, setRaw] = useState(false);
   const fileLinks = useMemo(() => ({ baseDir: parentDir(path), onNavigate }), [path, onNavigate]);
   return <>
@@ -19,7 +21,7 @@ export function VersionedFilePreview({ source, path, file, unavailable, notice, 
         {file ? <span>{formatBytes(file.sizeBytes)}</span> : null}
         {file?.status === "ok" && file.kind === "markdown" ? (
           <Button variant="ghost" size="sm" aria-pressed={raw} onClick={() => setRaw((value) => !value)}>
-            {raw ? "返回渲染" : "查看原文"}
+            {raw ? t("content.showRendered") : t("content.showRaw")}
           </Button>
         ) : null}
       </div>
@@ -37,12 +39,16 @@ export function SkillFileBody({ source, file, raw, onToggleRaw, fileLinks, hideH
   source: VersionedSource; file: SkillFileContent; raw: boolean; onToggleRaw: () => void;
   fileLinks: { baseDir: string; onNavigate: (path: string) => void }; hideHead?: boolean;
 }) {
+  const { t } = useTranslation("marketplace");
   if (file.status === "too_large") {
-    return <p>文件超过 {formatBytes(file.limitBytes)} 预览上限，当前大小 {formatBytes(file.sizeBytes)}
-      {source === "clawhub" ? "，仅显示元数据。" : "。"}</p>;
+    return <p>
+      {source === "clawhub"
+        ? t("content.tooLargeMeta", { limit: formatBytes(file.limitBytes), size: formatBytes(file.sizeBytes) })
+        : t("content.tooLargePlain", { limit: formatBytes(file.limitBytes), size: formatBytes(file.sizeBytes) })}
+    </p>;
   }
-  if (file.status === "binary") return <p>此文件为二进制或非 UTF-8 文本，暂不支持预览。</p>;
-  if (file.status === "unreadable") return <p role="alert">{file.error ?? "无法读取该文件。"}</p>;
+  if (file.status === "binary") return <p>{t("content.binary")}</p>;
+  if (file.status === "unreadable") return <p role="alert">{file.error ?? t("content.unreadable")}</p>;
   return <>
     {hideHead ? null : (
       <div className="marketplace-detail-reading-tools">
@@ -51,7 +57,7 @@ export function SkillFileBody({ source, file, raw, onToggleRaw, fileLinks, hideH
           <span>{formatBytes(file.sizeBytes)}</span>
           {file.kind === "markdown" ? (
             <Button variant="ghost" size="sm" aria-pressed={raw} onClick={onToggleRaw}>
-              {raw ? "返回渲染" : "查看原文"}
+              {raw ? t("content.showRendered") : t("content.showRaw")}
             </Button>
           ) : null}
         </div>
@@ -62,7 +68,7 @@ export function SkillFileBody({ source, file, raw, onToggleRaw, fileLinks, hideH
     ) : file.kind === "markdown" && !raw ? (
       <SkillMarkdown content={file.content ?? ""} fileLinks={fileLinks} />
     ) : (
-      <pre className="content-text" role="region" aria-label={file.path + " 原文"} tabIndex={0}>{file.content}</pre>
+      <pre className="content-text" role="region" aria-label={t("content.rawAria", { path: file.path })} tabIndex={0}>{file.content}</pre>
     )}
   </>;
 }

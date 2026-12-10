@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { asAppError, fallbackError, listClawhubVersionFiles, readClawhubVersionFile } from "../../lib/api";
 import { clawhubKey, type ClawHubCoordinate } from "../../lib/clawhub";
 import { Button } from "../ui/button";
@@ -18,6 +19,7 @@ export interface ClawHubContentSource {
 export function ClawHubContent({ source, active, browser }: {
   source: ClawHubContentSource; active: boolean; browser: Browser;
 }) {
+  const { t } = useTranslation("marketplace");
   const { coordinate, version, canonicalUrl, changelog } = source;
   const listing = useQuery({
     queryKey: ["marketplace", "clawhub", "files", clawhubKey(coordinate), version],
@@ -41,39 +43,39 @@ export function ClawHubContent({ source, active, browser }: {
     void listing.refetch();
     if (hasSkillMd) void overview.refetch();
   }
-  const listingUnavailable = listing.isPending ? <p role="status">正在读取版本文件…</p>
+  const listingUnavailable = listing.isPending ? <p role="status">{t("clawhub.browser.loadingFiles")}</p>
     : listing.isError && !listing.data ? (
       <VersionError error={listing.error} canonicalUrl={canonicalUrl} pending={listing.isFetching} retry={refresh} />
     ) : undefined;
   const listingNotice = listing.isError ? (
-    <p className="marketplace-file-notice" role="status">文件列表刷新失败，保留上次内容。</p>
+    <p className="marketplace-file-notice" role="status">{t("clawhub.browser.listingRefreshFailed")}</p>
   ) : null;
 
-  return <section aria-label={"ClawHub 版本 v" + version}>
+  return <section aria-label={t("clawhub.browser.sectionAria", { version })}>
     <div className="marketplace-snapshot-notice">
-      <p>ClawHub 版本 v{version} 的打包内容</p>
-      <p>浏览内容不保证与将来安装时重新解析的内容完全一致；安装以实际下载内容为准。</p>
-      {listing.data ? <p>许可证：{listing.data.license ?? "未提供"}</p> : null}
-      <p>解析引用：v{version}（ClawHub archive 版本；安装按确认时的 latest 版本解析）</p>
-      <Button variant="ghost" size="sm" disabled={listing.isFetching} onClick={refresh}>刷新版本内容</Button>
+      <p>{t("clawhub.browser.packNotice", { version })}</p>
+      <p>{t("clawhub.browser.browseNote")}</p>
+      {listing.data ? <p>{t("clawhub.browser.licenseLine", { license: listing.data.license ?? t("clawhub.browser.notProvided") })}</p> : null}
+      <p>{t("clawhub.browser.refLine", { version })}</p>
+      <Button variant="ghost" size="sm" disabled={listing.isFetching} onClick={refresh}>{t("clawhub.browser.refresh")}</Button>
     </div>
     {versionChangelog ? (
-      <section className="marketplace-detail-overview" aria-label="版本更新说明">
-        <h2 className="text-[15px] font-medium">更新说明</h2>
-        <pre className="content-text" role="region" aria-label="版本更新说明原文" tabIndex={0}>{versionChangelog}</pre>
+      <section className="marketplace-detail-overview" aria-label={t("clawhub.browser.changelogAria")}>
+        <h2 className="text-[15px] font-medium">{t("clawhub.browser.changelogHeading")}</h2>
+        <pre className="content-text" role="region" aria-label={t("clawhub.browser.changelogRawAria")} tabIndex={0}>{versionChangelog}</pre>
       </section>
     ) : null}
     <ContentTabs browser={browser}
       overview={
-        <section className="marketplace-detail-overview" aria-label={"版本 v" + version + " 概述"}>
+        <section className="marketplace-detail-overview" aria-label={t("clawhub.browser.overviewAria", { version })}>
           {listingUnavailable ?? <>
             {listingNotice}
-            {!hasSkillMd ? <p role="status">该版本未提供 SKILL.md，可在「文件」中查看该版本的其他文件。</p>
-              : overview.isPending ? <p role="status">正在读取 SKILL.md…</p>
+            {!hasSkillMd ? <p role="status">{t("clawhub.browser.noSkillMd")}</p>
+              : overview.isPending ? <p role="status">{t("clawhub.browser.readingSkillMd")}</p>
               : overview.isError && !overview.data ? (
                 <VersionError error={overview.error} canonicalUrl={canonicalUrl} pending={overview.isFetching} retry={refresh} />
               ) : overview.data ? <>
-                {overview.isError ? <p className="marketplace-file-notice" role="status">SKILL.md 刷新失败，保留上次内容。</p> : null}
+                {overview.isError ? <p className="marketplace-file-notice" role="status">{t("clawhub.browser.skillMdRefreshFailed")}</p> : null}
                 <SkillFileBody source="clawhub" file={overview.data} raw={browser.raw}
                   onToggleRaw={browser.toggleRaw} fileLinks={fileLinks} />
               </> : null}
@@ -83,11 +85,11 @@ export function ClawHubContent({ source, active, browser }: {
       files={listingUnavailable ?? (
         <div className="marketplace-files">
           <div className="marketplace-files-summary">
-            <span>版本 v{version}{listing.data ? " · " + files.length + " 个文件" : ""}</span>
-            <span>只读预览</span>
+            <span>{t("clawhub.browser.filesTitle", { version })}{listing.data ? t("clawhub.browser.fileCount", { num: files.length }) : ""}</span>
+            <span>{t("clawhub.browser.readOnly")}</span>
           </div>
           {listingNotice}
-          {files.length === 0 ? <p className="marketplace-file-notice">此版本没有可浏览的文件。</p> : (
+          {files.length === 0 ? <p className="marketplace-file-notice">{t("clawhub.browser.noFiles")}</p> : (
             <BrowserFileLayout browser={browser} files={files} path={path}>
               <ClawHubFile source={source} path={path} exists={files.some((file) => file.path === path)}
                 onNavigate={browser.navigate} />
@@ -102,6 +104,7 @@ export function ClawHubContent({ source, active, browser }: {
 function ClawHubFile({ source, path, exists, onNavigate }: {
   source: ClawHubContentSource; path: string; exists: boolean; onNavigate: (path: string) => void;
 }) {
+  const { t } = useTranslation("marketplace");
   const { coordinate, version, canonicalUrl } = source;
   const query = useQuery({
     queryKey: ["marketplace", "clawhub", "file", clawhubKey(coordinate), version, path],
@@ -111,29 +114,30 @@ function ClawHubFile({ source, path, exists, onNavigate }: {
   return <VersionedFilePreview source="clawhub" path={path} file={query.data} onNavigate={onNavigate}
     unavailable={!exists ? (
       <div className="notice">
-        <p role="status">此版本中没有该文件，请从文件树选择其他文件。</p>
-        <OfficialLink url={canonicalUrl} label="ClawHub 页面" />
+        <p role="status">{t("clawhub.browser.missingFile")}</p>
+        <OfficialLink url={canonicalUrl} label={t("clawhub.browser.pageLink")} />
       </div>
-    ) : query.isPending ? <p role="status">正在读取文件…</p>
+    ) : query.isPending ? <p role="status">{t("clawhub.browser.readingFile")}</p>
       : query.isError && !query.data ? (
         <div className="marketplace-file-notice" role="alert">
-          <p>无法读取该文件。</p>
-          <MutationError alertRole={false} error={asAppError(query.error) ?? fallbackError("ClawHub 文件读取失败。")} />
-          <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>重试读取文件</Button>
-          <OfficialLink url={canonicalUrl} label="ClawHub 页面" />
+          <p>{t("clawhub.browser.cannotReadFile")}</p>
+          <MutationError alertRole={false} error={asAppError(query.error) ?? fallbackError(t("clawhub.browser.readFailed"))} />
+          <Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>{t("clawhub.browser.retryFile")}</Button>
+          <OfficialLink url={canonicalUrl} label={t("clawhub.browser.pageLink")} />
         </div>
       ) : undefined}
-    notice={query.isError ? <p className="marketplace-file-notice" role="status">文件刷新失败，保留上次内容。</p> : null}
+    notice={query.isError ? <p className="marketplace-file-notice" role="status">{t("clawhub.browser.fileRefreshFailed")}</p> : null}
   />;
 }
 
 function VersionError({ error, canonicalUrl, pending, retry }: {
   error: unknown; canonicalUrl: string; pending: boolean; retry: () => void;
 }) {
+  const { t } = useTranslation("marketplace");
   return <div className="notice" role="alert">
-    <p>无法读取该版本内容。</p>
-    <MutationError alertRole={false} error={asAppError(error) ?? fallbackError("ClawHub 暂未返回该版本。")} />
-    <Button variant="outline" size="sm" disabled={pending} onClick={retry}>重试版本内容</Button>
-    <OfficialLink url={canonicalUrl} label="ClawHub 页面" />
+    <p>{t("clawhub.browser.cannotReadVersion")}</p>
+    <MutationError alertRole={false} error={asAppError(error) ?? fallbackError(t("clawhub.browser.versionMissing"))} />
+    <Button variant="outline" size="sm" disabled={pending} onClick={retry}>{t("clawhub.browser.retryVersion")}</Button>
+    <OfficialLink url={canonicalUrl} label={t("clawhub.browser.pageLink")} />
   </div>;
 }

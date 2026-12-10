@@ -1,4 +1,5 @@
 import { memo, useMemo, type ReactElement, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { openExternalUrl } from "../lib/api";
@@ -148,17 +149,18 @@ function ImageNote({
   note: string;
   onOpen?: () => void;
 }) {
+  const { t } = useTranslation("detail");
   return (
     <span className="my-1 inline-flex flex-wrap items-center gap-1 rounded-sm border border-border bg-raised px-1.5 py-0.5 text-[12px] text-muted-foreground">
-      <span>图片：{label}</span>
-      <span>（{note}）</span>
+      <span>{t("content.image.label", { label })}</span>
+      <span>{t("content.image.note", { note })}</span>
       {onOpen ? (
         <button
           type="button"
           className="text-primary underline underline-offset-2 hover:text-primary/80"
           onClick={onOpen}
         >
-          打开文件
+          {t("content.image.openFile")}
         </button>
       ) : null}
     </span>
@@ -174,18 +176,19 @@ function InternalImage({
   alt: string;
   internalLinks: SkillInternalLinks;
 }) {
+  const { t } = useTranslation("detail");
   const path = resolveSkillRelativePath(internalLinks.baseDir, src);
   const query = useSkillFileQuery(
     internalLinks.scope,
     internalLinks.skillId,
     path,
   );
-  const label = alt || "未命名图片";
+  const label = alt || t("content.image.unnamed");
   if (!path) {
-    return <ImageNote label={label} note="图片路径不在 skill 内" />;
+    return <ImageNote label={label} note={t("content.image.outsideSkill")} />;
   }
   if (query.isPending) {
-    return <ImageNote label={label} note="正在加载图片…" />;
+    return <ImageNote label={label} note={t("content.image.loading")} />;
   }
   const data = query.data;
   if (data?.status === "ok" && data.dataUrl) {
@@ -203,17 +206,17 @@ function InternalImage({
           className="md-image-open"
           onClick={() => internalLinks.onNavigate(path)}
         >
-          在内容中打开
+          {t("content.image.openInContent")}
         </button>
       </span>
     );
   }
   const note =
     data?.status === "too_large"
-      ? `图片超过 ${formatBytes(data.limitBytes)} 上限`
+      ? t("content.image.tooLarge", { limit: formatBytes(data.limitBytes) })
       : data?.status === "unreadable"
-        ? "图片读取失败"
-        : "本地图片未加载";
+        ? t("content.image.unreadable")
+        : t("content.image.localMissing");
   return (
     <ImageNote
       label={label}
@@ -244,6 +247,7 @@ export const SkillMarkdown = memo(function SkillMarkdown({
   internalLinks,
   fileLinks,
 }: SkillMarkdownProps) {
+  const { t } = useTranslation("detail");
   const open = onOpenUrl ?? openExternal;
   // A stable component map keeps ReactMarkdown from remounting every node when
   // an unrelated parent re-render happens (e.g. typing in the search box).
@@ -261,13 +265,13 @@ export const SkillMarkdown = memo(function SkillMarkdown({
       ),
       img: ({ src, alt }) => {
         const url = typeof src === "string" ? src : "";
-        const label = alt?.trim() || "未命名图片";
+        const label = alt?.trim() || t("content.image.unnamed");
         if (isHttpsUrl(url)) {
           return (
             <span className="my-1 inline-flex flex-wrap items-center gap-1 rounded-sm border border-border bg-raised px-1.5 py-0.5 text-[12px] text-muted-foreground">
-              <span>图片：{label}</span>
+              <span>{t("content.image.label", { label })}</span>
               <SafeLink href={url} onOpen={open}>
-                打开图片
+                {t("content.image.openImage")}
               </SafeLink>
             </span>
           );
@@ -283,21 +287,27 @@ export const SkillMarkdown = memo(function SkillMarkdown({
         }
         const filePath = fileLinks ? resolveSkillRelativePath(fileLinks.baseDir, url) : null;
         if (fileLinks && filePath) {
-          return <ImageNote label={label} note="包内图片" onOpen={() => fileLinks.onNavigate(filePath)} />;
+          return (
+            <ImageNote
+              label={label}
+              note={t("content.image.bundled")}
+              onOpen={() => fileLinks.onNavigate(filePath)}
+            />
+          );
         }
         return (
           <ImageNote
             label={label}
             note={
               /^https?:\/\//i.test(url)
-                ? "远程图片未加载"
-                : "本地图片未加载"
+                ? t("content.image.remoteMissing")
+                : t("content.image.localMissing")
             }
           />
         );
       },
     }),
-    [open, internalLinks, fileLinks],
+    [open, internalLinks, fileLinks, t],
   );
 
   return (

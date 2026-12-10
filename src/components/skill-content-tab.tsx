@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   memo,
   useCallback,
@@ -69,6 +70,7 @@ export const SkillContentTab = memo(function SkillContentTab({
   skillId,
   frontmatterWarning,
 }: SkillContentTabProps) {
+  const { t } = useTranslation("detail");
   const queryClient = useQueryClient();
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -142,7 +144,7 @@ export const SkillContentTab = memo(function SkillContentTab({
       if (kind === "folder") await openSkillFolder(skillId, scope);
       else await openSkillFile(skillId, selectedPath as string, scope);
     } catch (error) {
-      setActionError(asAppError(error) ?? fallbackError("未知错误"));
+      setActionError(asAppError(error) ?? fallbackError(t("content.unknownError")));
     } finally {
       setPendingAction(null);
     }
@@ -163,7 +165,7 @@ export const SkillContentTab = memo(function SkillContentTab({
             className={cn("size-4", refreshing && "animate-spin")}
             aria-hidden="true"
           />
-          刷新
+          {t("content.refresh")}
         </Button>
         <span className="flex-1" />
         <Button
@@ -177,7 +179,7 @@ export const SkillContentTab = memo(function SkillContentTab({
           ) : (
             <FolderOpen aria-hidden="true" />
           )}
-          在 Finder 中查看
+          {t("content.revealFinder")}
         </Button>
         <Button
           variant="outline"
@@ -190,7 +192,7 @@ export const SkillContentTab = memo(function SkillContentTab({
           ) : (
             <FileText aria-hidden="true" />
           )}
-          用默认应用打开
+          {t("content.openDefault")}
         </Button>
       </div>
 
@@ -211,7 +213,7 @@ export const SkillContentTab = memo(function SkillContentTab({
       ) : null}
 
       <div className="content-body">
-        <nav className="content-tree" aria-label="文件树">
+        <nav className="content-tree" aria-label={t("content.treeAria")}>
           {rootQuery.data ? (
             <p
               className="content-tree-root mono"
@@ -265,13 +267,14 @@ function SkillTree({
   onToggleDir: (path: string) => void;
   onSelectFile: (path: string) => void;
 }) {
+  const { t } = useTranslation("detail");
   if (rootQuery.isPending) {
-    return <TreeState loading text="正在读取目录…" />;
+    return <TreeState loading text={t("content.loadingDir")} />;
   }
   if (rootQuery.error) {
     return (
       <TreeState
-        error={asAppError(rootQuery.error) ?? fallbackError("无法读取目录。")}
+        error={asAppError(rootQuery.error) ?? fallbackError(t("content.dirReadFailed"))}
         onRetry={() => void rootQuery.refetch()}
       />
     );
@@ -279,7 +282,7 @@ function SkillTree({
   const listing = rootQuery.data;
   if (!listing) return null;
   if (listing.entries.length === 0) {
-    return <p className="content-tree-note">此 skill 目录为空。</p>;
+    return <p className="content-tree-note">{t("content.emptyDirNote")}</p>;
   }
   return (
     <>
@@ -300,7 +303,7 @@ function SkillTree({
       </ul>
       {listing.truncated ? (
         <p className="content-tree-note">
-          已显示前 {listing.maxEntries} 项
+          {t("content.maxEntries", { num: listing.maxEntries })}
         </p>
       ) : null}
     </>
@@ -326,6 +329,7 @@ function SkillTreeEntry({
   onToggleDir: (path: string) => void;
   onSelectFile: (path: string) => void;
 }) {
+  const { t } = useTranslation("detail");
   if (entry.kind === "dir") {
     return (
       <SkillTreeDir
@@ -349,8 +353,8 @@ function SkillTreeEntry({
       : File;
   const title = disabled
     ? entry.kind === "broken"
-      ? "符号链接目标缺失"
-      : "符号链接指向 skill 目录之外"
+      ? t("content.symlinkMissing")
+      : t("content.symlinkOutside")
     : entry.path;
   return (
     <li>
@@ -373,7 +377,7 @@ function SkillTreeEntry({
         {entry.symlink ? (
           <>
             <Link2 className="tree-link" aria-hidden="true" />
-            <span className="sr-only">（符号链接）</span>
+            <span className="sr-only">{t("content.symlinkSr")}</span>
           </>
         ) : null}
         {entry.sizeBytes !== null ? (
@@ -406,6 +410,7 @@ function SkillTreeDir({
   const isOpen = expanded.has(entry.path);
   const listing = useSkillDirQuery(scope, skillId, entry.path, isOpen);
   const expandable = entry.expandable || isOpen;
+  const { t } = useTranslation("detail");
   return (
     <li>
       <button
@@ -418,7 +423,7 @@ function SkillTreeDir({
         aria-expanded={expandable ? isOpen : undefined}
         aria-disabled={expandable ? undefined : true}
         disabled={!expandable}
-        title={expandable ? entry.path : "已达到最大目录层级"}
+        title={expandable ? entry.path : t("content.maxDepthTitle")}
         onClick={() => {
           if (expandable) onToggleDir(entry.path);
         }}
@@ -441,18 +446,18 @@ function SkillTreeDir({
         {entry.symlink ? (
           <>
             <Link2 className="tree-link" aria-hidden="true" />
-            <span className="sr-only">（符号链接）</span>
+            <span className="sr-only">{t("content.symlinkSr")}</span>
           </>
         ) : null}
       </button>
       {isOpen ? (
         listing.isPending ? (
-          <TreeState loading indent={depth + 1} text="读取中…" />
+          <TreeState loading indent={depth + 1} text={t("content.reading")} />
         ) : listing.error ? (
           <TreeState
             indent={depth + 1}
             error={
-              asAppError(listing.error) ?? fallbackError("无法读取该目录。")
+              asAppError(listing.error) ?? fallbackError(t("content.subdirReadFailed"))
             }
             onRetry={() => void listing.refetch()}
           />
@@ -462,7 +467,7 @@ function SkillTreeDir({
               className="content-tree-note"
               style={{ paddingLeft: 8 + (depth + 1) * 12 + 24 }}
             >
-              空目录
+              {t("content.emptyDir")}
             </p>
           ) : (
             <>
@@ -486,7 +491,7 @@ function SkillTreeDir({
                   className="content-tree-note"
                   style={{ paddingLeft: 8 + (depth + 1) * 12 + 24 }}
                 >
-                  已显示前 {listing.data.maxEntries} 项
+                  {t("content.maxEntries", { num: listing.data.maxEntries })}
                 </p>
               ) : null}
             </>
@@ -510,6 +515,7 @@ function TreeState({
   onRetry?: () => void;
   indent?: number;
 }) {
+  const { t } = useTranslation("detail");
   if (loading) {
     return (
       <p
@@ -526,7 +532,7 @@ function TreeState({
       className="content-tree-note"
       style={{ paddingLeft: 8 + indent * 12 + 24 }}
     >
-      <p className="text-destructive">{error?.message ?? "读取失败。"}</p>
+      <p className="text-destructive">{error?.message ?? t("content.readFailed")}</p>
       {error?.hint ? <p>{error.hint}</p> : null}
       {onRetry ? (
         <button
@@ -534,7 +540,7 @@ function TreeState({
           className="text-primary underline underline-offset-2 hover:text-primary/80"
           onClick={onRetry}
         >
-          重试
+          {t("content.retry")}
         </button>
       ) : null}
     </div>
@@ -562,6 +568,7 @@ function SkillFilePreview({
   onOpenFile: () => void;
   openingFile: boolean;
 }) {
+  const { t } = useTranslation("detail");
   const query = useSkillFileQuery(scope, skillId, path);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
 
@@ -569,9 +576,9 @@ function SkillFilePreview({
     return (
       <div className="content-empty">
         <FileText className="size-5" aria-hidden="true" />
-        <p>从左侧选择文件查看内容</p>
+        <p>{t("content.pickFile")}</p>
         <p className="text-[12px]">
-          SKILL.md 默认打开；references、scripts、assets 等其他文件同样只读。
+          {t("content.readOnlyNote")}
         </p>
       </div>
     );
@@ -606,8 +613,8 @@ function SkillFilePreview({
             variant="ghost"
             size="icon"
             className="size-6"
-            aria-label={copied ? "已复制路径" : "复制路径"}
-            title={copied ? "已复制" : "复制路径"}
+            aria-label={copied ? t("content.copyPathDone") : t("content.copyPath")}
+            title={copied ? t("content.copied") : t("content.copyPath")}
             onClick={() => void copyPath()}
           >
             {copied ? (
@@ -622,7 +629,7 @@ function SkillFilePreview({
           {data?.kind === "markdown" && data.status === "ok" ? (
             <div
               role="group"
-              aria-label="Markdown 显示方式"
+              aria-label={t("content.mdViewAria")}
               className="flex items-center gap-1"
             >
               <Button
@@ -632,7 +639,7 @@ function SkillFilePreview({
                 className="h-7 px-2 text-[12px]"
                 onClick={() => onViewChange("rendered")}
               >
-                渲染
+                {t("content.rendered")}
               </Button>
               <Button
                 size="sm"
@@ -641,7 +648,7 @@ function SkillFilePreview({
                 className="h-7 px-2 text-[12px]"
                 onClick={() => onViewChange("raw")}
               >
-                原文
+                {t("content.raw")}
               </Button>
             </div>
           ) : null}
@@ -655,14 +662,14 @@ function SkillFilePreview({
             className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"
           >
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            正在读取文件…
+            {t("content.readingFile")}
           </p>
         ) : query.error ? (
           <div role="alert" className="notice" data-tone="negative">
             <div>
-              <p className="font-medium">文件读取失败</p>
+              <p className="font-medium">{t("content.fileReadFailed")}</p>
               <p className="mt-0.5">
-                {asAppError(query.error)?.message ?? "未知错误"}
+                {asAppError(query.error)?.message ?? t("content.unknownError")}
               </p>
               <Button
                 variant="outline"
@@ -671,7 +678,7 @@ function SkillFilePreview({
                 onClick={() => void query.refetch()}
                 disabled={query.isFetching}
               >
-                重试读取
+                {t("content.retryRead")}
               </Button>
             </div>
           </div>
@@ -720,6 +727,7 @@ function FileBody({
   onOpenFile: () => void;
   openingFile: boolean;
 }) {
+  const { t } = useTranslation("detail");
   const internalLinks = useMemo(
     () => ({ scope, skillId, baseDir, onNavigate }),
     [scope, skillId, baseDir, onNavigate],
@@ -729,8 +737,8 @@ function FileBody({
     return (
       <FileState
         tone="warning"
-        title={`文件超过 ${formatBytes(data.limitBytes)} 上限`}
-        detail={`当前大小 ${formatBytes(data.sizeBytes)}，未加载内容。`}
+        title={t("content.tooLargeTitle", { limit: formatBytes(data.limitBytes) })}
+        detail={t("content.tooLargeDetail", { size: formatBytes(data.sizeBytes) })}
         onOpenFile={onOpenFile}
         openingFile={openingFile}
       />
@@ -740,8 +748,8 @@ function FileBody({
     return (
       <FileState
         tone="warning"
-        title="该文件不是 UTF-8 文本"
-        detail={`大小 ${formatBytes(data.sizeBytes)}；使用默认应用查看。`}
+        title={t("content.notUtf8Title")}
+        detail={t("content.notUtf8Detail", { size: formatBytes(data.sizeBytes) })}
         onOpenFile={onOpenFile}
         openingFile={openingFile}
       />
@@ -751,11 +759,11 @@ function FileBody({
     return (
       <div role="alert" className="notice" data-tone="negative">
         <div>
-          <p className="font-medium">无法读取该文件</p>
-          <p className="mt-0.5">{data.error ?? "未知错误"}</p>
+          <p className="font-medium">{t("content.cannotRead")}</p>
+          <p className="mt-0.5">{data.error ?? t("content.unknownError")}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={onRetry}>
-              重试读取
+              {t("content.retryRead")}
             </Button>
             <Button
               variant="outline"
@@ -763,7 +771,7 @@ function FileBody({
               disabled={openingFile}
               onClick={onOpenFile}
             >
-              用默认应用打开
+              {t("content.openDefault")}
             </Button>
           </div>
         </div>
@@ -783,8 +791,8 @@ function FileBody({
     ) : (
       <FileState
         tone="warning"
-        title="图片未加载"
-        detail="没有可显示的数据。"
+        title={t("content.imageNotLoaded")}
+        detail={t("content.imageDataMissing")}
         onOpenFile={onOpenFile}
         openingFile={openingFile}
       />
@@ -797,7 +805,7 @@ function FileBody({
       <>
         {frontmatterWarning && path === "SKILL.md" ? (
           <div className="notice mb-2" data-tone="warning">
-            渲染视图可能无法完整隐藏 frontmatter：解析失败，原文可查看完整内容。
+            {t("content.frontmatterNote")}
           </div>
         ) : null}
         {view === "raw" ? (
@@ -831,6 +839,7 @@ function FileState({
   onOpenFile: () => void;
   openingFile: boolean;
 }) {
+  const { t } = useTranslation("detail");
   return (
     <div className="notice" data-tone={tone}>
       <div>
@@ -844,7 +853,7 @@ function FileState({
           onClick={onOpenFile}
         >
           <AlertTriangle className="size-4" aria-hidden="true" />
-          用默认应用打开
+          {t("content.openDefault")}
         </Button>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, File, FileText, Folder, FolderOpen, ImageIcon } from "lucide-react";
 import type { MarketplaceFileEntry } from "../../lib/marketplace";
 import type { MarketplaceSourceId } from "../../lib/skills-sh";
@@ -67,11 +68,12 @@ function useBrowser(kind: MarketplaceSourceId) {
 export function ContentTabs({ browser, overview, files }: {
   browser: Browser; overview: ReactNode; files: ReactNode;
 }) {
+  const { t } = useTranslation("marketplace");
   const { kind, prefix, tab, tabsRef, activate } = browser;
   const snapshot = kind === "skills-sh";
   return <>
     <div ref={tabsRef} className="marketplace-detail-tabs" role="tablist"
-      aria-label={kind === "clawhub" ? "ClawHub 版本内容" : "市场详情内容"}
+      aria-label={kind === "clawhub" ? t("content.contentAriaNative") : t("content.contentAria")}
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
         event.preventDefault();
@@ -83,7 +85,7 @@ export function ContentTabs({ browser, overview, files }: {
         <button key={value} type={snapshot ? undefined : "button"} role="tab" id={prefix + "-tab-" + value}
           aria-controls={snapshot ? "skills-sh-content" : prefix + "-panel-" + value}
           aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => activate(value)}>
-          {value === "overview" ? "概述" : "文件"}
+          {value === "overview" ? t("content.tabOverview") : t("content.tabFiles")}
         </button>
       ))}
     </div>
@@ -107,12 +109,13 @@ export function ContentTabs({ browser, overview, files }: {
 export function BrowserFileLayout({ browser, files, path, showTree = true, children }: {
   browser: Browser; files: MarketplaceFileEntry[]; path: string; showTree?: boolean; children: ReactNode;
 }) {
+  const { t } = useTranslation("marketplace");
   const nodes = useMemo(() => fileTree(files), [files]);
   return <div className={showTree ? "marketplace-files-body" : "marketplace-detail-overview"}>
-    {showTree ? <nav className="marketplace-file-tree" aria-label={browser.kind === "clawhub" ? "ClawHub 文件树" : "市场文件树"}>
+    {showTree ? <nav className="marketplace-file-tree" aria-label={browser.kind === "clawhub" ? t("content.treeAriaNative") : t("content.treeAria")}>
       <Tree nodes={nodes} browser={browser} selectedPath={path} />
     </nav> : null}
-    <div ref={browser.previewRef} className="marketplace-file-preview" role="region" tabIndex={-1} aria-label="文件预览">
+    <div ref={browser.previewRef} className="marketplace-file-preview" role="region" tabIndex={-1} aria-label={t("content.previewAria")}>
       {children}
     </div>
   </div>;

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { useInventoryQuery } from "../hooks/use-inventory";
 import { useEnvironmentQuery } from "../hooks/use-environment";
@@ -8,6 +9,7 @@ import {
   computeUpdateSummary,
   selectUpdateDialog,
 } from "../lib/update-view";
+import { joinNames } from "../i18n/format";
 import type { AgentView } from "../lib/agents";
 import { hidesLegacyMountTargets, withoutLegacyIds } from "../lib/agents";
 import type { ScopeId, ProjectEntry, UpdateViewSkill } from "../lib/types";
@@ -48,6 +50,7 @@ function SkillScope({
   disabled,
   inherited = false,
 }: Props & { inherited?: boolean }) {
+  const { t } = useTranslation("app");
   const client = useQueryClient();
   const inventory = useInventoryQuery(
     scope,
@@ -82,7 +85,9 @@ function SkillScope({
       ? agent.attachmentIds
       : withoutLegacyIds(agent.attachmentIds);
   const scopeLabel =
-    scope === "global" ? "全局" : `项目 · ${project?.displayName}`;
+    scope === "global"
+      ? t("globalScope")
+      : t("projectScope", { name: project?.displayName ?? "" });
   const blocked = disabled || running || inventory.isError;
   function batchAction(
     action: BatchSelection["action"],
@@ -103,11 +108,14 @@ function SkillScope({
     else batchAction("uninstall_agents", skill);
   }
   return (
-    <section className="agent-skill-scope" aria-label={`${scopeLabel} Skills`}>
+    <section
+      className="agent-skill-scope"
+      aria-label={t("agentSkills.scopeAria", { label: scopeLabel })}
+    >
       <div className="agent-resource-toolbar">
         <h3>
           {scopeLabel}
-          {inherited ? "来源" : " Skills"}
+          {inherited ? t("agentSkills.headingSource") : t("agentSkills.headingSkills")}
         </h3>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -116,7 +124,7 @@ function SkillScope({
             disabled={blocked || check.isPending}
             onClick={() => check.mutate()}
           >
-            {check.isPending ? "正在检查…" : "检查更新"}
+            {check.isPending ? t("agentSkills.checkBusy") : t("agentSkills.check")}
           </Button>
           <Button
             size="sm"
@@ -124,32 +132,31 @@ function SkillScope({
             disabled={blocked}
             onClick={() => setShowAvailable(!showAvailable)}
           >
-            {showAvailable ? "仅显示当前 Agent" : "挂载已有 Skill"}
+            {showAvailable
+              ? t("agentSkills.toggleAvailable")
+              : t("agentSkills.toggleAttached")}
           </Button>
           <Button
             size="sm"
             disabled={blocked || !environment.data?.cli.available}
             onClick={() => setInstall(true)}
           >
-            安装 Skill{inherited ? "到全局" : ""}
+            {inherited ? t("agentSkills.installGlobal") : t("agentSkills.install")}
           </Button>
         </div>
       </div>
       {inherited && (
-        <p className="notice">
-          以下操作以全局 Skill 为目标。同名项目 Skill
-          的生效关系由宿主决定，当前标为未知。
-        </p>
+        <p className="notice">{t("agentSkills.inheritedNote")}</p>
       )}
       {inventory.isError && (
         <p role="alert">
-          无法读取 {scopeLabel} Skills。
+          {t("agentSkills.readError", { label: scopeLabel })}
           <Button variant="ghost" onClick={() => void inventory.refetch()}>
-            重试
+            {t("agentSkills.retry")}
           </Button>
         </p>
       )}
-      {inventory.isPending && <p role="status">正在读取 Skills…</p>}
+      {inventory.isPending && <p role="status">{t("agentSkills.loading")}</p>}
       {check.error && <p role="alert">{check.error.message}</p>}
       {visible.map((skill) => {
         const attached = belongs(skill);
@@ -178,15 +185,21 @@ function SkillScope({
               ))}
               {shared && (
                 <p>
-                  共用技能目录，完整卸载影响{" "}
-                  {skill.attachments.map((a) => a.agentName).join("、")}。
+                  {t("agentSkills.sharedNote", {
+                    names: joinNames(
+                      skill.attachments.map((a) => a.agentName),
+                    ),
+                  })}
                 </p>
               )}
               {skill.management === "managed" &&
                 skill.attachments.length > 1 && (
                   <p>
-                    更新共享内容会影响{" "}
-                    {skill.attachments.map((a) => a.agentName).join("、")}。
+                    {t("agentSkills.multiNote", {
+                      names: joinNames(
+                        skill.attachments.map((a) => a.agentName),
+                      ),
+                    })}
                   </p>
                 )}
             </div>
@@ -198,7 +211,7 @@ function SkillScope({
                   disabled={blocked}
                   onClick={() => batchAction("attach", skill)}
                 >
-                  挂载到 {agent.displayName}
+                  {t("agentSkills.attachTo", { name: agent.displayName })}
                 </Button>
               )}
               {inherited && attached && (
@@ -208,7 +221,7 @@ function SkillScope({
                   disabled={blocked}
                   onClick={() => batchAction("copy_to_project", skill)}
                 >
-                  复制到项目
+                  {t("agentSkills.copyToProject")}
                 </Button>
               )}
               {skill.management === "managed" && (
@@ -218,7 +231,7 @@ function SkillScope({
                   disabled={blocked}
                   onClick={() => setUpdateId(skill.name)}
                 >
-                  更新{inherited ? "全局 Skill" : ""}
+                  {inherited ? t("agentSkills.updateGlobal") : t("agentSkills.update")}
                 </Button>
               )}
               {attached && (
@@ -229,8 +242,8 @@ function SkillScope({
                   onClick={() => remove(skill)}
                 >
                   {shared
-                    ? "从所有 Agent 完整卸载"
-                    : `从 ${agent.displayName} 移除`}
+                    ? t("agentSkills.uninstallAll")
+                    : t("agentSkills.removeFrom", { name: agent.displayName })}
                 </Button>
               )}
             </div>
@@ -238,7 +251,9 @@ function SkillScope({
         );
       })}
       {!inventory.isPending && visible.length === 0 && (
-        <p className="empty-state">此来源尚无 {agent.displayName} 的 Skill。</p>
+        <p className="empty-state">
+          {t("agentSkills.empty", { name: agent.displayName })}
+        </p>
       )}
       {detail && (
         <div className="agent-skill-detail">

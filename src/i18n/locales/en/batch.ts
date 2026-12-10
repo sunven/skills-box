@@ -154,4 +154,22 @@ export const batch = {
   error: {
     pickFolderFailed: "Could not choose the project directory.",
   },
+  staleRecords: {
+    title: "Handle stale install records",
+    sub: "{{label}} · {{records}} records · {{chosen}} selected",
+    closeAria: "Close stale records",
+    intro:
+      "Cleaning records removes leftover install records; restoring a skill reinstalls it from its original source. Select records to preview the operation.",
+    loading: "Reading the full list…",
+    readError: "Could not read stale records.",
+    reload: "Reload",
+    selectAllAria: "Select all stale records",
+    selectAll: "Select all {{num}} records",
+    selectRecordAria: "Select record {{name}}",
+    sourceMissing: "Source not recorded",
+    cleanBlocked: "Cannot clean: {{reason}}",
+    restoreBlocked: "Cannot restore: {{reason}}",
+    empty: "This scope has no stale install records.",
+    foot: "{{num}} selected · preview first, then confirm",
+  },
 } as const satisfies Catalog<typeof zhCN.batch>;

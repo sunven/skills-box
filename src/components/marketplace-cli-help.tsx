@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { getMarketplaceCli, openExternalUrl } from "../lib/api";
 import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
 
 export function MarketplaceCliHelp({ onReady }: { onReady?: () => void }) {
+  const { t } = useTranslation("marketplace");
   const cli = useQuery({
     queryKey: ["marketplace", "cli"],
     queryFn: getMarketplaceCli,
@@ -13,7 +15,7 @@ export function MarketplaceCliHelp({ onReady }: { onReady?: () => void }) {
   return (
     <div className="panel-well space-y-2" aria-label="SkillHub CLI">
       <p className="font-medium">SkillHub CLI</p>
-      {cli.isFetching ? <p role="status">正在检测 SkillHub CLI…</p> : null}
+      {cli.isFetching ? <p role="status">{t("cliHelp.checking")}</p> : null}
       {cli.data?.available ? (
         <p>
           {cli.data.version} · {cli.data.path}
@@ -21,10 +23,8 @@ export function MarketplaceCliHelp({ onReady }: { onReady?: () => void }) {
       ) : (
         <>
           <MutationError error={cli.data?.error ?? null} />
-          <p className="text-sm">
-            安装和更新需要 SkillHub CLI。请在终端执行安装命令，然后重新检测。
-          </p>
-          <p className="text-xs">仅安装 CLI</p>
+          <p className="text-sm">{t("cliHelp.installNote")}</p>
+          <p className="text-xs">{t("cliHelp.installOnly")}</p>
           <pre className="batch-command">
             <code>
               {cli.data?.installCommand ??
@@ -33,7 +33,7 @@ export function MarketplaceCliHelp({ onReady }: { onReady?: () => void }) {
           </pre>
         </>
       )}
-      {cli.isError ? <p role="alert">无法检测 SkillHub CLI，请重试。</p> : null}
+      {cli.isError ? <p role="alert">{t("cliHelp.detectFailed")}</p> : null}
       <div className="flex gap-2">
         <Button
           variant="outline"
@@ -45,7 +45,7 @@ export function MarketplaceCliHelp({ onReady }: { onReady?: () => void }) {
             })
           }
         >
-          重新检测
+          {t("cliHelp.recheck")}
         </Button>
         <Button
           variant="ghost"
@@ -57,7 +57,7 @@ export function MarketplaceCliHelp({ onReady }: { onReady?: () => void }) {
             )
           }
         >
-          官方安装说明
+          {t("cliHelp.instructions")}
         </Button>
       </div>
     </div>

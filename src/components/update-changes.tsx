@@ -1,9 +1,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { formatDateTime } from "../i18n/format";
 import { FileWarning, Loader2 } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { shortHash } from "../lib/inventory-view";
+import type { LeafKeys } from "../i18n/catalog";
+import type { update } from "../i18n/locales/zh-CN/update";
 import type { AppError } from "../lib/types";
 import type {
   ChangeKind,
@@ -11,11 +14,13 @@ import type {
   UpdateChangePreview,
 } from "../lib/types";
 
-const CHANGE_LABELS: Record<ChangeKind, string> = {
-  added: "新增",
-  modified: "修改",
-  removed: "删除",
-};
+type ChangeLeafKey = Extract<LeafKeys<typeof update>, `changes.${string}`>;
+
+const CHANGE_KEYS = {
+  added: "changes.kindAdded",
+  modified: "changes.kindModified",
+  removed: "changes.kindRemoved",
+} as const satisfies Record<ChangeKind, ChangeLeafKey>;
 
 const CHANGE_VARIANTS: Record<ChangeKind, "success" | "warning" | "destructive"> = {
   added: "success",
@@ -42,6 +47,7 @@ const ChangeFileRow = memo(function ChangeFileRow({
   selected: boolean;
   onSelect: (path: string) => void;
 }) {
+  const { t } = useTranslation("update");
   return (
     <button
       type="button"
@@ -51,7 +57,7 @@ const ChangeFileRow = memo(function ChangeFileRow({
       onClick={() => onSelect(entry.path)}
     >
       <Badge variant={CHANGE_VARIANTS[entry.change]}>
-        {CHANGE_LABELS[entry.change]}
+        {t(CHANGE_KEYS[entry.change])}
       </Badge>
       <span className="update-change-path">{entry.path}</span>
     </button>
@@ -73,6 +79,7 @@ export function UpdateChangesView({
   onBack: () => void;
   onCancelPreparation: () => void;
 }) {
+  const { t } = useTranslation("update");
   const [selected, setSelected] = useState<string | null>(null);
   useEffect(() => {
     setSelected(preview ? selectDefault(preview.files) : null);
@@ -89,15 +96,13 @@ export function UpdateChangesView({
         <div className="notice">
           <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" aria-hidden="true" />
           <div>
-            <p className="font-medium">正在准备目标内容…</p>
-            <p className="mt-0.5">
-              会读取目标版本并准备好完整文件；不会写入当前已安装的 skill。
-            </p>
+            <p className="font-medium">{t("changes.preparing")}</p>
+            <p className="mt-0.5">{t("changes.preparingNote")}</p>
           </div>
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onCancelPreparation}>
-            取消准备
+            {t("changes.cancelPrepare")}
           </Button>
         </div>
       </div>
@@ -110,7 +115,7 @@ export function UpdateChangesView({
         <div className="notice" data-tone="warning">
           <FileWarning className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <div>
-            <p className="font-medium">无法准备变更预览</p>
+            <p className="font-medium">{t("changes.prepareFailed")}</p>
             <p className="mt-0.5">{error.message}</p>
             {error.detail ? (
               <p className="mt-0.5 text-muted-foreground">{error.detail}</p>
@@ -119,10 +124,10 @@ export function UpdateChangesView({
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onBack}>
-            返回确认
+            {t("dialog.backToConfirm")}
           </Button>
           <Button size="sm" onClick={onRetry}>
-            重试
+            {t("changes.retry")}
           </Button>
         </div>
       </div>
@@ -137,28 +142,28 @@ export function UpdateChangesView({
     <div className="update-changes" data-testid="update-changes">
       <div className="panel-well space-y-1" data-testid="update-changes-evidence">
         <div className="kv-row">
-          <span className="text-muted-foreground">比较方向</span>
-          <strong>当前本地内容 → 目标内容</strong>
+          <span className="text-muted-foreground">{t("changes.directionLabel")}</span>
+          <strong>{t("changes.direction")}</strong>
         </div>
         <div className="kv-row">
-          <span className="text-muted-foreground">来源</span>
+          <span className="text-muted-foreground">{t("dialog.source")}</span>
           <strong className="font-mono">
             {preview.source}
             {preview.reference ? `#${preview.reference}` : ""}
           </strong>
         </div>
         <div className="kv-row">
-          <span className="text-muted-foreground">目标版本证据</span>
+          <span className="text-muted-foreground">{t("changes.evidenceLabel")}</span>
           <strong data-testid="update-changes-target">{preview.evidence.label}</strong>
         </div>
         <div className="kv-row">
-          <span className="text-muted-foreground">目标内容指纹</span>
+          <span className="text-muted-foreground">{t("changes.fingerprintLabel")}</span>
           <strong className="font-mono" title={preview.targetFingerprint}>
             {shortHash(preview.targetFingerprint, 16)}
           </strong>
         </div>
         <div className="kv-row">
-          <span className="text-muted-foreground">生成时间</span>
+          <span className="text-muted-foreground">{t("changes.generatedLabel")}</span>
           <strong>{formatDateTime(preview.generatedAt)}</strong>
         </div>
       </div>
@@ -166,28 +171,26 @@ export function UpdateChangesView({
       {preview.stagingCommand ? (
         <div className="notice" data-testid="update-changes-staging">
           <div>
-            <p className="font-medium">准备命令（已执行）</p>
+            <p className="font-medium">{t("changes.commandLabel")}</p>
             <pre className="batch-command mt-1">
               <code>{preview.stagingCommand}</code>
             </pre>
-            <p className="mt-1 text-muted-foreground">
-              该命令只下载并暂存目标版本；开始更新时直接从暂存内容发布，不再执行。
-            </p>
+            <p className="mt-1 text-muted-foreground">{t("changes.commandNote")}</p>
           </div>
         </div>
       ) : null}
 
       <div className="update-changes-stats" data-testid="update-changes-stats">
         <span>
-          新增 <strong className="num">{stats.added}</strong>
+          {t("changes.kindAdded")} <strong className="num">{stats.added}</strong>
         </span>
         <span>
-          修改 <strong className="num">{stats.modified}</strong>
+          {t("changes.kindModified")} <strong className="num">{stats.modified}</strong>
         </span>
         <span>
-          删除 <strong className="num">{stats.removed}</strong>
+          {t("changes.kindRemoved")} <strong className="num">{stats.removed}</strong>
         </span>
-        <span className="text-muted-foreground">共 {total} 个文件</span>
+        <span className="text-muted-foreground">{t("changes.totalFiles", { num: total })}</span>
       </div>
 
       {preview.truncated && preview.truncatedNote ? (
@@ -199,11 +202,11 @@ export function UpdateChangesView({
 
       {total === 0 ? (
         <div className="notice" data-testid="update-changes-empty">
-          <p>本地内容与目标内容一致，没有文件变化。</p>
+          <p>{t("changes.noChanges")}</p>
         </div>
       ) : (
         <div className="update-changes-body">
-          <nav className="update-change-files" aria-label="变更文件">
+          <nav className="update-change-files" aria-label={t("changes.filesAria")}>
             {preview.files.map((entry) => (
               <ChangeFileRow
                 key={entry.path}
@@ -216,7 +219,7 @@ export function UpdateChangesView({
           <div
             className="update-change-detail"
             role="region"
-            aria-label="文件差异"
+            aria-label={t("changes.diffAria")}
             tabIndex={0}
           >
             {file ? <FileDiff file={file} /> : null}
@@ -225,25 +228,27 @@ export function UpdateChangesView({
       )}
 
       <p className="text-[12px] leading-relaxed text-muted-foreground">
-        成功后写入的受管内容必须与这份目标一致；本地内容或目标变化后会要求重新预览。
+        {t("changes.publishNote")}
       </p>
     </div>
   );
 }
 
 function FileDiff({ file }: { file: UpdateChangeFile }) {
+  const { t } = useTranslation("update");
+  const addedLines = file.lines?.filter((line) => line.kind === "add").length ?? 0;
+  const removedLines = file.lines?.filter((line) => line.kind === "remove").length ?? 0;
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={CHANGE_VARIANTS[file.change]}>{CHANGE_LABELS[file.change]}</Badge>
+        <Badge variant={CHANGE_VARIANTS[file.change]}>{t(CHANGE_KEYS[file.change])}</Badge>
         <strong className="font-mono text-[12px]">{file.path}</strong>
         {file.binary ? (
-          <Badge variant="muted">二进制 / 无法逐行展示</Badge>
+          <Badge variant="muted">{t("changes.binaryBadge")}</Badge>
         ) : null}
         {file.lines && file.lines.some((line) => line.kind !== "context" && line.kind !== "skip") ? (
           <span className="text-[12px] text-muted-foreground">
-            {file.lines.filter((line) => line.kind === "add").length} 行新增 ·{" "}
-            {file.lines.filter((line) => line.kind === "remove").length} 行删除
+            {t("changes.lineStats", { added: addedLines, removed: removedLines })}
           </span>
         ) : null}
       </div>
@@ -281,10 +286,9 @@ function FileDiff({ file }: { file: UpdateChangeFile }) {
       ) : null}
       {file.lines === null && !file.note && file.metadata.length === 0 ? (
         <p className="text-[12px] text-muted-foreground">
-          内容相同或差异无法逐行展示。
+          {t("changes.sameContent")}
         </p>
       ) : null}
     </div>
   );
 }
-

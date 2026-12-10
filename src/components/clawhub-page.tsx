@@ -179,15 +179,15 @@ export function ClawHubPage({
       <div className="discovery-content">
         <div className="discovery-heading">
           <div>
-            <h1 id="clawhub-title">技能市场</h1>
+            <h1 id="clawhub-title">{t("title")}</h1>
             <p className="text-muted-foreground">
-              从 ClawHub 浏览公开 skill 目录。下载量、安装量与星标按 ClawHub 平台口径展示。
+              {t("clawhub.page.subtitle")}
             </p>
           </div>
           {sourceSwitch}
         </div>
         <div className="marketplace-toolbar">
-          <div className="marketplace-sort" role="group" aria-label="ClawHub 排序">
+          <div className="marketplace-sort" role="group" aria-label={t("clawhub.page.sortAria")}>
             {clawhubSorts.map((option) => (
               <Button
                 key={option.value}
@@ -210,7 +210,7 @@ export function ClawHubPage({
             disabled={session.submitted ? search.isFetching : catalog.isFetching}
             onClick={refresh}
           >
-            {session.submitted ? "刷新搜索结果" : "刷新目录"}
+            {session.submitted ? t("clawhub.page.refreshSearch") : t("clawhub.page.refreshCatalog")}
           </Button>
         </div>
         <form
@@ -223,9 +223,9 @@ export function ClawHubPage({
           <label className="discovery-search">
             <Search className="size-4" aria-hidden="true" />
             <Input
-              aria-label="搜索 ClawHub"
-              placeholder="搜索名称或用途"
-              title="留空返回列表"
+              aria-label={t("clawhub.page.searchAria")}
+              placeholder={t("clawhub.page.searchPlaceholder")}
+              title={t("clawhub.page.searchTitle")}
               value={session.input}
               maxLength={200}
               onChange={(event) => {
@@ -235,7 +235,7 @@ export function ClawHubPage({
             />
           </label>
           <Button type="submit" variant="outline">
-            搜索
+            {t("clawhub.page.search")}
           </Button>
           {session.submitted ? (
             <Button
@@ -243,13 +243,13 @@ export function ClawHubPage({
               variant="ghost"
               onClick={() => setSession((value) => ({ ...value, input: "", submitted: null }))}
             >
-              清除搜索
+              {t("clawhub.page.clearSearch")}
             </Button>
           ) : null}
         </form>
         {session.submitted ? (
           <p className="text-xs text-muted-foreground">
-            已排除 skills.sh 别名条目；skills.sh 条目请在 skills.sh 来源浏览/安装。
+            {t("clawhub.page.aliasFilterNote")}
           </p>
         ) : null}
         {!session.submitted && listError ? (
@@ -258,7 +258,10 @@ export function ClawHubPage({
             error={listError}
             retained={
               shown
-                ? `保留上次成功结果：${sortLabel(shown.sort)}，已加载 ${shown.skills.length} 项。`
+                ? t("clawhub.page.retainedCatalog", {
+                    sort: sortLabel(shown.sort),
+                    num: shown.skills.length,
+                  })
                 : null
             }
             rateLimited={rateLimited}
@@ -274,7 +277,10 @@ export function ClawHubPage({
             error={searchError}
             retained={
               retained
-                ? `保留上次成功结果：搜索「${retained.keyword}」，返回 ${retained.result.returned} 项。`
+                ? t("clawhub.page.retainedSearch", {
+                    keyword: retained.keyword,
+                    num: retained.result.returned,
+                  })
                 : null
             }
             rateLimited={rateLimited}
@@ -284,12 +290,12 @@ export function ClawHubPage({
             onRetry={refresh}
           />
         ) : null}
-        {!session.submitted && catalog.isPending ? <p role="status">正在加载 ClawHub…</p> : null}
-        {session.submitted && search.isPending ? <p role="status">正在搜索 ClawHub…</p> : null}
+        {!session.submitted && catalog.isPending ? <p role="status">{t("clawhub.page.loadingCatalog")}</p> : null}
+        {session.submitted && search.isPending ? <p role="status">{t("clawhub.page.searching")}</p> : null}
         {!session.submitted && shown ? (
           <>
             <p className="text-xs text-muted-foreground">
-              {sortLabel(shown.sort)} · 已加载 {shown.skills.length} 项 · 按上游顺序
+              {t("clawhub.page.loadedNote", { sort: sortLabel(shown.sort), num: shown.skills.length })}
             </p>
             <div className="marketplace-grid">
               {shown.skills.map((skill) => (
@@ -301,7 +307,7 @@ export function ClawHubPage({
               ))}
             </div>
             {shown.skills.length === 0 ? (
-              <p className="discovery-empty">ClawHub 暂无 skill 条目。</p>
+              <p className="discovery-empty">{t("clawhub.page.emptyCatalog")}</p>
             ) : null}
             {catalog.data && catalog.hasNextPage ? (
               <div className="flex justify-end mt-4">
@@ -311,7 +317,7 @@ export function ClawHubPage({
                   disabled={catalog.isFetchingNextPage || coolingDown}
                   onClick={() => void catalog.fetchNextPage()}
                 >
-                  {catalog.isFetchingNextPage ? "正在加载更多…" : "加载更多"}
+                  {catalog.isFetchingNextPage ? t("clawhub.page.loadingMore") : t("clawhub.page.loadMore")}
                 </Button>
               </div>
             ) : null}
@@ -320,22 +326,25 @@ export function ClawHubPage({
         {session.submitted && searchResult ? (
           <>
             <p className="text-xs text-muted-foreground">
-              搜索「{searchKeyword}」 · 返回 {searchResult.returned} 项（上游上限{" "}
-              {searchResult.limit}） · 按上游顺序
+              {t("clawhub.page.searchSummary", {
+                keyword: searchKeyword ?? "",
+                returned: searchResult.returned,
+                limit: searchResult.limit,
+              })}
             </p>
             {searchResult.upstreamReturned >= searchResult.limit ? (
               <p role="status">
-                上游仅返回本次上限内的有限结果，不代表全量搜索；可尝试更具体的关键词。
+                {t("clawhub.page.searchLimited")}
               </p>
             ) : null}
             {searchResult.filteredAliases > 0 ? (
               <p className="text-xs text-muted-foreground">
-                本次已排除 {searchResult.filteredAliases} 个 skills.sh 别名条目。
+                {t("clawhub.page.filteredAliases", { num: searchResult.filteredAliases })}
               </p>
             ) : null}
             {searchResult.filteredOthers > 0 ? (
               <p className="text-xs text-muted-foreground">
-                本次已排除 {searchResult.filteredOthers} 个非 skill 条目。
+                {t("clawhub.page.filteredOthers", { num: searchResult.filteredOthers })}
               </p>
             ) : null}
             <div className="marketplace-grid">
@@ -348,7 +357,7 @@ export function ClawHubPage({
               ))}
             </div>
             {searchResult.skills.length === 0 ? (
-              <p className="discovery-empty">未找到匹配的 ClawHub skill。请尝试其他关键词。</p>
+              <p className="discovery-empty">{t("clawhub.page.noSearchMatch")}</p>
             ) : null}
           </>
         ) : null}
@@ -389,33 +398,40 @@ function ClawHubRequestNotice({
   cooldownSeconds: number;
   onRetry: () => void;
 }) {
-  const subject = kind === "search" ? "ClawHub 搜索" : "ClawHub 请求";
+  const { t } = useTranslation("marketplace");
+  const subject = kind === "search" ? t("clawhub.page.subjectSearch") : t("clawhub.page.subjectList");
   return (
     <div className="notice" role="alert">
       {rateLimited ? (
         <>
           <p>
-            {subject}受限（HTTP 429）。{retained ?? "尚无可显示的结果。"}
+            {t("clawhub.page.rateLimitedLine", {
+              subject,
+              retained: retained ?? t("clawhub.page.retainedNone"),
+            })}
           </p>
           <p>{error.detail ?? error.message}</p>
           <p>
             {cooldownSeconds > 0
-              ? `已按 Retry-After 退避，请在约 ${cooldownSeconds} 秒后重试。`
-              : "退避时间已结束，可以重试。"}
+              ? t("clawhub.page.backoff", { seconds: cooldownSeconds })
+              : t("clawhub.page.backoffDone")}
           </p>
         </>
       ) : (
         <>
           <p>
-            {subject}失败。{retained ?? "尚无可显示的结果。"}
+            {t("clawhub.page.failedLine", {
+              subject,
+              retained: retained ?? t("clawhub.page.retainedNone"),
+            })}
           </p>
           <p>{error.detail ?? error.message}</p>
         </>
       )}
       <Button variant="outline" size="sm" disabled={cooldownSeconds > 0} onClick={onRetry}>
-        重试
+        {t("clawhub.page.retry")}
       </Button>
-      <OfficialLink url={CLAWHUB_OFFICIAL_URL} label="ClawHub 官网" />
+      <OfficialLink url={CLAWHUB_OFFICIAL_URL} label={t("clawhub.page.officialSite")} />
     </div>
   );
 }
@@ -427,6 +443,7 @@ function ClawHubCard({
   skill: ClawHubSkill;
   onOpen: (button: HTMLElement) => void;
 }) {
+  const { t } = useTranslation("marketplace");
   return (
     <article className="marketplace-card">
       <h3 className="break-all">
@@ -450,11 +467,11 @@ function ClawHubCard({
           ))}
         </p>
       ) : null}
-      {skill.official ? <span className="badge">官方</span> : null}
+      {skill.official ? <span className="badge">{t("clawhub.page.officialBadge")}</span> : null}
       <ClawHubMetrics metrics={skill.metrics} />
       <div className="flex justify-end mt-auto">
         <Button variant="ghost" size="sm" onClick={(event) => onOpen(event.currentTarget)}>
-          查看详情
+          {t("clawhub.page.viewDetail")}
         </Button>
       </div>
     </article>

@@ -10,6 +10,7 @@ import {
   toolTone,
 } from "../lib/environment-display";
 import { useTranslation } from "react-i18next";
+import { joinNames } from "../i18n/format";
 import type { EnvReport } from "../lib/types";
 import { ActualCliCommands } from "./cli-command-display";
 
@@ -70,7 +71,7 @@ export function EnvironmentMetrics({ report }: EnvironmentMetricsProps) {
       key: "agents",
       tone: "outline" as Tone,
       label: agentsLabel(report, t),
-      title: agents.map((agent) => agent.displayName).join("、") || undefined,
+      title: joinNames(agents.map((agent) => agent.displayName)) || undefined,
     },
     {
       key: "lock",
@@ -81,7 +82,7 @@ export function EnvironmentMetrics({ report }: EnvironmentMetricsProps) {
   ];
 
   return (
-    <div aria-label="环境状态" className="env-rows">
+    <div aria-label={t("statusAria")} className="env-rows">
       {rows.map((row) => (
         <div key={row.key} className="env-row" title={row.title}>
           <span className="env-dot" data-tone={dotTone(row.tone)} />

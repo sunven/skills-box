@@ -4,6 +4,7 @@ import { batch } from "./batch";
 import { detail } from "./detail";
 import { discovery } from "./discovery";
 import { environment } from "./environment";
+import { expert } from "./expert";
 import { install } from "./install";
 import { marketplace } from "./marketplace";
 import { mutation } from "./mutation";
@@ -20,6 +21,7 @@ export const en = {
   detail,
   discovery,
   environment,
+  expert,
   install,
   marketplace,
   mutation,

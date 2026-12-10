@@ -14,6 +14,32 @@ export const mutation = {
   exit: {
     titleRunning: "Task running: {{kind}}",
     titleGeneric: "A change task is running",
+    title: "Quit Skills Box?",
+    closeAria: "Close quit confirmation",
+    subNative: "{{title}}. Wait for the native write and verification to finish, then quit.",
+    subBatch: "{{title}}. Stop the remaining targets; quit after the current target finishes.",
+    subDefault: "{{title}}. Quitting immediately terminates the whole skills CLI process group.",
+    noticeNativeTitle: "The current plugin operation will run to completion",
+    noticeBatchTitle: "Completed operations are kept",
+    noticeDefaultTitle: "Writes may be only partially completed",
+    noticeNativeBody:
+      "The app never force-interrupts a native command. The outcome is determined by the host's records; if the system ends abnormally, the plugin page prompts for a review on next open.",
+    noticeBatchBody:
+      "After the current target finishes, targets not yet executed stop. Completed operations and backups are kept; nothing resumes automatically.",
+    noticeDefaultBody:
+      "The app does not roll back automatically; the created lock snapshot is kept. On next startup an interruption warning is shown and the lock and the snapshot are verified; confirm skill state manually from the backups.",
+    taskLabel: "Task: ",
+    targetLabel: "Target: ",
+    skillLabel: "Skill: ",
+    snapshotLabel: "Snapshot: ",
+    snapshotNone: "Not created yet",
+    keepWaiting: "Keep waiting",
+    pendingNative: "Waiting for write and verification…",
+    pendingBatch: "Waiting for the current target…",
+    pendingDefault: "Quitting…",
+    confirmNative: "Quit when done",
+    confirmBatch: "Stop remaining and quit",
+    confirmDefault: "Confirm quit",
   },
   phase: {
     preparing: "Preparing",
@@ -149,5 +175,23 @@ export const mutation = {
   },
   fallback: {
     cancel: "Could not cancel the task.",
+  },
+  cancelLabel: "Cancel",
+  interrupted: {
+    lockOk: "lock v3 healthy",
+    lockMissing: "lock missing (interrupted before the first install)",
+    lockCorrupt: "lock corrupted",
+    lockUnsupported: "Unsupported lock version",
+    lockUnreadable: "The lock cannot be read",
+    bannerTitle: "The last change was interrupted",
+    markerCorrupt:
+      "The interruption record could not be parsed ({{error}}). Please check the lock, the canonical store and agent attachments manually.",
+    unknownError: "Unknown error",
+    summaryLine: "{{kind}} · {{skills}} · {{count}} snapshots kept",
+    missingSuffix: ", {{count}} missing",
+    versionSuffix: " (v{{version}})",
+    backupsMissing: " · The recorded backup paths no longer exist; check the app data directory.",
+    noRollback: " · The app does not roll back automatically; restore from backups as needed.",
+    dismiss: "Got it",
   },
 } as const satisfies Catalog<typeof zhCN.mutation>;

@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { FolderOpen, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { asAppError, cleanAppData, fallbackError, getAppData, previewAppDataCleanup, revealAppData, revealBackup, saveDataPreferences } from "../lib/api";
 import type { AppDataCategory, AppDataCleanupResult, AppDataPreview, AppDataSelection, DataPreferences, AppError } from "../lib/types";
@@ -9,14 +10,35 @@ import { useProjectsQuery } from "../hooks/use-projects";
 import { useModalFocus } from "../hooks/use-modal-focus";
 import { Button } from "./ui/button";
 import { SelectionCheckbox } from "./selection-checkbox";
+import type { LeafKeys } from "../i18n/catalog";
+import type { settings } from "../i18n/locales/zh-CN/settings";
 
 export const appDataQueryKey = ["app-data"] as const;
 const emptySelection = (): AppDataSelection => ({ backupIds: [], allBackups: false, logs: false, cache: false });
-const categoryLabels: Record<AppDataCategory, string> = { backups: "操作备份", logs: "诊断日志", cache: "缓存", preserved: "需保留的数据", other: "其他文件" };
-const actionLabels: Record<string,string> = { install: "安装", update: "更新", uninstall: "卸载", detach: "移除挂载", clean_records: "清理记录", restore: "恢复 skill" };
+
+type SettingsLeafKey = LeafKeys<typeof settings>;
+type CategoryKey = Extract<SettingsLeafKey, `appData.category.${string}`>;
+type ActionKey = Extract<SettingsLeafKey, `appData.action.${string}`>;
+
+const categoryKeys: Record<AppDataCategory, CategoryKey> = {
+  backups: "appData.category.backups",
+  logs: "appData.category.logs",
+  cache: "appData.category.cache",
+  preserved: "appData.category.preserved",
+  other: "appData.category.other",
+};
+const actionKeys: Record<string, ActionKey> = {
+  install: "appData.action.install",
+  update: "appData.action.update",
+  uninstall: "appData.action.uninstall",
+  detach: "appData.action.detach",
+  clean_records: "appData.action.clean_records",
+  restore: "appData.action.restore",
+};
 type DataActionError = { value: AppError; cleanupSelection?: AppDataSelection };
 
 export function AppDataSettings({ active, critical }: { active: boolean; critical: boolean }) {
+  const { t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: appDataQueryKey, queryFn: getAppData, enabled: active, staleTime: 0 });
   const projects = useProjectsQuery();
@@ -37,7 +59,7 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
   const selectedIds = new Set(selected);
   const selectedBackupIds = selectableBackupIds.filter((id) => selectedIds.has(id));
   const allBackupsSelected = selectableBackupIds.length > 0 && selectedBackupIds.length === selectableBackupIds.length;
-  const displayedError = error?.value ?? (query.isError ? asAppError(query.error) ?? fallbackError("无法读取应用数据。") : null);
+  const displayedError = error?.value ?? (query.isError ? asAppError(query.error) ?? fallbackError(t("appData.fallbackRead")) : null);
   const retrySelection = error?.cleanupSelection;
   const usage = (category: AppDataCategory) => data?.categories.find((item) => item.category === category);
   const failures = result?.items.filter((item) => item.error) ?? [];
@@ -48,15 +70,15 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
     try {
       const preferences = await saveDataPreferences({ ...data.preferences, [key]: value });
       queryClient.setQueryData(appDataQueryKey, { ...data, preferences });
-      setNotice("设置已保存，后续操作生效。");
-    } catch (e) { setError({ value: asAppError(e) ?? fallbackError("无法保存应用数据设置。") }); }
+      setNotice(t("appData.saved"));
+    } catch (e) { setError({ value: asAppError(e) ?? fallbackError(t("appData.fallbackSave")) }); }
     finally { setPending(null); }
   }
   async function prepare(selection: AppDataSelection) {
     if (busy) return;
     setLastSelection(selection); setPending("preview"); setError(null); setNotice(null); setResult(null);
     try { setPreview(await previewAppDataCleanup(selection)); }
-    catch (e) { setError({ value: asAppError(e) ?? fallbackError("无法预览清理内容。"), cleanupSelection: selection }); }
+    catch (e) { setError({ value: asAppError(e) ?? fallbackError(t("appData.fallbackPreview")), cleanupSelection: selection }); }
     finally { setPending(null); }
   }
   async function clean() {
@@ -70,9 +92,9 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
       setLastSelection({ ...emptySelection(), itemIds: outcome.items.filter((item) => item.error).map((item) => item.id) });
       await query.refetch();
     } catch (e) {
-      const failure = asAppError(e) ?? fallbackError("无法清理应用数据。");
+      const failure = asAppError(e) ?? fallbackError(t("appData.fallbackClean"));
       setError({
-        value: failure.code === "task.busy" ? { ...failure, message: "有 skill 任务正在执行，请完成后重试清理。" } : failure,
+        value: failure.code === "task.busy" ? { ...failure, message: t("appData.taskBusy") } : failure,
         cleanupSelection: lastSelection ?? undefined,
       });
       setPreview(null);
@@ -80,86 +102,91 @@ export function AppDataSettings({ active, critical }: { active: boolean; critica
   }
   async function open(action: () => Promise<void>) {
     setError(null);
-    try { await action(); } catch (e) { setError({ value: asAppError(e) ?? fallbackError("无法打开目录。") }); }
+    try { await action(); } catch (e) { setError({ value: asAppError(e) ?? fallbackError(t("appData.fallbackOpen")) }); }
   }
   const scopeLabel = (scope: string | null) => {
-    if (!scope || scope === "global") return "全局";
+    if (!scope || scope === "global") return t("appData.global");
     const project = projects.data?.projects.find((entry) => `project:${entry.id}` === scope);
-    return project?.displayName ?? `${projects.isSuccess ? "已移除的项目" : "项目"} · ${scope.replace("project:", "").slice(0, 8)}`;
+    return project?.displayName ?? `${projects.isSuccess ? t("appData.removedProject") : t("appData.project")} · ${scope.replace("project:", "").slice(0, 8)}`;
+  };
+  const actionLabel = (action: string | null | undefined) => {
+    if (!action) return t("appData.unknownAction");
+    const key = actionKeys[action];
+    return key ? t(key) : action;
   };
 
   return <>
     <div className="data-section-heading">
-      <div><h2 id="app-data-title">应用数据</h2><p className="text-muted-foreground mt-1">查看本机占用，管理操作备份和诊断日志。</p></div>
-      <Button variant="outline" size="sm" disabled={busy || query.isFetching} onClick={() => void query.refetch()}><RefreshCw aria-hidden="true" />{query.isFetching ? "统计中…" : "刷新占用"}</Button>
+      <div><h2 id="app-data-title">{t("appData.title")}</h2><p className="text-muted-foreground mt-1">{t("appData.subtitle")}</p></div>
+      <Button variant="outline" size="sm" disabled={busy || query.isFetching} onClick={() => void query.refetch()}><RefreshCw aria-hidden="true" />{query.isFetching ? t("appData.refreshing") : t("appData.refresh")}</Button>
     </div>
     {displayedError ? <div className="notice data-notice-actions" data-tone="negative" role="alert">
       <div className="min-w-0 data-path"><p>{displayedError.message}</p>{displayedError.hint ? <p className="mt-1">{displayedError.hint}</p> : null}</div>
-      {retrySelection ? <Button className="shrink-0" variant="outline" disabled={busy} onClick={() => void prepare(retrySelection)}>重新预览清理</Button> : null}
+      {retrySelection ? <Button className="shrink-0" variant="outline" disabled={busy} onClick={() => void prepare(retrySelection)}>{t("appData.repreview")}</Button> : null}
     </div> : null}
     {notice ? <p className="notice" role="status">{notice}</p> : null}
     {result ? <div className="notice" role="status" data-tone={failures.length ? "negative" : "positive"}>
-      <p>已清理 {result.items.length - failures.length} 项，释放 {formatBytes(result.freedBytes)}。{failures.length ? ` ${failures.length} 项失败。` : ""}</p>
-      {failures.map((item) => <p key={item.id} className="data-path mt-2">{item.label}：{item.error}</p>)}
-      {failures.length && lastSelection ? <Button variant="outline" className="mt-2" disabled={busy} onClick={() => void prepare(lastSelection)}>重新预览失败项</Button> : null}
+      <p>{t("appData.cleaned", { num: result.items.length - failures.length, size: formatBytes(result.freedBytes) })}{failures.length ? t("appData.failedSuffix", { num: failures.length }) : ""}</p>
+      {failures.map((item) => <p key={item.id} className="data-path mt-2">{t("appData.itemError", { label: item.label, error: item.error ?? "" })}</p>)}
+      {failures.length && lastSelection ? <Button variant="outline" className="mt-2" disabled={busy} onClick={() => void prepare(lastSelection)}>{t("appData.repreviewFailed")}</Button> : null}
     </div> : null}
-    {!data ? <p role="status" className="text-muted-foreground">{query.isPending ? "正在统计应用数据…" : "占用统计暂不可用，请刷新重试。"}</p> : <>
+    {!data ? <p role="status" className="text-muted-foreground">{query.isPending ? t("appData.statsPending") : t("appData.statsUnavailable")}</p> : <>
       <div className="data-overview">
-        <div><span>应用数据总占用</span><strong className="num">{formatBytes(data.totalBytes)}</strong></div>
-        <div><span>可清理占用</span><strong className="num">{formatBytes(data.cleanableBytes)}</strong></div>
+        <div><span>{t("appData.totalUsage")}</span><strong className="num">{formatBytes(data.totalBytes)}</strong></div>
+        <div><span>{t("appData.cleanableUsage")}</span><strong className="num">{formatBytes(data.cleanableBytes)}</strong></div>
       </div>
-      <div className="text-[12px] text-muted-foreground"><p className="data-path">{data.directory}</p><p className="mt-1">按文件大小统计；不包含已安装 skill、Agent 挂载和外部工具缓存。</p><p className="mt-1">上次统计：{formatEpochDateTime(data.scannedAtEpochMs)}</p></div>
-      {data.warnings.length ? <div className="notice" role="status"><p>部分数据未能完整统计，显示值可能偏小。</p>{data.warnings.map((warning, index) => <p className="data-path mt-1" key={index}>{warning}</p>)}</div> : null}
+      <div className="text-[12px] text-muted-foreground"><p className="data-path">{data.directory}</p><p className="mt-1">{t("appData.statsNote")}</p><p className="mt-1">{t("appData.lastScan", { time: formatEpochDateTime(data.scannedAtEpochMs) })}</p></div>
+      {data.warnings.length ? <div className="notice" role="status"><p>{t("appData.warningsNote")}</p>{data.warnings.map((warning, index) => <p className="data-path mt-1" key={index}>{warning}</p>)}</div> : null}
       <section className="data-section" aria-labelledby="data-backups-title">
-        <div className="data-section-heading"><h3 id="data-backups-title">操作备份 <span className="num text-muted-foreground">{formatBytes(usage("backups")?.bytes ?? 0)}</span></h3><Button variant="ghost" size="sm" onClick={() => void open(() => revealAppData("backups"))}><FolderOpen aria-hidden="true" />打开备份目录</Button></div>
-        <label className="data-toggle"><input type="checkbox" role="switch" checked={data.preferences.retainBackups} disabled={busy} onChange={(e) => void save("retainBackups", e.target.checked)} /><span>保留操作备份</span></label>
-        <p className="text-[12px] text-muted-foreground">关闭后仍先备份，成功后删除本次备份；失败或中断时保留。已有备份需手动清理。</p>
+        <div className="data-section-heading"><h3 id="data-backups-title">{t("appData.category.backups")} <span className="num text-muted-foreground">{formatBytes(usage("backups")?.bytes ?? 0)}</span></h3><Button variant="ghost" size="sm" onClick={() => void open(() => revealAppData("backups"))}><FolderOpen aria-hidden="true" />{t("appData.openBackups")}</Button></div>
+        <label className="data-toggle"><input type="checkbox" role="switch" checked={data.preferences.retainBackups} disabled={busy} onChange={(e) => void save("retainBackups", e.target.checked)} /><span>{t("appData.retainBackups")}</span></label>
+        <p className="text-[12px] text-muted-foreground">{t("appData.retainBackupsNote")}</p>
         <div className="flex flex-wrap items-center gap-3">
           <label className="data-toggle">
             <SelectionCheckbox
-              label="全选可删除备份"
+              label={t("appData.selectAllBackups")}
               checked={allBackupsSelected}
               mixed={selectedBackupIds.length > 0 && !allBackupsSelected}
               disabled={busy || !selectableBackupIds.length}
               onChange={() => setSelected(allBackupsSelected ? [] : selectableBackupIds)}
             />
-            <span>全选可删除备份</span>
+            <span>{t("appData.selectAllBackups")}</span>
           </label>
-          <Button variant="outline" size="sm" disabled={busy || !selectedBackupIds.length} onClick={() => void prepare({ ...emptySelection(), backupIds: selectedBackupIds })}>删除所选备份{selectedBackupIds.length ? `（${selectedBackupIds.length}）` : ""}</Button>
-          <Button variant="ghost" size="sm" disabled={busy || !selectableBackupIds.length} onClick={() => void prepare({ ...emptySelection(), allBackups: true })}>清空可删除备份</Button>
+          <Button variant="outline" size="sm" disabled={busy || !selectedBackupIds.length} onClick={() => void prepare({ ...emptySelection(), backupIds: selectedBackupIds })}>{selectedBackupIds.length ? t("appData.deleteSelectedCount", { num: selectedBackupIds.length }) : t("appData.deleteSelected")}</Button>
+          <Button variant="ghost" size="sm" disabled={busy || !selectableBackupIds.length} onClick={() => void prepare({ ...emptySelection(), allBackups: true })}>{t("appData.clearBackups")}</Button>
         </div>
-        {data.backups.length ? <ul className="data-backup-list" aria-label="备份列表">{data.backups.map((backup) => <li key={backup.id}>
-          <input type="checkbox" aria-label={`选择备份 ${backup.name}`} checked={!backup.protectedReason && selectedIds.has(backup.id)} disabled={busy || Boolean(backup.protectedReason)} onChange={(e) => setSelected((previous) => e.target.checked ? [...previous, backup.id] : previous.filter((id) => id !== backup.id))} />
-          <div className="min-w-0 flex-1"><p className="font-medium data-path">{backup.action === "install" ? "安装任务 · " : ""}{backup.name}</p><p className="text-[12px] text-muted-foreground">{actionLabels[backup.action ?? ""] ?? backup.action ?? "未知操作"} · {scopeLabel(backup.scope)} · {backup.createdAtEpochMs ? formatEpochDateTime(backup.createdAtEpochMs) : "时间未知"}</p>{backup.protectedReason ? <p className="data-protected"><ShieldCheck className="size-3" aria-hidden="true" />受保护：{backup.protectedReason}</p> : null}</div>
-          <span className="num text-[12px]">{formatBytes(backup.bytes)}</span><Button variant="ghost" size="icon" aria-label={`打开备份 ${backup.name}`} onClick={() => void open(() => revealBackup(backup.id))}><FolderOpen aria-hidden="true" /></Button>
-        </li>)}</ul> : <p className="text-muted-foreground">暂无操作备份。</p>}
+        {data.backups.length ? <ul className="data-backup-list" aria-label={t("appData.backupsListAria")}>{data.backups.map((backup) => <li key={backup.id}>
+          <input type="checkbox" aria-label={t("appData.selectBackupAria", { name: backup.name })} checked={!backup.protectedReason && selectedIds.has(backup.id)} disabled={busy || Boolean(backup.protectedReason)} onChange={(e) => setSelected((previous) => e.target.checked ? [...previous, backup.id] : previous.filter((id) => id !== backup.id))} />
+          <div className="min-w-0 flex-1"><p className="font-medium data-path">{backup.action === "install" ? t("appData.backupTitleInstall", { name: backup.name }) : backup.name}</p><p className="text-[12px] text-muted-foreground">{actionLabel(backup.action)} · {scopeLabel(backup.scope)} · {backup.createdAtEpochMs ? formatEpochDateTime(backup.createdAtEpochMs) : t("appData.timeUnknown")}</p>{backup.protectedReason ? <p className="data-protected"><ShieldCheck className="size-3" aria-hidden="true" />{t("appData.protected", { reason: backup.protectedReason })}</p> : null}</div>
+          <span className="num text-[12px]">{formatBytes(backup.bytes)}</span><Button variant="ghost" size="icon" aria-label={t("appData.openBackupAria", { name: backup.name })} onClick={() => void open(() => revealBackup(backup.id))}><FolderOpen aria-hidden="true" /></Button>
+        </li>)}</ul> : <p className="text-muted-foreground">{t("appData.noBackups")}</p>}
       </section>
       <section className="data-section" aria-labelledby="data-logs-title">
-        <div className="data-section-heading"><h3 id="data-logs-title">诊断日志 <span className="num text-muted-foreground">{formatBytes(usage("logs")?.bytes ?? 0)}</span></h3><Button variant="ghost" size="sm" onClick={() => void open(() => revealAppData("logs"))}><FolderOpen aria-hidden="true" />打开日志目录</Button></div>
-        <label className="data-toggle"><input type="checkbox" role="switch" checked={data.preferences.operationLogging} disabled={busy} onChange={(e) => void save("operationLogging",e.target.checked)} /><span>记录诊断日志</span></label>
-        <p className="text-[12px] text-muted-foreground">记录部分 skill 操作的结果与错误。关闭后续操作的日志记录，已有日志保留。最多保留 5 份，每份 10 MiB，超出后替换最旧日志。</p>
-        <Button className="justify-self-start" variant="outline" size="sm" disabled={busy || !(usage("logs")?.cleanableBytes)} onClick={() => void prepare({ ...emptySelection(), logs: true })}>清空日志</Button>
+        <div className="data-section-heading"><h3 id="data-logs-title">{t("appData.category.logs")} <span className="num text-muted-foreground">{formatBytes(usage("logs")?.bytes ?? 0)}</span></h3><Button variant="ghost" size="sm" onClick={() => void open(() => revealAppData("logs"))}><FolderOpen aria-hidden="true" />{t("appData.openLogs")}</Button></div>
+        <label className="data-toggle"><input type="checkbox" role="switch" checked={data.preferences.operationLogging} disabled={busy} onChange={(e) => void save("operationLogging",e.target.checked)} /><span>{t("appData.operationLogging")}</span></label>
+        <p className="text-[12px] text-muted-foreground">{t("appData.logsNote")}</p>
+        <Button className="justify-self-start" variant="outline" size="sm" disabled={busy || !(usage("logs")?.cleanableBytes)} onClick={() => void prepare({ ...emptySelection(), logs: true })}>{t("appData.clearLogs")}</Button>
       </section>
       <section className="data-section" aria-labelledby="data-cache-title">
-        <div className="data-section-heading"><h3 id="data-cache-title">缓存 <span className="num text-muted-foreground">{formatBytes(usage("cache")?.bytes ?? 0)}</span></h3><Button variant="outline" size="sm" disabled={busy || !(usage("cache")?.cleanableBytes)} onClick={() => void prepare({ ...emptySelection(), cache: true })}>清理缓存</Button></div>
-        <p className="text-[12px] text-muted-foreground">更新检查的来源目录与源码归档。清理后按需重新下载，首次检查可能稍慢。</p>
+        <div className="data-section-heading"><h3 id="data-cache-title">{t("appData.category.cache")} <span className="num text-muted-foreground">{formatBytes(usage("cache")?.bytes ?? 0)}</span></h3><Button variant="outline" size="sm" disabled={busy || !(usage("cache")?.cleanableBytes)} onClick={() => void prepare({ ...emptySelection(), cache: true })}>{t("appData.clearCache")}</Button></div>
+        <p className="text-[12px] text-muted-foreground">{t("appData.cacheNote")}</p>
       </section>
       <section className="data-section" aria-labelledby="data-preserved-title">
-        <div className="data-section-heading"><h3 id="data-preserved-title">需保留的数据</h3><span className="num">{formatBytes(usage("preserved")?.bytes ?? 0)}</span></div>
-        <p className="text-[12px] text-muted-foreground">设置、项目登记、发现记录、检查结果和本地修改基线，用于保留你的配置与使用状态。</p>
-        {(usage("other")?.count ?? 0) > 0 ? <p className="text-[12px] text-muted-foreground">其他文件：{formatBytes(usage("other")?.bytes ?? 0)}，仅统计，不参与清理。</p> : null}
+        <div className="data-section-heading"><h3 id="data-preserved-title">{t("appData.category.preserved")}</h3><span className="num">{formatBytes(usage("preserved")?.bytes ?? 0)}</span></div>
+        <p className="text-[12px] text-muted-foreground">{t("appData.preservedNote")}</p>
+        {(usage("other")?.count ?? 0) > 0 ? <p className="text-[12px] text-muted-foreground">{t("appData.otherFiles", { size: formatBytes(usage("other")?.bytes ?? 0) })}</p> : null}
       </section>
       <section className="data-section" aria-labelledby="data-cleanup-title">
-        <h3 id="data-cleanup-title">集中清理</h3>
-        <div className="flex flex-wrap gap-5">{(["cache", "logs", "backups"] as const).map((category) => <label key={category} className="data-toggle"><input type="checkbox" checked={categories[category]} disabled={busy} onChange={(e) => setCategories((previous) => ({ ...previous, [category]: e.target.checked }))} /><span>{categoryLabels[category]}</span></label>)}</div>
-        <p className="text-[12px] text-muted-foreground">预览后确认删除。受保护的备份会跳过，清理在任务空闲时执行。</p>
-        <Button className="justify-self-start" disabled={busy || !Object.values(categories).some(Boolean)} onClick={() => void prepare({ ...emptySelection(), cache: categories.cache, logs: categories.logs, allBackups: categories.backups })}><Trash2 aria-hidden="true" />{pending === "preview" ? "正在计算…" : "预览清理"}</Button>
+        <h3 id="data-cleanup-title">{t("appData.cleanupTitle")}</h3>
+        <div className="flex flex-wrap gap-5">{(["cache", "logs", "backups"] as const).map((category) => <label key={category} className="data-toggle"><input type="checkbox" checked={categories[category]} disabled={busy} onChange={(e) => setCategories((previous) => ({ ...previous, [category]: e.target.checked }))} /><span>{t(categoryKeys[category])}</span></label>)}</div>
+        <p className="text-[12px] text-muted-foreground">{t("appData.cleanupNote")}</p>
+        <Button className="justify-self-start" disabled={busy || !Object.values(categories).some(Boolean)} onClick={() => void prepare({ ...emptySelection(), cache: categories.cache, logs: categories.logs, allBackups: categories.backups })}><Trash2 aria-hidden="true" />{pending === "preview" ? t("appData.calculating") : t("appData.previewCleanup")}</Button>
       </section>
     </>}
     {active && preview ? <div className="modal-overlay"><div ref={panelRef} className="modal-panel max-w-lg" role="dialog" aria-modal="true" aria-labelledby="data-cleanup-confirm-title">
-      <div className="modal-head"><div><h2 id="data-cleanup-confirm-title" className="modal-title">确认清理应用数据</h2><p className="modal-sub">{preview.items.length} 项 · 预计释放 {formatBytes(preview.totalBytes)}</p></div></div>
-      <div className="modal-body"><p>{preview.items.some((item) => item.category === "backups") ? "删除的备份将无法用于恢复 skill。" : ""}{preview.items.some((item) => item.category === "logs") ? "删除的日志将无法用于排查历史问题。" : ""}{preview.items.some((item) => item.category === "cache") ? "缓存会在需要时重新下载。" : ""}</p><ul className="data-cleanup-list mt-4">{preview.items.map((item) => <li key={item.id}><span className="data-path">{item.label}</span><span className="num">{formatBytes(item.bytes)}</span></li>)}</ul></div>
-      <div className="modal-foot"><Button ref={cancelRef} variant="outline" disabled={pending === "clean"} onClick={() => setPreview(null)}>取消</Button><Button variant="destructive" disabled={busy} onClick={() => void clean()}>{pending === "clean" ? "正在清理…" : "确认清理"}</Button></div>
+      <div className="modal-head"><div><h2 id="data-cleanup-confirm-title" className="modal-title">{t("appData.confirmTitle")}</h2><p className="modal-sub">{t("appData.confirmSub", { num: preview.items.length, size: formatBytes(preview.totalBytes) })}</p></div></div>
+      <div className="modal-body"><p>{preview.items.some((item) => item.category === "backups") ? t("appData.warnBackups") : ""}{preview.items.some((item) => item.category === "logs") ? t("appData.warnLogs") : ""}{preview.items.some((item) => item.category === "cache") ? t("appData.warnCache") : ""}</p><ul className="data-cleanup-list mt-4">{preview.items.map((item) => <li key={item.id}><span className="data-path">{item.label}</span><span className="num">{formatBytes(item.bytes)}</span></li>)}</ul></div>
+      <div className="modal-foot"><Button ref={cancelRef} variant="outline" disabled={pending === "clean"} onClick={() => setPreview(null)}>{t("appData.cancel")}</Button><Button variant="destructive" disabled={busy} onClick={() => void clean()}>{pending === "clean" ? t("appData.cleaning") : t("appData.confirmClean")}</Button></div>
     </div></div> : null}
   </>;
 }

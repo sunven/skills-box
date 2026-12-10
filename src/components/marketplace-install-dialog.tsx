@@ -1,11 +1,13 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { asAppError, fallbackError, prepareMarketplaceInstall, startMarketplaceInstall } from "../lib/api";
 import { findInstalledSkill, marketplaceAddress, marketplaceKey, type MarketplaceCoordinate, type MarketplaceDetail, type MarketplacePreview } from "../lib/marketplace";
 import type { AppError, InventorySnapshot, ScopeId } from "../lib/types";
 import { useMutation, taskEventDriver } from "../lib/mutation";
 import { useModalFocus } from "../hooks/use-modal-focus";
+import { joinNames } from "../i18n/format";
 import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
 import { MutationProgress } from "./mutation/mutation-progress";
@@ -32,6 +34,7 @@ export function MarketplaceInstallDialog({
   onClose: () => void;
   onView: (name: string) => void;
 }) {
+  const { t } = useTranslation("marketplace");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [agents, setAgents] = useState<string[]>([]);
@@ -42,8 +45,8 @@ export function MarketplaceInstallDialog({
   const mutation = useMutation({
     action: "install",
     scope,
-    fallbackFailure: "SkillHub 安装失败。",
-    fallbackStart: "无法开始 SkillHub 安装。",
+    fallbackFailure: t("install.fallbackFailure"),
+    fallbackStart: t("install.fallbackStart"),
   });
   const {
     running,
@@ -89,7 +92,7 @@ export function MarketplaceInstallDialog({
       queryClient.setQueryData(["marketplace", "detail", marketplaceKey(coordinate)], prepared.detail);
     } catch (e) {
       setPrepareError(
-        asAppError(e) ?? fallbackError("无法准备 SkillHub 安装。"),
+        asAppError(e) ?? fallbackError(t("install.prepareError")),
       );
     } finally {
       setPreparing(false);
@@ -113,17 +116,20 @@ export function MarketplaceInstallDialog({
         <div className="modal-head">
           <div>
             <h2 id="marketplace-install-title" className="modal-title">
-              安装 · {data.name}
+              {t("install.title", { name: data.name })}
             </h2>
             <p className="modal-sub">
-              SkillHub · {marketplaceAddress(coordinate)} · 安装到 {scopeLabel}
+              {t("install.sub", {
+                address: marketplaceAddress(coordinate),
+                scope: scopeLabel,
+              })}
             </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭安装"
+            aria-label={t("install.closeAria")}
             disabled={preparing || !mutation.canClose()}
             onClick={close}
           >
@@ -134,9 +140,9 @@ export function MarketplaceInstallDialog({
           {data ? (
             <>
               <div className="panel-well space-y-2">
-                <p>发布者：{data.publisher || coordinate.namespace}</p>
-                <p>原始 skill 名：{data.originalName ?? "未声明有效名称"} · 平台版本：{data.version}</p>
-                <p>安装到 {scopeLabel}</p>
+                <p>{t("install.publisher", { name: data.publisher || coordinate.namespace })}</p>
+                <p>{t("install.nameVersion", { name: data.originalName ?? t("install.nameFallback"), version: data.version })}</p>
+                <p>{t("install.installTo", { scope: scopeLabel })}</p>
               </div>
               <MutationError error={data.installError} />
               {installed && !result ? (
@@ -146,19 +152,20 @@ export function MarketplaceInstallDialog({
                     onView(installed.name);
                   }}
                 >
-                  已安装 · 查看
+                  {t("install.installedView")}
                 </Button>
               ) : collision ? (
                 <p className="notice" role="alert">
-                  当前作用域已有同名 skill {collision.name}（
-                  {collision.source ?? "本地 skill"}）。请先卸载原 skill。
+                  {t("detailPage.collision", {
+                    name: collision.name,
+                    source: collision.source ?? t("detailPage.localSkill"),
+                  })}
                 </p>
               ) : !running && !result && !data.installError ? (
                 <>
                   <fieldset disabled={preparing || !!preview || disabled}>
                     <legend className="font-medium mb-2">
-                      安装到 {scopeLabel} · 选择
-                      Agent
+                      {t("install.selectAgents", { scope: scopeLabel })}
                     </legend>
                     <div className="flex flex-wrap gap-4">
                       {snapshot?.installTargets.map((agent) => (
@@ -179,7 +186,7 @@ export function MarketplaceInstallDialog({
                             }
                           />
                           {agent.displayName}
-                          {agent.shared ? "（共享目录）" : ""}
+                          {agent.shared ? t("install.sharedSuffix") : ""}
                         </label>
                       ))}
                     </div>
@@ -189,23 +196,27 @@ export function MarketplaceInstallDialog({
                       disabled={preparing || disabled || agents.length === 0}
                       onClick={() => void prepare()}
                     >
-                      {preparing ? "正在核实版本与目标…" : "预览安装"}
+                      {preparing ? t("install.preparing") : t("install.preview")}
                     </Button>
                   ) : (
                     <div className="panel-well space-y-3">
                       <p>
-                        确认安装 {data.originalName} · {data.version} 到{" "}
-                        {scopeLabel}
+                        {t("install.confirmLine", {
+                          name: data.originalName ?? "",
+                          version: data.version,
+                          scope: scopeLabel,
+                        })}
                       </p>
                       <p className="text-sm">
-                        挂载：
-                        {agents
-                          .map(
-                            (id) =>
-                              snapshot?.installTargets.find((a) => a.id === id)
-                                ?.displayName ?? id,
-                          )
-                          .join("、")}
+                        {t("install.attachmentsLabel", {
+                          names: joinNames(
+                            agents.map(
+                              (id) =>
+                                snapshot?.installTargets.find((a) => a.id === id)
+                                  ?.displayName ?? id,
+                            ),
+                          ),
+                        })}
                       </p>
                       <CliCommandPreviewList
                         entries={preview.commands.entries}
@@ -217,7 +228,7 @@ export function MarketplaceInstallDialog({
                             void mutation.start(
                               taskEventDriver({
                                 total: 1,
-                                message: "正在准备 SkillHub 安装…",
+                                message: t("install.startMessage"),
                                 launch: (onEvent) =>
                                   startMarketplaceInstall(
                                     scope,
@@ -228,7 +239,7 @@ export function MarketplaceInstallDialog({
                             )
                           }
                         >
-                          确认安装
+                          {t("install.confirm")}
                         </Button>
                         <Button
                           variant="outline"
@@ -238,7 +249,7 @@ export function MarketplaceInstallDialog({
                             mutation.reset();
                           }}
                         >
-                          重新预览
+                          {t("install.repreview")}
                         </Button>
                       </div>
                     </div>
@@ -266,7 +277,7 @@ export function MarketplaceInstallDialog({
               cancelling={cancelling}
               canCancel
               onCancel={() =>
-                void mutation.cancel("正在写入 skill，请等待完成。")
+                void mutation.cancel(t("install.cancelReason"))
               }
             />
           ) : null}
@@ -282,11 +293,11 @@ export function MarketplaceInstallDialog({
                 variant="outline"
                 onClick={close}
               >
-                返回详情
+                {t("install.backToDetail")}
               </Button>
               {result.outcome === "success" && data?.originalName ? (
                 <Button onClick={() => onView(data.originalName!)}>
-                  查看已安装 skill
+                  {t("install.viewInstalled")}
                 </Button>
               ) : null}
             </>

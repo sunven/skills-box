@@ -1,4 +1,5 @@
 import { AlertTriangle, Loader2, RotateCcw } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import { asAppError, isLockError } from "../lib/api";
 import type { AppError, EnvReport } from "../lib/types";
@@ -11,9 +12,9 @@ interface EnvironmentBannerProps {
   onRecheck: () => void;
 }
 
-function errorText(error: unknown): string {
+function errorText(error: unknown, unknownError: string): string {
   const appError = asAppError(error);
-  if (!appError) return "未知错误";
+  if (!appError) return unknownError;
   return appError.detail
     ? `${appError.message} · ${appError.detail}`
     : appError.message;
@@ -26,6 +27,7 @@ function RecheckButton({
   rechecking: boolean;
   onRecheck: () => void;
 }) {
+  const { t } = useTranslation("environment");
   return (
     <Button variant="outline" size="sm" onClick={onRecheck} disabled={rechecking}>
       {rechecking ? (
@@ -33,7 +35,7 @@ function RecheckButton({
       ) : (
         <RotateCcw className="size-4" aria-hidden="true" />
       )}
-      重新检测
+      {t("banner.recheck")}
     </Button>
   );
 }
@@ -45,6 +47,7 @@ export function EnvironmentBanner({
   rechecking,
   onRecheck,
 }: EnvironmentBannerProps) {
+  const { t } = useTranslation("environment");
   if (isLoading && !report && !error) {
     return (
       <div
@@ -52,7 +55,7 @@ export function EnvironmentBanner({
         className="flex items-center gap-2 border-b border-border bg-background px-6 py-2 text-[13px] text-muted-foreground"
       >
         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        正在检测运行环境…
+        {t("banner.checking")}
       </div>
     );
   }
@@ -70,13 +73,13 @@ export function EnvironmentBanner({
           />
           <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium text-destructive">
-              环境检测失败
+              {t("banner.checkFailed")}
             </p>
             <p className="mt-0.5 break-words text-[13px] text-destructive/90">
-              {errorText(error)}
+              {errorText(error, t("banner.unknownError"))}
             </p>
             <p className="mt-1 text-[13px] text-destructive/80">
-              只读界面仍可使用。请确认后端命令可用，然后重新检测。
+              {t("banner.readOnlyNote")}
             </p>
           </div>
           <RecheckButton rechecking={rechecking} onRecheck={onRecheck} />
@@ -101,9 +104,7 @@ export function EnvironmentBanner({
         />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-medium text-destructive">
-            {onlyLockIssues
-              ? "Skill lock 异常，变更入口已禁用"
-              : "运行环境不完整，变更入口已禁用"}
+            {onlyLockIssues ? t("banner.lockDisabled") : t("banner.envDisabled")}
           </p>
           <ul className="mt-1 space-y-1">
             {issues.map((issue, index) => (

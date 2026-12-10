@@ -15,7 +15,7 @@ export interface MutationProgressProps {
   canCancel?: boolean;
   cancelLabel?: string;
   onCancel?: () => void;
-  /** Shown instead of "准备中" for native actions without a task phase. */
+  /** Shown instead of the preparing phase label for native actions without a task phase. */
   label?: string;
   actions?: ReactNode;
 }
@@ -61,7 +61,7 @@ export function MutationProgress({
             onClick={onCancel}
             disabled={cancelling}
           >
-            {cancelLabel ?? "取消"}
+            {cancelLabel ?? t("cancelLabel")}
           </Button>
         ) : null}
       </div>

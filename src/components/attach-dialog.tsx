@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link2, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { AgentLogo } from "./agent-logo";
@@ -37,6 +38,7 @@ export function AttachDialog({
   disabled = false,
   onClose,
 }: AttachDialogProps) {
+  const { t } = useTranslation("attachment");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -44,8 +46,8 @@ export function AttachDialog({
     action: "attach",
     scope,
     skillId,
-    fallbackFailure: "挂载失败。",
-    fallbackStart: "挂载失败。",
+    fallbackFailure: t("matrix.attachFallbackFailure"),
+    fallbackStart: t("matrix.attachFallbackStart"),
   });
   const {
     running,
@@ -88,7 +90,7 @@ export function AttachDialog({
     const outcome = await mutation.start(
       promiseDriver({
         total: targets.length,
-        message: "正在挂载…",
+        message: t("attach.runningMessage"),
         indeterminate: false,
         run: async (report) => {
           const rows: MutationRow[] = [];
@@ -97,7 +99,7 @@ export function AttachDialog({
             report({
               completed: index,
               total: targets.length,
-              message: `正在挂载到 ${agent.displayName}…`,
+              message: t("attachDialog.progressTo", { name: agent.displayName }),
             });
             try {
               await attachAgent(skillId, agent.id, scope);
@@ -111,7 +113,7 @@ export function AttachDialog({
                 name: agent.displayName,
                 status: "failed",
                 statusKey: "row.attach_failed",
-                error: asAppError(cause) ?? fallbackError("挂载失败。"),
+                error: asAppError(cause) ?? fallbackError(t("matrix.attachFallbackFailure")),
               });
             }
             report({ completed: index + 1, total: targets.length });
@@ -146,18 +148,15 @@ export function AttachDialog({
           <div>
             <h2 id="attach-dialog-title" className="modal-title">
               <Link2 className="size-4 text-muted-foreground" aria-hidden="true" />
-              挂载到 agent · {skillName}
+              {t("attach.title", { name: skillName })}
             </h2>
-            <p className="modal-sub">
-              为已安装的 skill 追加挂载；canonical 与 lock
-              保持不变。只列出已检测到、未挂载且不共享 canonical 的 agent。
-            </p>
+            <p className="modal-sub">{t("attachDialog.sub")}</p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭挂载对话框"
+            aria-label={t("attachDialog.closeAria")}
             disabled={running}
             onClick={onClose}
             className="size-7 shrink-0"
@@ -168,9 +167,7 @@ export function AttachDialog({
 
         <div className="modal-body">
           {agents.length === 0 ? (
-            <p className="notice">
-              没有可挂载的 agent。未检测到或已挂载的 agent 不会出现在这里。
-            </p>
+            <p className="notice">{t("attachDialog.empty")}</p>
           ) : (
             <ul className="space-y-1.5" data-testid="attach-agent-list">
               {agents.map((agent) => (
@@ -181,7 +178,7 @@ export function AttachDialog({
                       className="size-4 accent-[var(--primary)]"
                       checked={selected.has(agent.id)}
                       disabled={running || disabled}
-                      aria-label={`挂载到 ${agent.displayName}`}
+                      aria-label={t("attachDialog.selectAria", { name: agent.displayName })}
                       onChange={() => toggle(agent.id)}
                     />
                     <span className="agent-token" aria-hidden="true">
@@ -203,7 +200,9 @@ export function AttachDialog({
                     </span>
                     {agent.origin !== "catalog" ? (
                       <span className="attach-mode shrink-0">
-                        {agent.origin === "builtin" ? "内置" : "自定义"}
+                        {agent.origin === "builtin"
+                          ? t("attachDialog.originBuiltin")
+                          : t("attachDialog.originCustom")}
                       </span>
                     ) : null}
                   </label>
@@ -215,7 +214,7 @@ export function AttachDialog({
           {running ? (
             <MutationProgress
               phase={null}
-              label="执行中"
+              label={t("attach.runningLabel")}
               message={message}
               completed={completed}
               total={total}
@@ -239,12 +238,10 @@ export function AttachDialog({
         </div>
 
         <div className="modal-foot">
-          <div className="modal-foot-note">
-            挂载由 Skills Box 原生创建（符号链接），不调用 skills CLI。
-          </div>
+          <div className="modal-foot-note">{t("attachDialog.footNote")}</div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" disabled={running} onClick={onClose}>
-              取消
+              {t("attach.cancel")}
             </Button>
             <Button
               size="sm"
@@ -252,7 +249,11 @@ export function AttachDialog({
               disabled={running || disabled || agents.length === 0 || selected.size === 0}
               onClick={() => void confirm()}
             >
-              {running ? "正在挂载…" : `挂载${selected.size > 0 ? `（${selected.size}）` : ""}`}
+              {running
+                ? t("attach.pending")
+                : selected.size > 0
+                  ? t("attachDialog.confirmCount", { num: selected.size })
+                  : t("attachDialog.confirmLabel")}
             </Button>
           </div>
         </div>

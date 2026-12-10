@@ -7,6 +7,7 @@ import {
 import {
   asAppError, checkAppUpdate, fallbackError, getAppUpdateState, startAppUpdate,
 } from "../lib/api";
+import i18n from "../i18n";
 
 export function useAppUpdate() {
   const client = useQueryClient();
@@ -44,7 +45,7 @@ export function useAppUpdate() {
   const candidateVersion = state?.candidate?.version;
   return {
     state, busy, critical: appUpdateCritical(phase), canCheck: enabled && !busy && !protectedPhase,
-    error: state?.error ?? asAppError(action.error) ?? (query.isError ? fallbackError("无法读取应用更新状态。") : null),
+    error: state?.error ?? asAppError(action.error) ?? (query.isError ? fallbackError(i18n.t("appUpdate.readStateFailed", { ns: "settings" })) : null),
     showReminder: Boolean(candidateVersion && candidateVersion !== dismissed && !busy && !protectedPhase),
     dismiss: () => setDismissed(candidateVersion ?? null),
     check: () => run("check"), update: () => run("update"),

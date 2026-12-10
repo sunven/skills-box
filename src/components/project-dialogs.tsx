@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, FolderOpen, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
@@ -42,6 +43,7 @@ export function ProjectDialogs({
   onRelocated,
   onForgotten,
 }: ProjectDialogsProps) {
+  const { t } = useTranslation("app");
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [path, setPath] = useState("");
@@ -55,20 +57,20 @@ export function ProjectDialogs({
   const addMutation = useMutation({
     action: "project_add",
     scope: GLOBAL_SCOPE,
-    fallbackFailure: "保存项目失败。",
-    fallbackStart: "保存项目失败。",
+    fallbackFailure: t("projectDialog.fallbackSaveFailure"),
+    fallbackStart: t("projectDialog.fallbackSaveStart"),
   });
   const relocateMutation = useMutation({
     action: "project_relocate",
     scope: project ? projectScope(project.id) : GLOBAL_SCOPE,
-    fallbackFailure: "保存项目失败。",
-    fallbackStart: "保存项目失败。",
+    fallbackFailure: t("projectDialog.fallbackSaveFailure"),
+    fallbackStart: t("projectDialog.fallbackSaveStart"),
   });
   const forgetMutation = useMutation({
     action: "project_forget",
     scope: project ? projectScope(project.id) : GLOBAL_SCOPE,
-    fallbackFailure: "遗忘项目失败。",
-    fallbackStart: "遗忘项目失败。",
+    fallbackFailure: t("projectDialog.fallbackForgetFailure"),
+    fallbackStart: t("projectDialog.fallbackForgetStart"),
   });
 
   const busy =
@@ -112,10 +114,10 @@ export function ProjectDialogs({
 
   const dialogTitle =
     mode === "add"
-      ? "添加项目"
+      ? t("projectDialog.titleAdd")
       : mode === "relocate"
-        ? `重新定位项目 · ${project?.displayName ?? ""}`
-        : `遗忘项目 · ${project?.displayName ?? ""}`;
+        ? t("projectDialog.titleRelocate", { name: project?.displayName ?? "" })
+        : t("projectDialog.titleForget", { name: project?.displayName ?? "" });
 
   const handlePick = async () => {
     setPicking(true);
@@ -124,7 +126,7 @@ export function ProjectDialogs({
       const selected = await pickProjectFolder();
       if (selected) setPath(selected);
     } catch (cause) {
-      setError(asAppError(cause) ?? fallbackError("无法打开文件夹选择器。"));
+      setError(asAppError(cause) ?? fallbackError(t("projectDialog.pickerError")));
     } finally {
       setPicking(false);
     }
@@ -138,14 +140,14 @@ export function ProjectDialogs({
       const result = await forgetMutation.start(
         promiseDriver({
           total: 1,
-          message: "正在遗忘项目…",
+          message: t("projectDialog.forgetting"),
           indeterminate: true,
           run: async () => {
             const changed = await forgetProject(forgottenId);
             return {
               rows: [],
               warnings: changed.warnings,
-              message: "已遗忘项目",
+              message: t("projectDialog.forgotten"),
               scope: projectScope(forgottenId),
             };
           },
@@ -155,7 +157,7 @@ export function ProjectDialogs({
       return;
     }
     if (!path) {
-      setError(fallbackError("请选择一个项目目录。"));
+      setError(fallbackError(t("projectDialog.pickFirst")));
       return;
     }
     if (mode === "relocate" && !project) return;
@@ -165,7 +167,9 @@ export function ProjectDialogs({
     const result = await (relocate ? relocateMutation : addMutation).start(
       promiseDriver({
         total: 1,
-        message: relocate ? "正在重新定位项目…" : "正在添加项目…",
+        message: relocate
+          ? t("projectDialog.relocating")
+          : t("projectDialog.adding"),
         indeterminate: true,
         run: async () => {
           const changed = relocate && projectId
@@ -177,7 +181,9 @@ export function ProjectDialogs({
             rows: [],
             warnings: changed?.warnings ?? [],
             checkRevision: changed?.project.checkRevision,
-            message: relocate ? "已重新定位项目" : "已添加项目",
+            message: relocate
+              ? t("projectDialog.relocated")
+              : t("projectDialog.added"),
             scope: projectScope(entry.id),
           };
         },
@@ -212,17 +218,17 @@ export function ProjectDialogs({
             </h2>
             <p className="modal-sub">
               {mode === "add"
-                ? "选择一个已存在的项目目录。应用只记录路径，不会创建或修改任何文件。"
+                ? t("projectDialog.subAdd")
                 : mode === "relocate"
-                  ? "保留项目 id 与添加时间；保存后会清除该 scope 的更新检查状态。"
-                  : "只会从项目列表移除，不会删除磁盘上的任何文件。"}
+                  ? t("projectDialog.subRelocate")
+                  : t("projectDialog.subForget")}
             </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭项目对话框"
+            aria-label={t("projectDialog.closeAria")}
             disabled={busy}
             onClick={onClose}
             className="size-7 shrink-0"
@@ -244,26 +250,24 @@ export function ProjectDialogs({
               />
               <div>
                 <p className="font-medium">
-                  不会删除磁盘上的任何文件：项目目录、skill 文件与 lock
-                  文件都会保留。
+                  {t("projectDialog.forgetKeepTitle")}
                 </p>
                 <p className="mt-0.5">
-                  只移除注册条目与该 scope
-                  的更新检查状态；之后可以重新添加同一目录。
+                  {t("projectDialog.forgetKeepDesc")}
                 </p>
               </div>
             </div>
           ) : (
             <>
               <p className="text-[13px] text-muted-foreground">
-                {mode === "add" ? "项目目录" : "新的项目目录"}
+                {mode === "add" ? t("projectDialog.dirLabel") : t("projectDialog.dirLabelNew")}
               </p>
               <div className="mt-1.5 flex items-center gap-2">
                 <code
                   className="mono min-w-0 flex-1 truncate rounded-md border border-border bg-card px-2.5 py-1.5 text-[13px]"
                   title={path}
                 >
-                  {path || "尚未选择"}
+                  {path || t("projectDialog.notChosen")}
                 </code>
                 <Button
                   variant="outline"
@@ -272,12 +276,11 @@ export function ProjectDialogs({
                   onClick={() => void handlePick()}
                 >
                   <FolderOpen className="size-4" aria-hidden="true" />
-                  选择文件夹
+                  {t("projectDialog.pickFolder")}
                 </Button>
               </div>
               <p className="mt-2 text-[12px] text-muted-foreground">
-                允许项目互相嵌套；拒绝文件系统根目录、home 目录以及全局
-                canonical 目录。
+                {t("projectDialog.nestingNote")}
               </p>
             </>
           )}
@@ -287,11 +290,11 @@ export function ProjectDialogs({
 
         <div className="modal-foot">
           <div className="modal-foot-note">
-            {mode === "forget" ? "不删除任何文件" : "只记录路径"}
+            {mode === "forget" ? t("projectDialog.footForget") : t("projectDialog.footPath")}
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-              取消
+              {t("projectDialog.cancel")}
             </Button>
             <Button
               size="sm"
@@ -300,12 +303,12 @@ export function ProjectDialogs({
               onClick={() => void handleConfirm()}
             >
               {busy
-                ? "正在保存…"
+                ? t("projectDialog.saving")
                 : mode === "add"
-                  ? "添加项目"
+                  ? t("projectDialog.confirmAdd")
                   : mode === "relocate"
-                    ? "重新定位"
-                    : "遗忘项目"}
+                    ? t("projectDialog.confirmRelocate")
+                    : t("projectDialog.confirmForget")}
             </Button>
           </div>
         </div>

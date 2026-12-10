@@ -99,15 +99,15 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
       <div className="discovery-content">
         <div className="discovery-heading">
           <div>
-            <h1 id="marketplace-title">技能市场</h1>
+            <h1 id="marketplace-title">{t("title")}</h1>
             <p className="text-muted-foreground">
-              从 SkillHub 浏览和安装公开 skill。安装后的 skill 可在当前作用域统一管理。
+              {t("page.subtitle")}
             </p>
           </div>
           {sourceSwitch}
         </div>
         <div className="marketplace-toolbar">
-          <div className="marketplace-sort" role="group" aria-label="skill 排序">
+          <div className="marketplace-sort" role="group" aria-label={t("page.sortAria")}>
             {marketplaceSortOptions.map((option) => (
               <Button
                 key={option.value}
@@ -123,7 +123,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
           <div className="marketplace-filters">
             <select
               className="marketplace-filter-select"
-              aria-label="场景分类"
+              aria-label={t("page.categoryAria")}
               value={search.category}
               disabled={!categories.data}
               onChange={(e) => {
@@ -131,14 +131,14 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                 setSearch((s) => ({ ...s, category, page: 1 }));
               }}
             >
-              <option value="">{categories.isPending ? "正在加载分类…" : "所有场景分类"}</option>
+              <option value="">{categories.isPending ? t("page.categoryLoading") : t("page.allCategories")}</option>
               {categories.data?.map((category) => (
                 <option key={category.key} value={category.key}>{category.name}</option>
               ))}
             </select>
             <select
               className="marketplace-filter-select"
-              aria-label="API Key 筛选"
+              aria-label={t("page.apiKeyAria")}
               value={search.apiKey}
               onChange={(e) => {
                 const apiKey = e.target.value as MarketplaceApiKeyFilter;
@@ -153,9 +153,9 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
         </div>
         {categories.isError ? (
           <div className="notice" role="alert">
-            <p>场景分类加载失败。</p>
+            <p>{t("page.categoryError")}</p>
             <Button variant="outline" size="sm" onClick={() => void categories.refetch()}>
-              重试分类
+              {t("page.retryCategory")}
             </Button>
           </div>
         ) : null}
@@ -169,14 +169,14 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
           <label className="discovery-search">
             <Search className="size-4" aria-hidden="true" />
             <Input
-              aria-label="搜索 SkillHub"
-              placeholder="搜索名称或用途"
+              aria-label={t("page.searchAria")}
+              placeholder={t("page.searchPlaceholder")}
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
           </label>
           <Button type="submit" variant="outline">
-            搜索
+            {t("page.search")}
           </Button>
           <Button
             type="button"
@@ -184,16 +184,27 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
             disabled={catalog.isFetching}
             onClick={() => void catalog.refetch()}
           >
-            刷新目录
+            {t("page.refresh")}
           </Button>
         </form>
         {catalog.isError ? (
           <div className="notice" role="alert">
             <p>
-              SkillHub 请求失败。
+              {t("page.requestFailed")}
               {listing
-                ? `保留上次成功结果：${shownSearch.keyword || "默认目录"}，第 ${shownSearch.page} 页（${t(shownSortLabelKey)}${shownSearch.category ? ` · ${shownCategoryLabel}` : ""}${shownSearch.apiKey !== "all" ? ` · ${t(shownApiKeyLabelKey)}` : ""}）。`
-                : "尚无可显示的结果。"}
+                ? t("page.retained", {
+                    label: shownSearch.keyword || t("summary.default"),
+                    page: shownSearch.page,
+                    detail:
+                      t(shownSortLabelKey) +
+                      (shownSearch.category
+                        ? t("summary.suffix", { label: shownCategoryLabel })
+                        : "") +
+                      (shownSearch.apiKey !== "all"
+                        ? t("summary.suffix", { label: t(shownApiKeyLabelKey) })
+                        : ""),
+                  })
+                : t("page.retainedNone")}
             </p>
             <p>{asAppError(catalog.error)?.detail}</p>
             <Button
@@ -201,11 +212,11 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
               size="sm"
               onClick={() => void catalog.refetch()}
             >
-              重试
+              {t("page.retry")}
             </Button>
           </div>
         ) : null}
-        {catalog.isFetching ? <p role="status">正在加载 SkillHub…</p> : null}
+        {catalog.isFetching ? <p role="status">{t("page.loading")}</p> : null}
         {listing ? (
           <>
             <p className="text-xs text-muted-foreground">
@@ -259,7 +270,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                           size="sm"
                           onClick={() => onView(installed.name)}
                         >
-                          已安装 · 查看
+                          {t("page.installedView")}
                         </Button>
                       ) : (
                         <Button
@@ -267,7 +278,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                           size="sm"
                           onClick={(event) => openDetail(skill, event.currentTarget)}
                         >
-                          查看详情
+                          {t("page.viewDetail")}
                         </Button>
                       )}
                     </div>
@@ -277,7 +288,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
             </div>
             {listing.skills.length === 0 ? (
               <p className="discovery-empty">
-                没有找到相关 skill，请调整搜索词或筛选条件。
+                {t("page.noMatch")}
               </p>
             ) : null}
             <div className="flex justify-between items-center mt-4">
@@ -287,9 +298,9 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                 onClick={() => setSearch((s) => ({ ...s, page: s.page - 1 }))}
               >
                 <ArrowLeft />
-                上一页
+                {t("page.prevPage")}
               </Button>
-              <span className="text-sm">第 {search.page} 页</span>
+              <span className="text-sm">{t("page.pageInfo", { page: search.page })}</span>
               <Button
                 variant="outline"
                 disabled={
@@ -299,7 +310,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
                 }
                 onClick={() => setSearch((s) => ({ ...s, page: s.page + 1 }))}
               >
-                下一页
+                {t("page.nextPage")}
                 <ArrowRight />
               </Button>
             </div>
@@ -326,6 +337,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
 }
 
 export function MarketplacePage(props: Props) {
+  const { t } = useTranslation("marketplace");
   const [tab, setTab] = useState<"skills" | "packs">(props.initialPack ? "packs" : "skills");
   const [source, setSource] = useState<MarketplaceSourceId>(() =>
     props.initialPack ? "skillhub" : readMarketplaceSource(),
@@ -347,14 +359,14 @@ export function MarketplacePage(props: Props) {
   // only rendered while SkillHub is the active source. Other sources always
   // show their skills panel, and the tab state is kept for the next return.
   const effectiveTab = source === "skillhub" ? tab : "skills";
-  const sourceSwitch = <div className="marketplace-sources" role="group" aria-label="技能市场来源" inert={busy}>
+  const sourceSwitch = <div className="marketplace-sources" role="group" aria-label={t("page.sourcesAria")} inert={busy}>
     {(["skillhub", "skills-sh", "clawhub"] as const).map((id) => <button key={id} type="button"
       aria-pressed={source === id} onClick={() => selectSource(id)}>{id === "skillhub" ? "SkillHub" : id === "skills-sh" ? "skills.sh" : "ClawHub"}</button>)}
   </div>;
   return <div className="marketplace-workspace" inert={props.gitInstallOpen}>
-    {source === "skillhub" ? <div className="marketplace-kind-tabs" role="group" aria-label="市场类型" inert={busy}>
-      <Button variant="ghost" aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>技能</Button>
-      <Button variant="ghost" aria-pressed={tab === "packs"} onClick={() => setTab("packs")}>专家包</Button>
+    {source === "skillhub" ? <div className="marketplace-kind-tabs" role="group" aria-label={t("page.kindAria")} inert={busy}>
+      <Button variant="ghost" aria-pressed={tab === "skills"} onClick={() => setTab("skills")}>{t("page.tabSkills")}</Button>
+      <Button variant="ghost" aria-pressed={tab === "packs"} onClick={() => setTab("packs")}>{t("page.tabPacks")}</Button>
     </div> : null}
     <div hidden={effectiveTab !== "skills"} className="marketplace-source-panel">
       {visited.has("skillhub") ? <div hidden={source !== "skillhub"} className="marketplace-source-panel">

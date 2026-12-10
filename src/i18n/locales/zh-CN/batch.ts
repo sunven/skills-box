@@ -137,4 +137,21 @@ export const batch = {
   error: {
     pickFolderFailed: "无法选择项目目录。",
   },
+  staleRecords: {
+    title: "处理失效安装记录",
+    sub: "{{label}} · {{records}} 条记录 · 已选 {{chosen}} 条",
+    closeAria: "关闭失效记录",
+    intro: "清理记录会移除残留安装记录；恢复 skill 会按原来源重新安装。选择记录后预览操作。",
+    loading: "正在读取完整清单…",
+    readError: "无法读取失效记录。",
+    reload: "重新读取",
+    selectAllAria: "全选失效记录",
+    selectAll: "全选 {{num}} 条记录",
+    selectRecordAria: "选择记录 {{name}}",
+    sourceMissing: "来源未记录",
+    cleanBlocked: "无法清理：{{reason}}",
+    restoreBlocked: "无法恢复：{{reason}}",
+    empty: "当前作用域没有失效安装记录。",
+    foot: "已选 {{num}} 条 · 先预览，再确认",
+  },
 } as const;

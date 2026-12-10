@@ -1,6 +1,7 @@
 import { SkillMarkdown } from "./skill-markdown";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { ArrowLeft, ArrowRight, Search } from "lucide-react";
 import {
   asAppError,
@@ -21,6 +22,7 @@ import { MutationError } from "./mutation/mutation-error";
 import { MarketplaceDetailPage } from "./marketplace-detail-page";
 import { ExpertPackInstallDialog } from "./expert-pack-install-dialog";
 import { TitlebarBack } from "./app-titlebar";
+import { joinNames } from "../i18n/format";
 export interface ExpertPackPageProps {
   scope: ScopeId;
   scopeLabel: string;
@@ -39,6 +41,7 @@ export function ExpertPackPage({
   onInstallOpenChange,
   initialSlug,
 }: ExpertPackPageProps) {
+  const { t } = useTranslation("expert");
   const [input, setInput] = useState("");
   const [search, setSearch] = useState({ keyword: "", page: 1 });
   const [slug, setSlug] = useState<string | null>(initialSlug ?? null);
@@ -86,7 +89,7 @@ export function ExpertPackPage({
     catalog.data ?? (catalog.isError ? previous.current : undefined);
   const detail = remote.data;
   const title =
-    detail?.displayName ?? local?.snapshot.displayName ?? slug ?? "专家包";
+    detail?.displayName ?? local?.snapshot.displayName ?? slug ?? t("titleFallback");
   function select(next: string, localTab = false) {
     setSlug(next);
     setTab(localTab ? "local" : "upstream");
@@ -112,12 +115,12 @@ export function ExpertPackPage({
     action.current?.focus();
   }
   const agentNames = (ids: string[]) =>
-    ids
-      .map(
+    joinNames(
+      ids.map(
         (id) =>
           snapshot?.installTargets.find((a) => a.id === id)?.displayName ?? id,
-      )
-      .join("、");
+      ),
+    );
   if (member)
     return (
       <MarketplaceDetailPage
@@ -133,12 +136,12 @@ export function ExpertPackPage({
     );
   return (
     <>
-      <main className="discovery-page" inert={install} aria-label="专家包">
+      <main className="discovery-page" inert={install} aria-label={t("mainAria")}>
         <div className="discovery-content space-y-5">
           {slug ? (
             <>
               <TitlebarBack
-                label="返回专家包列表"
+                label={t("backToList")}
                 onBack={() => {
                   setSlug(null);
                   setForget(false);
@@ -167,10 +170,10 @@ export function ExpertPackPage({
                     }}
                   >
                     {local?.complete
-                      ? "已安装"
+                      ? t("install.done")
                       : local
-                        ? "补齐安装"
-                        : "安装专家包"}
+                        ? t("install.topUp")
+                        : t("install.pack")}
                   </Button>
                 </div>
               </div>
@@ -186,14 +189,14 @@ export function ExpertPackPage({
               <div
                 className="marketplace-sort"
                 role="group"
-                aria-label="专家包详情来源"
+                aria-label={t("sourceGroupAria")}
               >
                 <Button
                   variant="ghost"
                   aria-pressed={tab === "upstream"}
                   onClick={() => setTab("upstream")}
                 >
-                  市场当前内容
+                  {t("upstreamTab")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -201,8 +204,11 @@ export function ExpertPackPage({
                   disabled={!local}
                   onClick={() => setTab("local")}
                 >
-                  本地安装快照
-                  {local ? (local.complete ? " · 完整" : " · 未完成") : ""}
+                  {local
+                    ? local.complete
+                      ? t("localTabComplete")
+                      : t("localTabIncomplete")
+                    : t("localTab")}
                 </Button>
               </div>
               {tab === "local" && local ? (
@@ -210,22 +216,22 @@ export function ExpertPackPage({
                   <div className="panel-well space-y-2">
                     <p>
                       {local.complete
-                        ? "原目标上的工作流与成员齐全"
-                        : "存在缺失 skill 或原目标挂载"}{" "}
+                        ? t("localStatus.complete")
+                        : t("localStatus.incomplete")}{" "}
                       · {scopeLabel}
                     </p>
-                    <p>原目标：{agentNames(local.snapshot.agents)}</p>
+                    <p>{t("originalTargets", { names: agentNames(local.snapshot.agents) })}</p>
                     <p className="text-sm text-muted-foreground">
-                      快照保留此次确认的组成和版本。成员独立更新后的版本差异单独显示。
+                      {t("snapshotNote")}
                     </p>
                   </div>
                   <div className="pack-table-wrap">
                     <table className="pack-table">
                       <thead>
                         <tr>
-                          <th>本地 skill</th>
-                          <th>当前状态</th>
-                          <th>挂载</th>
+                          <th>{t("col.skill")}</th>
+                          <th>{t("col.status")}</th>
+                          <th>{t("col.attach")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -251,32 +257,33 @@ export function ExpertPackPage({
                                 <small>
                                   {saved
                                     ? `@${saved.coordinate.namespace}/${saved.coordinate.slug}`
-                                    : "工作流入口"}
+                                    : t("workflowEntry")}
                                 </small>
                               </td>
                               <td>
                                 {skill.conflict
-                                  ? "身份冲突"
+                                  ? t("status.conflict")
                                   : skill.present
-                                    ? "已安装"
-                                    : "缺失"}
-                                {skill.modified && <small>本地修改</small>}
+                                    ? t("status.installed")
+                                    : t("status.missing")}
+                                {skill.modified && <small>{t("status.modified")}</small>}
                                 {saved && (
                                   <small>
-                                    {skill.version ?? "未安装"}
+                                    {skill.version ?? t("status.notInstalled")}
                                     {skill.versionChanged
-                                      ? `（快照 ${saved.version}）`
+                                      ? t("snapshotVersion", { version: saved.version })
                                       : ""}
                                   </small>
                                 )}
                               </td>
                               <td>
                                 {skill.missingAgents.length
-                                  ? `缺少：${agentNames(skill.missingAgents)}`
-                                  : "原目标齐全"}
+                                  ? t("missingAgents", { names: agentNames(skill.missingAgents) })
+                                  : t("targetsComplete")}
                                 <small>
-                                  实际：
-                                  {agentNames(skill.attachedAgents) || "无"}
+                                  {t("actual", {
+                                    names: agentNames(skill.attachedAgents) || t("none"),
+                                  })}
                                 </small>
                               </td>
                             </tr>
@@ -287,14 +294,14 @@ export function ExpertPackPage({
                   </div>
                   <details open>
                     <summary>
-                      已确认的工作流 · {local.snapshot.workflowName}
+                      {t("confirmedWorkflow", { name: local.snapshot.workflowName })}
                     </summary>
                     <pre className="pack-document">
                       {local.snapshot.installedWorkflow}
                     </pre>
                   </details>
                   <details>
-                    <summary>安装时的官方原文</summary>
+                    <summary>{t("originalWorkflow")}</summary>
                     <pre className="pack-document">
                       {local.snapshot.originalWorkflow}
                     </pre>
@@ -305,12 +312,12 @@ export function ExpertPackPage({
                       disabled={disabled}
                       onClick={() => setForget(true)}
                     >
-                      忘记专家包
+                      {t("forget")}
                     </Button>
                   ) : (
                     <div className="panel-well space-y-3">
                       <p>
-                        只移除此作用域的包分组和关联，保留工作流、成员、挂载及来源记录。
+                        {t("forgetNote")}
                       </p>
                       <div className="flex gap-2">
                         <Button
@@ -337,14 +344,14 @@ export function ExpertPackPage({
                             }
                           }}
                         >
-                          确认忘记
+                          {t("forgetConfirm")}
                         </Button>
                         <Button
                           variant="ghost"
                           disabled={forgetting}
                           onClick={() => setForget(false)}
                         >
-                          取消
+                          {t("cancel")}
                         </Button>
                       </div>
                       <MutationError error={forgetError} />
@@ -353,19 +360,19 @@ export function ExpertPackPage({
                 </>
               ) : (
                 <>
-                  {remote.isPending && <p role="status">正在获取专家包…</p>}
+                  {remote.isPending && <p role="status">{t("loadingDetail")}</p>}
                   {remote.isError && (
                     <div className="notice" role="alert">
                       <p>
-                        市场当前内容暂不可用。
-                        {local ? "本地安装快照仍可查看。" : ""}
+                        {t("upstreamUnavailable")}
+                        {local ? t("localStillVisible") : ""}
                       </p>
                       <MutationError error={asAppError(remote.error)} />
                       <Button
                         variant="outline"
                         onClick={() => void remote.refetch()}
                       >
-                        重试
+                        {t("retry")}
                       </Button>
                     </div>
                   )}
@@ -373,7 +380,7 @@ export function ExpertPackPage({
                     <>
                       <MutationError error={detail.installError} />
                       <h2 className="font-medium">
-                        全部成员 · {detail.members.length}
+                        {t("allMembers", { num: detail.members.length })}
                       </h2>
                       <div className="pack-members">
                         {detail.members.map((m, index) => (
@@ -396,23 +403,23 @@ export function ExpertPackPage({
                           </div>
                         ))}
                       </div>
-                      <section aria-label="官方工作流">
+                      <section aria-label={t("workflowSectionAria")}>
                         <div className="flex items-center justify-between gap-3 mb-3">
-                          <h2 className="font-medium">官方工作流</h2>
+                          <h2 className="font-medium">{t("workflowHeading")}</h2>
                           <Button
                             variant="ghost"
                             size="sm"
                             aria-pressed={workflowRaw}
                             onClick={() => setWorkflowRaw((value) => !value)}
                           >
-                            {workflowRaw ? "返回渲染" : "查看原文"}
+                            {workflowRaw ? t("showRendered") : t("showRaw")}
                           </Button>
                         </div>
                         {workflowRaw ? (
                           <pre
                             className="pack-document"
                             role="region"
-                            aria-label="官方工作流原文"
+                            aria-label={t("workflowRawAria")}
                             tabIndex={0}
                           >
                             {detail.workflow}
@@ -430,17 +437,17 @@ export function ExpertPackPage({
             <>
               <header className="discovery-heading">
                 <div>
-                  <h1>专家包</h1>
+                  <h1>{t("heading")}</h1>
                   <p className="text-muted-foreground">
-                    围绕任务组合的工作流与 skill，一次安装到同一组 Agent。
+                    {t("headingSub")}
                   </p>
                 </div>
               </header>
               <MutationError error={asAppError(localQuery.error)} />
               {!!localQuery.data?.length && (
-                <section aria-label="本地专家包">
+                <section aria-label={t("localSectionAria")}>
                   <h2 className="font-medium mb-3">
-                    本地安装 · {scopeLabel}
+                    {t("localHeading", { scope: scopeLabel })}
                   </h2>
                   <div className="pack-local-list">
                     {localQuery.data.map((p) => (
@@ -450,7 +457,7 @@ export function ExpertPackPage({
                         onClick={() => select(p.snapshot.slug, true)}
                       >
                         {p.snapshot.displayName} ·{" "}
-                        {p.complete ? "完整" : "未完成"}
+                        {p.complete ? t("complete") : t("incomplete")}
                       </Button>
                     ))}
                   </div>
@@ -466,33 +473,33 @@ export function ExpertPackPage({
                 <label className="discovery-search">
                   <Search className="size-4" />
                   <Input
-                    aria-label="搜索专家包"
+                    aria-label={t("searchAria")}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
-                    placeholder="搜索专家包"
+                    placeholder={t("searchPlaceholder")}
                   />
                 </label>
-                <Button type="submit">搜索</Button>
+                <Button type="submit">{t("search")}</Button>
               </form>
-              {catalog.isPending && <p role="status">正在加载专家包…</p>}
+              {catalog.isPending && <p role="status">{t("loadingList")}</p>}
               {catalog.isError && (
                 <div className="notice" role="alert">
                   <p>
-                    专家包列表加载失败。{listing ? "以下保留上次结果。" : ""}
+                    {t("listError")}{listing ? t("staleResults") : ""}
                   </p>
                   <MutationError error={asAppError(catalog.error)} />
                   <Button
                     variant="outline"
                     onClick={() => void catalog.refetch()}
                   >
-                    重试
+                    {t("retry")}
                   </Button>
                 </div>
               )}
               {listing && (
                 <>
                   <p className="text-sm text-muted-foreground">
-                    共 {listing.total} 个专家包
+                    {t("total", { num: listing.total })}
                   </p>
                   <div className="pack-catalog">
                     {listing.packs.map((p) => (
@@ -506,13 +513,13 @@ export function ExpertPackPage({
                           {p.summary}
                         </span>
                         <span className="text-sm">
-                          {p.memberCount} 个成员{" "}
+                          {t("memberCount", { num: p.memberCount })}{" "}
                           <ArrowRight className="size-4 inline" />
                         </span>
                       </button>
                     ))}
                   </div>
-                  {!listing.packs.length && <p>没有匹配的专家包。</p>}
+                  {!listing.packs.length && <p>{t("noMatches")}</p>}
                   <div className="flex justify-between items-center">
                     <Button
                       variant="outline"
@@ -522,9 +529,9 @@ export function ExpertPackPage({
                       }
                     >
                       <ArrowLeft />
-                      上一页
+                      {t("prevPage")}
                     </Button>
-                    <span>第 {listing.page} 页</span>
+                    <span>{t("page", { page: listing.page })}</span>
                     <Button
                       variant="outline"
                       disabled={
@@ -535,7 +542,7 @@ export function ExpertPackPage({
                         setSearch((s) => ({ ...s, page: listing.page + 1 }))
                       }
                     >
-                      下一页
+                      {t("nextPage")}
                       <ArrowRight />
                     </Button>
                   </div>

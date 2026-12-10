@@ -24,13 +24,13 @@ export function ProjectHeader({
     <section
       data-testid="project-header"
       className="canvas-head project-header"
-      aria-label="项目概览"
+      aria-label={t("projectHeader.overviewAria")}
     >
       <div className="min-w-0">
         <h1 className="canvas-title">{view.project.displayName}</h1>
         <dl className="project-meta">
           <div>
-            <dt>项目路径</dt>
+            <dt>{t("projectHeader.pathLabel")}</dt>
             <dd className="mono" title={view.root}>
               {view.root}
             </dd>
@@ -42,7 +42,7 @@ export function ProjectHeader({
             </dd>
           </div>
           <div>
-            <dt>锁状态</dt>
+            <dt>{t("projectHeader.lockLabel")}</dt>
             <dd
               data-testid="project-lock-state"
               data-tone={view.lockTone}
@@ -66,13 +66,13 @@ export function ProjectHeader({
           disabled={refreshing}
           aria-busy={refreshing}
           onClick={onRefresh}
-          title="检查当前项目的更新并刷新清单（按 scope 隔离）"
+          title={t("projectHeader.refreshTitle")}
         >
           <RefreshCw
             className={refreshing ? "size-4 animate-spin" : "size-4"}
             aria-hidden="true"
           />
-          刷新项目
+          {t("projectHeader.refresh")}
         </Button>
       </div>
     </section>

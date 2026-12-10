@@ -41,8 +41,8 @@ export function UninstallDialog({
   const mutation = useMutation({
     action: "uninstall",
     scope,
-    fallbackFailure: "卸载失败，请重试。",
-    fallbackStart: "无法开始卸载，请稍后重试。",
+    fallbackFailure: t("uninstall.fallbackFailure"),
+    fallbackStart: t("uninstall.fallbackStart"),
   });
   const {
     taskId,
@@ -63,7 +63,7 @@ export function UninstallDialog({
     void mutation.start(
       taskEventDriver({
         total: 1,
-        message: "正在准备卸载…",
+        message: t("uninstall.preparing"),
         launch: (onEvent) => startUninstall(skill.id, onEvent, scope, commandPreview.data!.id),
       }),
     );
@@ -91,7 +91,7 @@ export function UninstallDialog({
   });
 
   const handleCancelTask = () =>
-    mutation.cancel("当前操作正在写入，无法取消。");
+    mutation.cancel(t("uninstall.cancelBlocked"));
 
   if (!open || !skill) return null;
 
@@ -100,10 +100,10 @@ export function UninstallDialog({
   const nativeRemoval = unmanaged || isNativeSkillSource(skill.sourceType);
   const canonicalLabel =
     skill.management === "copy_only"
-      ? "无 canonical（仅副本）"
+      ? t("uninstall.pathCopyOnly")
       : unmanaged && !skill.canonicalPath
-        ? "无共享目录（仅 Agent 挂载）"
-        : (skill.canonicalPath ?? "canonical 路径未知（可能已缺失）");
+        ? t("uninstall.pathAgentOnly")
+        : (skill.canonicalPath ?? t("uninstall.pathUnknown"));
   const showInitial = !running && !result;
   const closeDisabled = !mutation.canClose();
 
@@ -126,21 +126,19 @@ export function UninstallDialog({
           <div>
             <h2 id="uninstall-dialog-title" className="modal-title">
               <Trash2 className="size-4 text-destructive" aria-hidden="true" />
-              彻底卸载 · {skill.name}
+              {t("uninstall.title", { name: skill.name })}
             </h2>
             <p className="modal-sub" data-testid="uninstall-command">
-              {nativeRemoval
-                ? "先备份，再删除所列 skill 目录与 Agent 挂载；符号链接只删除链接本身。"
-                : "先备份，再卸载 skill；CLI 退出后会逐项校验。"}
+              {nativeRemoval ? t("uninstall.subNative") : t("uninstall.subDefault")}
             </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭卸载"
+            aria-label={t("uninstall.closeAria")}
             disabled={closeDisabled}
-            title={closeDisabled ? "卸载进行中，写入开始前可取消" : undefined}
+            title={closeDisabled ? t("uninstall.closeDisabledHint") : undefined}
             onClick={closeDialog}
             className="size-7 shrink-0"
           >
@@ -148,7 +146,7 @@ export function UninstallDialog({
           </Button>
         </div>
 
-        <div className="modal-body">{scopeLabel && <p className="notice">卸载范围 · {scopeLabel}</p>}<AffectedPacks names={[skill.name]} />
+        <div className="modal-body">{scopeLabel && <p className="notice">{t("uninstall.scopeLine", { scope: scopeLabel })}</p>}<AffectedPacks names={[skill.name]} />
           {showInitial ? <CliPreviewStatus preview={commandPreview} /> : null}
           <ActualCliCommands taskId={taskId} />
           {showInitial ? (
@@ -159,7 +157,7 @@ export function UninstallDialog({
               >
                 <p className="flex items-center gap-1.5 text-[13px] font-medium text-destructive">
                   <AlertTriangle className="size-4" aria-hidden="true" />
-                  将永久删除以下内容
+                  {t("uninstall.deleteHeading")}
                 </p>
                 <dl className="mt-2.5 space-y-2 text-[13px]">
                   <div>
@@ -170,11 +168,11 @@ export function UninstallDialog({
                   </div>
                   <div>
                     <dt className="text-[12px] text-muted-foreground">
-                      agent 挂载（{attachments.length} 个）
+                      {t("uninstall.attachmentsCount", { num: attachments.length })}
                     </dt>
                     {attachments.length === 0 ? (
                       <dd className="text-muted-foreground">
-                        未挂载任何 agent。
+                        {t("uninstall.noAttachments")}
                       </dd>
                     ) : (
                       <dd>
@@ -201,20 +199,24 @@ export function UninstallDialog({
                   </div>
                   <div>
                     <dt className="text-[12px] text-muted-foreground">
-                      lock 条目
+                      {t("uninstall.lockEntry")}
                     </dt>
                     <dd className="mono break-all">
-                      {unmanaged ? "无安装记录" : nativeRemoval ? `来源记录：${skill.name}` : `lock 条目：${skill.name}`}
+                      {unmanaged
+                        ? t("uninstall.noRecord")
+                        : nativeRemoval
+                          ? t("uninstall.sourceRecord", { name: skill.name })
+                          : t("uninstall.lockRecord", { name: skill.name })}
                     </dd>
                   </div>
                   <div>
                     <dt className="text-[12px] text-muted-foreground">
-                      本地基线
+                      {t("uninstall.baseline")}
                     </dt>
                     <dd>
                       {unmanaged
-                        ? "本地基线（如有）"
-                        : "本地基线指纹（baseline）"}
+                        ? t("uninstall.baselineIfAny")
+                        : t("uninstall.baselineFingerprint")}
                     </dd>
                   </div>
                 </dl>
@@ -230,15 +232,10 @@ export function UninstallDialog({
                   aria-hidden="true"
                 />
                 <div>
-                  <p className="font-medium">此操作不可撤销</p>
-                  <p className="mt-0.5">
-                    卸载前会创建 lock、canonical、copy 挂载与 manifest
-                    的备份；但应用不会自动回滚，也不提供「仅卸载、保留目录」。
-                  </p>
+                  <p className="font-medium">{t("uninstall.irreversible")}</p>
+                  <p className="mt-0.5">{t("uninstall.backupNote")}</p>
                   {unmanaged ? (
-                    <p className="mt-0.5">
-                      无安装记录，无法确认本地改动；所列目录中的现有内容会被删除。
-                    </p>
+                    <p className="mt-0.5">{t("uninstall.unmanagedWarning")}</p>
                   ) : null}
                 </div>
               </div>
@@ -247,14 +244,11 @@ export function UninstallDialog({
                 <input
                   type="checkbox"
                   className="mt-0.5"
-                  aria-label="确认彻底卸载"
+                  aria-label={t("uninstall.confirmAria")}
                   checked={confirmed}
                   onChange={(event) => setConfirmed(event.target.checked)}
                 />
-                <span>
-                  我已了解以上 canonical、所有 agent
-                  挂载、已有安装记录与基线都会被删除，且不会自动回滚。
-                </span>
+                <span>{t("uninstall.confirmLabel")}</span>
               </label>
             </>
           ) : null}
@@ -263,19 +257,19 @@ export function UninstallDialog({
             <>
               <MutationProgress
                 phase={nativeRemoval && phase === "running_cli" ? null : phase}
-                label="正在卸载"
+                label={t("uninstall.runningLabel")}
                 message={message}
                 completed={completed}
                 total={total}
                 cancelling={cancelling}
                 canCancel={Boolean(taskId) && !cancelling}
-                cancelLabel="取消卸载"
+                cancelLabel={t("uninstall.cancelLabel")}
                 onCancel={() => void handleCancelTask()}
               />
               <p className="mt-2 text-[12px] text-muted-foreground">
                 {nativeRemoval
-                  ? "备份完成后、删除开始前可取消；删除开始后不可取消。"
-                  : "备份完成后、CLI 启动前可取消；CLI 启动后不可取消。"}
+                  ? t("uninstall.cancelHintNative")
+                  : t("uninstall.cancelHint")}
               </p>
             </>
           ) : null}
@@ -289,7 +283,7 @@ export function UninstallDialog({
               result={result}
               message={message}
               testIdPrefix="uninstall"
-              copy="不自动回滚；备份与日志保留在应用数据目录。"
+              copy={t("uninstall.resultCopy")}
               showReveal
               warningsTestId="uninstall-warnings"
             />
@@ -300,9 +294,9 @@ export function UninstallDialog({
           <div className="modal-foot-note">
             {running
               ? nativeRemoval
-                ? "卸载进行中；删除开始后不可取消"
-                : "卸载进行中；CLI 启动后不可取消"
-              : "危险操作 · 自动备份 · 不自动回滚"}
+                ? t("uninstall.footRunningNative")
+                : t("uninstall.footRunning")
+              : t("uninstall.footDefault")}
           </div>
           <div className="flex items-center gap-2">
             {!running && !result ? (
@@ -313,16 +307,16 @@ export function UninstallDialog({
                   onClick={closeDialog}
                   disabled={closeDisabled}
                 >
-                  取消
+                  {t("uninstall.cancel")}
                 </Button>
                 <Button
                   variant="destructive"
                   size="sm"
                   onClick={() => void launch()}
                   disabled={!confirmed || !commandPreview.data || commandPreview.isFetching || commandPreview.isError}
-                  title={!confirmed ? "请先勾选确认" : undefined}
+                  title={!confirmed ? t("uninstall.hintConfirm") : undefined}
                 >
-                  确认卸载
+                  {t("uninstall.confirm")}
                 </Button>
                 <CliPreviewHelp preview={commandPreview} />
               </>
@@ -334,12 +328,12 @@ export function UninstallDialog({
                 onClick={() => void handleCancelTask()}
                 disabled={!taskId || cancelling}
               >
-                {cancelling ? "正在取消…" : "取消卸载"}
+                {cancelling ? t("uninstall.cancelling") : t("uninstall.cancelLabel")}
               </Button>
             ) : null}
             {!running && result ? (
               <Button size="sm" onClick={closeDialog}>
-                {result.outcome === "success" ? "完成" : "关闭"}
+                {result.outcome === "success" ? t("uninstall.done") : t("uninstall.close")}
               </Button>
             ) : null}
           </div>

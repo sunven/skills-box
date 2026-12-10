@@ -98,16 +98,18 @@ function CanvasSummary({
   updateCount,
   anomalyCount,
 }: SkillListSummary) {
+  const { t } = useTranslation("app");
   return (
     <p className="canvas-summary">
-      <span className="n">{skillCount} 个</span> skill ·{" "}
-      <span className="n">{sourceCount}</span> 个来源 ·{" "}
+      <span className="n">{t("list.summarySkills", { num: skillCount })}</span> ·{" "}
+      <span className="n">{t("list.summarySources", { num: sourceCount })}</span> ·{" "}
       <span className={updateCount > 0 ? "update" : "n"}>
-        {updateCount}
+        {t("list.summaryUpdatable", { num: updateCount })}
       </span>{" "}
-      个可更新 ·{" "}
-      <span className={anomalyCount > 0 ? "anomaly" : "n"}>{anomalyCount}</span>{" "}
-      个异常
+      ·{" "}
+      <span className={anomalyCount > 0 ? "anomaly" : "n"}>
+        {t("list.summaryAnomalies", { num: anomalyCount })}
+      </span>
     </p>
   );
 }
@@ -261,7 +263,7 @@ export function SkillListPane({
   };
 
   return (
-    <section aria-label="Skill 列表" className="canvas">
+    <section aria-label={tApp("list.aria")} className="canvas">
       {projectHeader ? (
         <ProjectHeader
           view={projectHeader}
@@ -278,13 +280,13 @@ export function SkillListPane({
           <Input
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            aria-label="搜索 skill、来源或描述"
+            aria-label={tApp("list.searchPlaceholder")}
             disabled={batchRunning}
-            placeholder="搜索 skill、来源或描述"
+            placeholder={tApp("list.searchPlaceholder")}
             className="h-9 pl-9 text-[13px]"
           />
         </div>
-        <div className="view-switch" role="group" aria-label="视图">
+        <div className="view-switch" role="group" aria-label={tApp("list.viewGroup")}>
           <Button
             variant={viewMode === "list" ? "default" : "ghost"}
             size="sm"
@@ -294,7 +296,7 @@ export function SkillListPane({
             onClick={() => chooseView("list")}
           >
             <List className="size-3.5" aria-hidden="true" />
-            列表
+            {tApp("list.viewList")}
           </Button>
           <Button
             variant={viewMode === "matrix" ? "default" : "ghost"}
@@ -305,12 +307,12 @@ export function SkillListPane({
             onClick={() => chooseView("matrix")}
           >
             <Grid3x3 className="size-3.5" aria-hidden="true" />
-            矩阵
+            {tApp("list.viewMatrix")}
           </Button>
         </div>
         {viewMode === "list" ? (
           <select
-            aria-label="排序"
+            aria-label={tApp("list.sortAria")}
             disabled={batchRunning}
             value={sort}
             onChange={(event) => onSortChange(event.target.value as SortKey)}
@@ -324,7 +326,7 @@ export function SkillListPane({
           </select>
         ) : null}
         <select
-          aria-label="状态筛选"
+          aria-label={tApp("list.statusFilterAria")}
           disabled={batchRunning}
           value={status}
           onChange={(event) =>
@@ -334,26 +336,26 @@ export function SkillListPane({
         >
           {STATUS_FILTERS.map((filter) => (
             <option key={filter.value} value={filter.value}>
-              {filter.value === "all" ? "全部状态" : tApp(filter.labelKey)} (
+              {filter.value === "all" ? tApp("list.allStatuses") : tApp(filter.labelKey)} (
               {statusCounts[filter.value]})
             </option>
           ))}
         </select>
         <select
-          aria-label="Agent 筛选"
+          aria-label={tApp("list.agentFilterAria")}
           disabled={batchRunning}
           value={agent}
           onChange={(event) => onAgentChange(event.target.value)}
           className="toolbar-select toolbar-agent-select h-9 rounded-md border border-border-strong bg-card px-2 text-[13px] text-foreground"
         >
-          <option value="all">全部 Agent ({totalSkills})</option>
+          <option value="all">{tApp("list.allAgents", { num: totalSkills })}</option>
           {agents.map((option) => (
             <option key={option.id} value={option.id}>
               {option.displayName}
               {option.shared
-                ? " · 共享"
+                ? tApp("list.agentSharedSuffix")
                 : !option.detected
-                  ? " · 未检测"
+                  ? tApp("list.agentNotDetectedSuffix")
                   : ""}{" "}
               ({option.count})
             </option>
@@ -365,10 +367,10 @@ export function SkillListPane({
               variant="outline"
               size="sm"
               className="text-accent"
-              title="查看当前来源在此作用域可安装的 skills"
+              title={tApp("list.availableHint")}
               onClick={onOpenAvailableDiscoveries}
             >
-              可安装 {availableDiscoveryCount}
+              {tApp("list.availableCount", { num: availableDiscoveryCount })}
             </Button>
           ) : null}
           <CanvasSummary {...summary} />
@@ -389,8 +391,8 @@ export function SkillListPane({
       </div>
 
       {viewMode === "list" && checkedSkills.length > 0 ? (
-        <div className="batch-toolbar" role="toolbar" aria-label="批量操作">
-          <strong aria-live="polite">已选 {checkedSkills.length} 个 skill</strong>
+        <div className="batch-toolbar" role="toolbar" aria-label={tApp("list.batchToolbarAria")}>
+          <strong aria-live="polite">{tApp("list.selectedCount", { num: checkedSkills.length })}</strong>
           <div className="batch-toolbar-actions">
             {(["update", "uninstall", "attach", "detach"] as const).map(
               (action) => (
@@ -409,10 +411,10 @@ export function SkillListPane({
                   }
                   title={
                     actionsDisabled || batchRunning
-                      ? "当前无法开始写入操作"
+                      ? tApp("list.writeBlocked")
                       : (action === "update" || action === "uninstall") &&
                           !batchMutationsEnabled && !(action === "uninstall" && checkedSkills.every((s) => isNativeSkillSource(s.sourceType) || s.management === "unmanaged"))
-                        ? "请先配置可用的执行环境"
+                        ? tApp("list.envNeeded")
                         : undefined
                   }
                   onClick={() => onBatch({ action, skills: checkedSkills })}
@@ -427,7 +429,7 @@ export function SkillListPane({
               disabled={batchRunning}
               onClick={() => setCheckedIds(new Set())}
             >
-              清空选择
+              {tApp("list.clearSelection")}
             </Button>
           </div>
         </div>
@@ -443,7 +445,10 @@ export function SkillListPane({
         >
           <div>
             <p>
-              {rowActions.notice.name}：{rowActions.notice.error.message}
+              {tApp("list.noticeEntry", {
+                name: rowActions.notice.name,
+                message: rowActions.notice.error.message,
+              })}
             </p>
             {rowActions.notice.error.detail ? (
               <p>{rowActions.notice.error.detail}</p>
@@ -454,7 +459,7 @@ export function SkillListPane({
           </div>
           <button
             type="button"
-            aria-label="关闭操作提示"
+            aria-label={tApp("list.dismissNotice")}
             onClick={rowActions.dismissNotice}
           >
             <X aria-hidden="true" />
@@ -494,22 +499,22 @@ export function SkillListPane({
                 !!error ||
                 !!unavailableProject
               }
-              label="全选当前筛选结果"
+              label={tApp("list.selectAllLabel")}
               onChange={toggleAll}
             />
-            <span>名称</span>
-            <span className="skill-col-source">来源 / 更新于</span>
-            <span className="skill-col-mounts">Agent 挂载</span>
-            <span>状态</span>
-            <span className="skill-actions-heading">操作</span>
+            <span>{tApp("list.colName")}</span>
+            <span className="skill-col-source">{tApp("list.colSource")}</span>
+            <span className="skill-col-mounts">{tApp("list.colMounts")}</span>
+            <span>{tApp("list.colStatus")}</span>
+            <span className="skill-actions-heading">{tApp("list.colActions")}</span>
           </div>
         </div>
         {unavailableProject ? (
           <EmptyState
-            title="项目路径不可用"
+            title={tApp("list.projectUnavailable")}
             description={
               unavailableProject.unavailableReason ??
-              "项目根目录不存在、不是目录或不可读。条目会保留，可以重新定位或遗忘。"
+              tApp("list.projectUnavailableDesc")
             }
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -518,14 +523,14 @@ export function SkillListPane({
                   size="sm"
                   onClick={() => onRelocate?.(unavailableProject)}
                 >
-                  重新定位
+                  {tApp("list.relocate")}
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => onForget?.(unavailableProject)}
                 >
-                  遗忘项目
+                  {tApp("list.forgetProject")}
                 </Button>
               </div>
             }
@@ -536,7 +541,7 @@ export function SkillListPane({
             className="flex flex-1 items-center justify-center gap-2 p-8 text-[13px] text-muted-foreground"
           >
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            正在读取库存…
+            {tApp("list.loadingInventory")}
           </div>
         ) : error ? (
           <div className="flex flex-1 items-center justify-center p-8">
@@ -546,12 +551,12 @@ export function SkillListPane({
                 aria-hidden="true"
               />
               <h2 className="mt-2 text-sm font-medium text-foreground">
-                {projectHeader ? "项目读取失败" : "库存读取失败"}
+                {projectHeader ? tApp("list.projectReadFailed") : tApp("list.inventoryReadFailed")}
               </h2>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
                 {scopeError
                   ? `${scopeError.message}${scopeError.detail ? ` · ${scopeError.detail}` : ""}`
-                  : "不会以空列表代替真实库存。请检查权限后重试。"}
+                  : tApp("list.readErrorHint")}
               </p>
               <Button
                 variant="outline"
@@ -559,17 +564,17 @@ export function SkillListPane({
                 className="mt-3"
                 onClick={onRetry}
               >
-                重试读取
+                {tApp("list.retryRead")}
               </Button>
             </div>
           </div>
         ) : totalSkills === 0 ? (
           <EmptyState
-            title={projectHeader ? "项目暂无 skill" : "暂无 skill"}
+            title={projectHeader ? tApp("list.projectEmptyTitle") : tApp("list.emptyTitle")}
             description={
               projectHeader
-                ? "这个项目还没有 skill。安装后会写入项目的 .agents/skills，并记录在项目 lock 中。"
-                : "还没有全局 skill。安装后会显示在这里。"
+                ? tApp("list.projectEmptyDesc")
+                : tApp("list.emptyDesc")
             }
             action={
               projectHeader && onInstall ? (
@@ -578,18 +583,18 @@ export function SkillListPane({
                   data-testid="project-empty-install"
                   onClick={onInstall}
                 >
-                  安装 skill
+                  {tApp("list.installSkill")}
                 </Button>
               ) : undefined
             }
           />
         ) : visibleSkills.length === 0 ? (
           <EmptyState
-            title="没有匹配的 skill"
-            description="调整搜索或筛选条件，或者清除筛选后重试。"
+            title={tApp("list.noMatchTitle")}
+            description={tApp("list.noMatchDesc")}
             action={
               <Button variant="outline" size="sm" onClick={onClearFilters}>
-                清除筛选
+                {tApp("list.clearFilters")}
               </Button>
             }
           />

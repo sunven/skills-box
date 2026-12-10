@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
 import { skillAutoUpdateStateQueryKey, useSkillAutoUpdateStateQuery } from "../hooks/use-skill-auto-update";
 import {
@@ -8,65 +9,84 @@ import {
   setSkillAutoUpdate,
 } from "../lib/api";
 import { GLOBAL_SCOPE, type AppError, type SkillAutoUpdatePolicyView } from "../lib/types";
-import { formatEpochDateTime } from "../i18n/format";
+import { formatEpochDateTime, joinNames } from "../i18n/format";
+import type { LeafKeys } from "../i18n/catalog";
+import type { settings } from "../i18n/locales/zh-CN/settings";
 
-const STATUS_LABELS: Record<SkillAutoUpdatePolicyView["status"], string> = {
-  active: "已开启",
-  blocked: "已阻塞",
-  unresolved: "未找到对应 Skill",
-  ambiguous: "身份冲突",
+type SettingsLeafKey = LeafKeys<typeof settings>;
+type ReasonKey = Extract<SettingsLeafKey, `skillAutoUpdate.reason.${string}`>;
+type OutcomeKey = Extract<SettingsLeafKey, `skillAutoUpdate.outcome.${string}`>;
+type EntryKey = Extract<SettingsLeafKey, `skillAutoUpdate.entry.${string}`>;
+
+const STATUS_KEYS = {
+  active: "skillAutoUpdate.status.active",
+  blocked: "skillAutoUpdate.status.blocked",
+  unresolved: "skillAutoUpdate.status.unresolved",
+  ambiguous: "skillAutoUpdate.status.ambiguous",
+} as const satisfies Record<SkillAutoUpdatePolicyView["status"], SettingsLeafKey>;
+
+const REASON_KEYS: Record<string, ReasonKey> = {
+  no_update: "skillAutoUpdate.reason.noUpdate",
+  local_modified: "skillAutoUpdate.reason.localModified",
+  local_unknown: "skillAutoUpdate.reason.localUnknown",
+  copy_attachment: "skillAutoUpdate.reason.copyAttachment",
+  broken_attachment: "skillAutoUpdate.reason.brokenAttachment",
+  path_missing: "skillAutoUpdate.reason.pathMissing",
+  check_error: "skillAutoUpdate.reason.checkError",
+  unsupported_source: "skillAutoUpdate.reason.unsupportedSource",
+  policy_unresolved: "skillAutoUpdate.reason.policyUnresolved",
+  policy_disabled: "skillAutoUpdate.reason.policyDisabled",
+  ambiguous_identity: "skillAutoUpdate.reason.ambiguousIdentity",
+  preview_failed: "skillAutoUpdate.reason.previewFailed",
+  preview_expired: "skillAutoUpdate.reason.previewExpired",
+  preview_drift: "skillAutoUpdate.reason.previewDrift",
+  task_busy: "skillAutoUpdate.reason.taskBusy",
+  app_update_handoff: "skillAutoUpdate.reason.appUpdateHandoff",
+  cancelled: "skillAutoUpdate.reason.cancelled",
+  detail_unavailable: "skillAutoUpdate.reason.detailUnavailable",
+  start_failed: "skillAutoUpdate.reason.startFailed",
+  execution_failed: "skillAutoUpdate.reason.executionFailed",
+  missing_result: "skillAutoUpdate.reason.missingResult",
+  no_terminal_event: "skillAutoUpdate.reason.noTerminalEvent",
+  unmanaged: "skillAutoUpdate.reason.unmanaged",
+  copy_only: "skillAutoUpdate.reason.copyOnly",
+  canonical_missing: "skillAutoUpdate.reason.canonicalMissing",
 };
 
-const REASON_LABELS: Record<string, string> = {
-  no_update: "已是最新",
-  local_modified: "本地文件与基线不一致",
-  local_unknown: "本地改动无法确认",
-  copy_attachment: "存在 copy 挂载",
-  broken_attachment: "存在断链挂载",
-  path_missing: "源路径缺失",
-  check_error: "上次检查失败",
-  unsupported_source: "来源不支持固定目标",
-  policy_unresolved: "策略没有对应 Skill",
-  policy_disabled: "策略已关闭",
-  ambiguous_identity: "策略身份冲突",
-  preview_failed: "目标预览失败",
-  preview_expired: "预览已过期",
-  preview_drift: "预览后内容已变化",
-  task_busy: "有其他写入任务",
-  app_update_handoff: "应用更新交接中",
-  cancelled: "已停止",
-  detail_unavailable: "无法读取 Skill 详情",
-  start_failed: "无法开始更新",
-  execution_failed: "执行失败",
-  missing_result: "任务没有返回结果",
-  no_terminal_event: "任务未正常结束",
-  unmanaged: "未受管 Skill",
-  copy_only: "仅副本 Skill",
-  canonical_missing: "缺少 canonical 目录",
+const OUTCOME_KEYS: Record<string, OutcomeKey> = {
+  ok: "skillAutoUpdate.outcome.ok",
+  partial: "skillAutoUpdate.outcome.partial",
+  failed: "skillAutoUpdate.outcome.failed",
 };
 
-const OUTCOME_LABELS: Record<string, string> = {
-  ok: "完成",
-  partial: "部分失败",
-  failed: "失败",
+const ENTRY_KEYS: Record<string, EntryKey> = {
+  updated: "skillAutoUpdate.entry.updated",
+  skipped: "skillAutoUpdate.entry.skipped",
+  failed: "skillAutoUpdate.entry.failed",
 };
-
-const ENTRY_LABELS: Record<string, string> = {
-  updated: "已更新",
-  skipped: "跳过",
-  failed: "失败",
-};
-
-function reasonLabel(reason: string | undefined): string {
-  if (!reason) return "—";
-  return REASON_LABELS[reason] ?? reason;
-}
 
 export function SkillAutoUpdateSettings() {
+  const { t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const state = useSkillAutoUpdateStateQuery(GLOBAL_SCOPE);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<AppError | null>(null);
+
+  const reasonLabel = (reason: string | undefined): string => {
+    if (!reason) return "—";
+    const key = REASON_KEYS[reason];
+    return key ? t(key) : reason;
+  };
+
+  const outcomeLabel = (outcome: string): string => {
+    const key = OUTCOME_KEYS[outcome];
+    return key ? t(key) : outcome;
+  };
+
+  const entryLabel = (state: string): string => {
+    const key = ENTRY_KEYS[state];
+    return key ? t(key) : state;
+  };
 
   const remove = async (policy: SkillAutoUpdatePolicyView) => {
     if (pending) return;
@@ -78,17 +98,17 @@ export function SkillAutoUpdateSettings() {
         queryKey: skillAutoUpdateStateQueryKey(GLOBAL_SCOPE),
       });
     } catch (failure) {
-      setError(asAppError(failure) ?? fallbackError("无法关闭自动更新策略。"));
+      setError(asAppError(failure) ?? fallbackError(t("skillAutoUpdate.fallbackDisable")));
     } finally {
       setPending(null);
     }
   };
 
   if (state.isPending) {
-    return <p className="text-muted-foreground" role="status">正在读取 Skill 自动更新…</p>;
+    return <p className="text-muted-foreground" role="status">{t("skillAutoUpdate.reading")}</p>;
   }
   if (state.isError) {
-    const readError = asAppError(state.error) ?? fallbackError("无法读取 Skill 自动更新策略。");
+    const readError = asAppError(state.error) ?? fallbackError(t("skillAutoUpdate.fallbackRead"));
     return (
       <div className="notice" data-tone="negative" role="alert">
         <p>{readError.message}</p>
@@ -100,7 +120,7 @@ export function SkillAutoUpdateSettings() {
   if (data?.suspended) {
     return (
       <div className="notice" data-tone="negative" role="alert">
-        <p>Skill 自动更新已暂停：策略文件无法读取。</p>
+        <p>{t("skillAutoUpdate.suspended")}</p>
         <p className="mono mt-1 break-all">{data.suspended.path}</p>
         <p className="mt-1">{data.suspended.error}</p>
       </div>
@@ -110,7 +130,7 @@ export function SkillAutoUpdateSettings() {
   return (
     <div className="space-y-4">
       <p className="text-muted-foreground">
-        按 Skill 授权：自动检查发现更新后，满足条件时自动执行。开启入口在 Skill 详情页。
+        {t("skillAutoUpdate.description")}
       </p>
 
       {error ? (
@@ -121,7 +141,7 @@ export function SkillAutoUpdateSettings() {
       ) : null}
 
       {data && data.policies.length === 0 ? (
-        <p className="notice">还没有开启任何策略。打开一个 Skill 的详情页即可开启。</p>
+        <p className="notice">{t("skillAutoUpdate.empty")}</p>
       ) : (
         <ul className="space-y-2" data-testid="skill-auto-update-policies">
           {data?.policies.map((policy) => (
@@ -135,7 +155,7 @@ export function SkillAutoUpdateSettings() {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="status-chip" data-tone={policy.status === "active" ? "accent" : "muted"}>
-                    {STATUS_LABELS[policy.status]}
+                    {t(STATUS_KEYS[policy.status])}
                   </span>
                   <Button
                     variant="ghost"
@@ -144,18 +164,20 @@ export function SkillAutoUpdateSettings() {
                     aria-busy={pending === policy.skillName}
                     onClick={() => void remove(policy)}
                   >
-                    关闭
+                    {t("skillAutoUpdate.disable")}
                   </Button>
                 </div>
               </div>
               {policy.blockers.length > 0 ? (
                 <p className="mt-1 text-[12px] text-muted-foreground">
-                  当前不执行：{policy.blockers.map(reasonLabel).join("、")}
+                  {t("skillAutoUpdate.blockers", {
+                    list: joinNames(policy.blockers.map(reasonLabel)),
+                  })}
                 </p>
               ) : null}
               {policy.consecutiveFailures > 0 ? (
                 <p className="mt-1 text-[12px] text-muted-foreground">
-                  连续失败 {policy.consecutiveFailures} 次
+                  {t("skillAutoUpdate.failures", { num: policy.consecutiveFailures })}
                 </p>
               ) : null}
             </li>
@@ -165,21 +187,23 @@ export function SkillAutoUpdateSettings() {
 
       {data?.lastDeferred ? (
         <div className="notice" data-tone="warning">
-          最近一次自动更新延迟：{reasonLabel(data.lastDeferred.reason)} ·{" "}
-          {formatEpochDateTime(data.lastDeferred.atEpochMs)}
+          {t("skillAutoUpdate.lastDeferred", {
+            reason: reasonLabel(data.lastDeferred.reason),
+            time: formatEpochDateTime(data.lastDeferred.atEpochMs),
+          })}
         </div>
       ) : null}
 
       <section aria-labelledby="skill-auto-update-run-title">
-        <h3 id="skill-auto-update-run-title" className="font-medium">最近一次运行</h3>
+        <h3 id="skill-auto-update-run-title" className="font-medium">{t("skillAutoUpdate.lastRunTitle")}</h3>
         {data?.lastRun ? (
           <div className="mt-2">
             <p className="text-[12px] text-muted-foreground">
               {formatEpochDateTime(data.lastRun.startedAtEpochMs)} ·{" "}
-              {OUTCOME_LABELS[data.lastRun.outcome] ?? data.lastRun.outcome}
+              {outcomeLabel(data.lastRun.outcome)}
             </p>
             {data.lastRun.entries.length === 0 ? (
-              <p className="notice mt-2">这次运行没有需要处理的 Skill。</p>
+              <p className="notice mt-2">{t("skillAutoUpdate.runEmpty")}</p>
             ) : (
               <ul className="mt-2 space-y-2" data-testid="skill-auto-update-last-run">
                 {data.lastRun.entries.map((entry) => (
@@ -187,25 +211,32 @@ export function SkillAutoUpdateSettings() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium">{entry.skillName}</span>
                       <span className="status-chip" data-tone={entry.state === "updated" ? "accent" : entry.state === "failed" ? "negative" : "muted"}>
-                        {ENTRY_LABELS[entry.state] ?? entry.state}
+                        {entryLabel(entry.state)}
                       </span>
                     </div>
                     <p className="mt-1 text-[12px] text-muted-foreground">
-                      原因：{reasonLabel(entry.reason)}
+                      {t("skillAutoUpdate.entryReason", { reason: reasonLabel(entry.reason) })}
                     </p>
                     {entry.target ? (
                       <p className="mt-1 text-[12px] text-muted-foreground break-all">
-                        目标：{entry.target.kind} · {entry.target.value}
+                        {t("skillAutoUpdate.entryTarget", {
+                          kind: entry.target.kind,
+                          value: entry.target.value,
+                        })}
                       </p>
                     ) : null}
                     {entry.command ? (
                       <p className="mono mt-1 text-[11px] break-all">{entry.command}</p>
                     ) : null}
                     {entry.backupPath ? (
-                      <p className="mono mt-1 text-[11px] break-all">备份：{entry.backupPath}</p>
+                      <p className="mono mt-1 text-[11px] break-all">
+                        {t("skillAutoUpdate.entryBackup", { path: entry.backupPath })}
+                      </p>
                     ) : null}
                     {entry.logPath ? (
-                      <p className="mono mt-1 text-[11px] break-all">日志：{entry.logPath}</p>
+                      <p className="mono mt-1 text-[11px] break-all">
+                        {t("skillAutoUpdate.entryLog", { path: entry.logPath })}
+                      </p>
                     ) : null}
                   </li>
                 ))}
@@ -213,7 +244,7 @@ export function SkillAutoUpdateSettings() {
             )}
           </div>
         ) : (
-          <p className="notice mt-2">还没有自动更新运行记录。</p>
+          <p className="notice mt-2">{t("skillAutoUpdate.noRuns")}</p>
         )}
       </section>
     </div>

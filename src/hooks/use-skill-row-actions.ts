@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { asAppError, fallbackError, openSkillFolder } from "../lib/api";
+import i18n from "../i18n";
 import { useSkillCheckCompletion } from "./use-updates";
 import type {
   AppError,
@@ -49,7 +50,7 @@ export function useSkillRowActions({
         if (mounted.current) {
           setNotice({
             name: skill.name,
-            error: asAppError(cause) ?? fallbackError("无法打开 skill 目录。"),
+            error: asAppError(cause) ?? fallbackError(i18n.t("skillRow.openFolderFailed", { ns: "update" })),
           });
         }
       } finally {

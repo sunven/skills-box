@@ -23,6 +23,7 @@ import {
   LOCAL_MODIFICATION_KEYS,
   shortHash,
 } from "../lib/inventory-view";
+import { joinNames } from "../i18n/format";
 import { taskEventDriver, useMutation } from "../lib/mutation";
 import type { AppError, ScopeId, UpdateChangePreview } from "../lib/types";
 import { GLOBAL_SCOPE } from "../lib/types";
@@ -64,8 +65,8 @@ export function UpdateDialog({
   const mutation = useMutation({
     action: "update",
     scope,
-    fallbackFailure: "更新失败，请重试。",
-    fallbackStart: "无法开始更新，请稍后重试。",
+    fallbackFailure: t("dialog.fallbackFailure"),
+    fallbackStart: t("dialog.fallbackStart"),
   });
   const autoUpdate = useSkillAutoUpdateStateQuery(GLOBAL_SCOPE);
   const autoUpdateNames = new Set(
@@ -125,7 +126,7 @@ export function UpdateDialog({
       void mutation.start(
         taskEventDriver({
           total: names.length,
-          message: "正在准备更新…",
+          message: t("dialog.preparingMessage"),
           launch: (onEvent) => startUpdate(names, onEvent, scope, previewId, changeId),
         }),
       );
@@ -150,7 +151,7 @@ export function UpdateDialog({
       if (changesRequest.current !== request) return;
       setChangePreview(null);
       setChangesError(
-        asAppError(raw) ?? { message: "无法准备变更预览。", retryable: true },
+        asAppError(raw) ?? { message: t("dialog.changesError"), retryable: true },
       );
     } finally {
       if (changesRequest.current === request) setChangesLoading(false);
@@ -208,16 +209,16 @@ export function UpdateDialog({
   });
 
   const handleCancelTask = () =>
-    mutation.cancel("当前 skill 正在写入，无法取消。");
+    mutation.cancel(t("dialog.cancelBlocked"));
 
   if (!open) return null;
 
   const title =
     showChanges && singleSkill
-      ? `更新变更 · ${singleSkill.name}`
+      ? t("dialog.titleChanges", { name: singleSkill.name })
       : mode === "single" && singleSkill
-        ? `更新 skill · ${singleSkill.name}`
-        : "更新全部";
+        ? t("dialog.titleSingle", { name: singleSkill.name })
+        : t("dialog.titleAll");
   const showInitial = !running && !result;
   const closeDisabled = !mutation.canClose();
 
@@ -247,18 +248,16 @@ export function UpdateDialog({
               {title}
             </h2>
             <p className="modal-sub">
-              {showChanges
-                ? "确认目标内容；查看过程不会写入已安装的 skill。"
-                : "更新前强制备份；按 skill 逐个更新。"}
+              {showChanges ? t("dialog.subChanges") : t("dialog.subMain")}
             </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭更新"
+            aria-label={t("dialog.closeAria")}
             disabled={closeDisabled}
-            title={closeDisabled ? "更新进行中，可在 skill 之间取消" : undefined}
+            title={closeDisabled ? t("dialog.closeDisabledTitle") : undefined}
             onClick={closeDialog}
             className="size-7 shrink-0"
           >
@@ -277,28 +276,27 @@ export function UpdateDialog({
               onCancelPreparation={cancelChanges}
             />
           ) : null}
-          {!showChanges && showInitial && mode === "all" && commandPreview.data?.marketplaceVersions ? <div className="panel-well space-y-2"><p className="font-medium">确认的 SkillHub 目标版本</p>{Object.entries(commandPreview.data.marketplaceVersions).map(([name, version]) => <p key={name}>{name} · {version}</p>)}</div> : null}
+          {!showChanges && showInitial && mode === "all" && commandPreview.data?.marketplaceVersions ? <div className="panel-well space-y-2"><p className="font-medium">{t("dialog.skillHubVersions")}</p>{Object.entries(commandPreview.data.marketplaceVersions).map(([name, version]) => <p key={name}>{name} · {version}</p>)}</div> : null}
           {!showChanges && showInitial && mode === "single" ? (
             <div data-testid="update-single-confirm">
               {!singleSkill || !singleEligible ? (
                 <div className="notice" data-tone="warning">
-                  当前 skill 没有可执行的更新候选；请先检查更新，或先处理本地改动 /
-                  仅副本 / 来源异常。
+                  {t("dialog.noEligible")}
                 </div>
               ) : (
                 <>
                   <div className="panel-well">
                     <div className="kv-row">
-                      <span className="text-muted-foreground">来源</span>
+                      <span className="text-muted-foreground">{t("dialog.source")}</span>
                       <strong className="font-mono">
-                        {singleSkill.source ?? "来源未知"}
+                        {singleSkill.source ?? t("dialog.sourceUnknown")}
                         {singleSkill.updateResult?.ref
                           ? `#${singleSkill.updateResult.ref}`
                           : ""}
                       </strong>
                     </div>
                     <div className="kv-row">
-                      <span className="text-muted-foreground">当前版本</span>
+                      <span className="text-muted-foreground">{t("dialog.currentVersion")}</span>
                       <strong
                         className="font-mono"
                         title={singleSkill.updateResult?.lockHash ?? undefined}
@@ -309,7 +307,7 @@ export function UpdateDialog({
                       </strong>
                     </div>
                     <div className="kv-row">
-                      <span className="text-muted-foreground">目标版本</span>
+                      <span className="text-muted-foreground">{t("dialog.targetVersion")}</span>
                       <strong
                         className="font-mono"
                         title={singleSkill.updateResult?.remoteHash ?? undefined}
@@ -320,15 +318,15 @@ export function UpdateDialog({
                       </strong>
                     </div>
                     <div className="kv-row">
-                      <span className="text-muted-foreground">受影响 agent</span>
+                      <span className="text-muted-foreground">{t("dialog.affectedAgents")}</span>
                       <strong>
                         {singleAffectedAgents.length > 0
-                          ? singleAffectedAgents.join("、")
-                          : "无（仅写入共享 canonical）"}
+                          ? joinNames(singleAffectedAgents)
+                          : t("dialog.noAgents")}
                       </strong>
                     </div>
                     <div className="kv-row">
-                      <span className="text-muted-foreground">本地改动</span>
+                      <span className="text-muted-foreground">{t("dialog.localChanges")}</span>
                       <strong>
                         {t(LOCAL_MODIFICATION_KEYS[singleSkill.localModification])}
                       </strong>
@@ -346,10 +344,10 @@ export function UpdateDialog({
                       />
                       <div>
                         <p className="font-medium">
-                          本地改动将被覆盖（需确认）
+                          {t("dialog.localOverwriteTitle")}
                         </p>
                         <p className="mt-0.5">
-                          共享目录与基线不一致，或首次扫描无法确认。更新会覆盖这些修改；备份会保留更新前内容。
+                          {t("dialog.localOverwriteBody")}
                         </p>
                       </div>
                     </div>
@@ -366,11 +364,12 @@ export function UpdateDialog({
                       />
                       <div>
                         <p className="font-medium">
-                          copy 挂载将转为 symlink
+                          {t("dialog.copyToSymlinkTitle")}
                         </p>
                         <p className="mt-0.5">
-                          {singleCopyAgents.join("、")} 当前是副本目录；更新前会先备份这些副本，更新后改为指向共享 canonical 的符号链接。其他已挂载 agent
-                          会按当前物理挂载重建。
+                          {t("dialog.copyToSymlinkBody", {
+                            agents: joinNames(singleCopyAgents),
+                          })}
                         </p>
                       </div>
                     </div>
@@ -381,12 +380,12 @@ export function UpdateDialog({
                       <input
                         type="checkbox"
                         className="mt-0.5"
-                        aria-label="确认本地改动"
+                        aria-label={t("dialog.confirmLocalAria")}
                         checked={confirmed}
                         onChange={(event) => setConfirmed(event.target.checked)}
                       />
                       <span>
-                        我已了解本地改动会被覆盖；本次更新会先创建备份，不自动回滚。
+                        {t("dialog.confirmLocalLabel")}
                       </span>
                     </label>
                   ) : null}
@@ -396,7 +395,7 @@ export function UpdateDialog({
                       className="mt-0.5 size-4 shrink-0"
                       aria-hidden="true"
                     />
-                    更新当前已挂载的 agent；已断开的 agent 不会被重挂，无挂载时仅更新共享目录。
+                    {t("dialog.mountScopeNote")}
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -407,20 +406,24 @@ export function UpdateDialog({
                       disabled={!commandPreview.data || commandPreview.isFetching || changesLoading}
                       onClick={openChanges}
                     >
-                      {changesLoading ? "正在准备变更…" : "查看变更"}
+                      {changesLoading ? t("dialog.preparingChanges") : t("dialog.viewChanges")}
                     </Button>
                     {activeChanges ? (
                       <span className="text-[12px] text-muted-foreground" data-testid="update-changes-ready">
-                        已准备 {activeChanges.evidence.label} · 新增 {activeChanges.stats.added} · 修改{" "}
-                        {activeChanges.stats.modified} · 删除 {activeChanges.stats.removed}
+                        {t("dialog.changesReady", {
+                          label: activeChanges.evidence.label,
+                          added: activeChanges.stats.added,
+                          modified: activeChanges.stats.modified,
+                          removed: activeChanges.stats.removed,
+                        })}
                       </span>
                     ) : null}
                   </div>
 
                   {mustRepreview ? (
-                    <div className="notice mt-3" data-tone="warning" data-testid="update-changes-stale">
-                      本地内容或目标已变化；请重新查看变更并确认后再更新。
-                    </div>
+                  <div className="notice mt-3" data-tone="warning" data-testid="update-changes-stale">
+                    {t("dialog.changesStale")}
+                  </div>
                   ) : null}
                 </>
               )}
@@ -437,17 +440,15 @@ export function UpdateDialog({
                   <strong className="num text-[24px] font-medium leading-none">
                     {summary.candidates.length}
                   </strong>
-                  <span className="text-[13px] font-medium">更新候选</span>
+                  <span className="text-[13px] font-medium">{t("dialog.candidates")}</span>
                 </div>
                 <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
-                  仅包含受管、本地干净且来源可更新的 skill；将串行执行。
-                  {autoUpdateNames.size > 0
-                    ? "标记「自动」的 skill 已开启自动更新；手动检查不会触发写入，将在下次自动检查执行。"
-                    : null}
+                  {t("dialog.candidatesNote")}
+                  {autoUpdateNames.size > 0 ? t("dialog.autoNote") : null}
                 </p>
                 {summary.candidates.length === 0 ? (
                   <p className="mt-2 text-[12px] text-muted-foreground">
-                    没有可直接更新的 skill。
+                    {t("dialog.noCandidates")}
                   </p>
                 ) : (
                   <ul className="mt-2 space-y-1 text-[12px]">
@@ -460,11 +461,11 @@ export function UpdateDialog({
                       >
                         <span className="font-medium">{skill.name}</span>
                         <span className="ml-1 text-muted-foreground">
-                          {skill.source ?? "来源未知"}
+                          {skill.source ?? t("dialog.sourceUnknown")}
                         </span>
                         {autoUpdateNames.has(skill.name) ? (
                           <Badge variant="default" className="ml-1">
-                            自动
+                            {t("dialog.autoBadge")}
                           </Badge>
                         ) : null}
                         {copyCandidates.has(skill.name) ? (
@@ -486,14 +487,14 @@ export function UpdateDialog({
                   <strong className="num text-[24px] font-medium leading-none">
                     {summary.skipped.length}
                   </strong>
-                  <span className="text-[13px] font-medium">跳过项</span>
+                  <span className="text-[13px] font-medium">{t("dialog.skipped")}</span>
                 </div>
                 <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
-                  本地改动、未知、源路径缺失、检查失败与仅副本不会进入更新执行。
+                  {t("dialog.skippedNote")}
                 </p>
                 {summary.skipped.length === 0 ? (
                   <p className="mt-2 text-[12px] text-muted-foreground">
-                    没有被跳过的 skill。
+                    {t("dialog.noSkipped")}
                   </p>
                 ) : (
                   <div className="mt-2 space-y-2">
@@ -535,9 +536,9 @@ export function UpdateDialog({
                     aria-hidden="true"
                   />
                   <div>
-                    <p className="font-medium">copy 挂载将转为 symlink</p>
+                    <p className="font-medium">{t("dialog.copyToSymlinkTitle")}</p>
                     <p className="mt-0.5">
-                      有 {copyCandidates.size} 个候选带 copy 挂载；更新前会先备份副本目录，更新后改为指向共享 canonical 的符号链接。
+                      {t("dialog.copyToSymlinkAllBody", { num: copyCandidates.size })}
                     </p>
                   </div>
                 </div>
@@ -561,11 +562,11 @@ export function UpdateDialog({
                 total={total}
                 cancelling={cancelling}
                 canCancel={Boolean(taskId) && !cancelling}
-                cancelLabel="取消更新"
+                cancelLabel={t("dialog.cancelUpdate")}
                 onCancel={() => void handleCancelTask()}
               />
               <p className="mt-2 text-[12px] text-muted-foreground">
-                每个 skill 写入前都会先备份；当前 skill 写入期间不可取消，skill 之间可取消。
+                {t("dialog.runningNote")}
               </p>
             </>
           ) : null}
@@ -579,7 +580,7 @@ export function UpdateDialog({
               result={result}
               message={message}
               testIdPrefix="update"
-              copy="不自动回滚；失败项可单独重试。备份与日志保留在应用数据目录。"
+              copy={t("dialog.resultCopy")}
               showReveal
               retryMode="failed"
               onRetry={(names) => void launch(names)}
@@ -594,23 +595,23 @@ export function UpdateDialog({
         <div className="modal-foot">
           <div className="modal-foot-note">
             {showChanges
-              ? "查看变更不会写入已安装内容"
+              ? t("dialog.footChanges")
               : running
-                ? "更新进行中；当前 skill 写入期间不可取消"
-                : "更新前自动备份 · 不调用 skills update / check"}
+                ? t("dialog.footRunning")
+                : t("dialog.footMain")}
           </div>
           <div className="flex items-center gap-2">
             {showChanges && !running && !result ? (
               !changesLoading && !changesError ? (
                 <>
                   <Button variant="ghost" size="sm" onClick={() => setShowChanges(false)}>
-                    返回确认
+                    {t("dialog.backToConfirm")}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => void prepareChanges()}>
-                    重新准备
+                    {t("dialog.reprepare")}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={closeDialog} disabled={closeDisabled}>
-                    取消
+                    {t("dialog.cancel")}
                   </Button>
                 </>
               ) : null
@@ -623,7 +624,7 @@ export function UpdateDialog({
                   onClick={closeDialog}
                   disabled={closeDisabled}
                 >
-                  取消
+                  {t("dialog.cancel")}
                 </Button>
                 <Button
                   size="sm"
@@ -633,18 +634,18 @@ export function UpdateDialog({
                   disabled={!canStart}
                   title={
                     mustRepreview
-                      ? "请先重新查看变更并确认"
+                      ? t("dialog.hintRepreview")
                       : singleNeedsConfirmation && !confirmed
-                        ? "请先勾选确认本地改动"
+                        ? t("dialog.hintConfirm")
                         : undefined
                   }
                 >
-                  开始更新
+                  {t("dialog.start")}
                   {mode === "all" && executionNames.length > 0
                     ? ` (${executionNames.length})`
                     : ""}                </Button>
                 {pinnedPreview ? (
-                  <CommandHelp label="查看将执行的命令">
+                  <CommandHelp label={t("dialog.commandHelp")}>
                     <CliCommandPreviewList entries={pinnedPreview.entries} />
                   </CommandHelp>
                 ) : (
@@ -659,12 +660,12 @@ export function UpdateDialog({
                 onClick={() => void handleCancelTask()}
                 disabled={!taskId || cancelling}
               >
-                {cancelling ? "正在取消…" : "取消更新"}
+                {cancelling ? t("dialog.cancelling") : t("dialog.cancelUpdate")}
               </Button>
             ) : null}
             {!running && result ? (
               <Button size="sm" onClick={closeDialog}>
-                {result.outcome === "success" ? "完成" : "关闭"}
+                {result.outcome === "success" ? t("dialog.done") : t("dialog.close")}
               </Button>
             ) : null}
           </div>

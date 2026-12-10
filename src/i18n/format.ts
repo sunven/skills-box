@@ -48,3 +48,12 @@ export function formatEpochMs(value: number | null): string {
   if (Number.isNaN(date.getTime())) return "—";
   return date.toISOString().slice(0, 10);
 }
+
+/**
+ * Joins a display-name list with a locale-aware separator. The names themselves
+ * are upstream data (agents, skills) and stay untranslated; only the separator
+ * follows the active language (zh: 、; en: ,). Locale-aware like `formatDateTime`.
+ */
+export function joinNames(values: readonly string[]): string {
+  return values.join(activeLocale().startsWith("zh") ? "、" : ", ");
+}

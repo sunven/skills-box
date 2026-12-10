@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, LogOut, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { useModalFocus } from "../hooks/use-modal-focus";
+import { joinNames } from "../i18n/format";
 import { MUTATION_KIND_KEYS } from "../lib/mutation";
 import type { ActiveMutationInfo } from "../lib/types";
 
@@ -69,22 +70,21 @@ export function ExitDialog({
           <div>
             <h2 id="exit-dialog-title" className="modal-title text-destructive">
               <LogOut className="size-4" aria-hidden="true" />
-              退出 Skills Box？
+              {t("exit.title")}
             </h2>
             <p className="modal-sub">
-              {title}。
               {native
-                ? "等待原生写入与状态核验结束，再退出应用。"
+                ? t("exit.subNative", { title })
                 : info?.kind === "batch"
-                ? "停止后续目标，等待当前目标完成后退出。"
-                : "退出会立即终止 skills CLI 的整个进程组。"}
+                ? t("exit.subBatch", { title })
+                : t("exit.subDefault", { title })}
             </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭退出确认"
+            aria-label={t("exit.closeAria")}
             disabled={pending}
             onClick={onCancel}
             className="size-7 shrink-0"
@@ -101,14 +101,18 @@ export function ExitDialog({
             />
             <div>
               <p className="font-medium">
-                {native ? "当前插件操作将继续完成" : info?.kind === "batch"
-                  ? "已完成的操作保留"
-                  : "写入可能只完成一部分"}
+                {native
+                  ? t("exit.noticeNativeTitle")
+                  : info?.kind === "batch"
+                  ? t("exit.noticeBatchTitle")
+                  : t("exit.noticeDefaultTitle")}
               </p>
               <p className="mt-0.5">
-                {native ? "应用不会强制中断原生命令。操作结果由宿主记录决定；若系统异常结束，下次打开插件页会提示核对。" : info?.kind === "batch"
-                  ? "当前目标完成后，尚未执行的目标将停止。已完成的操作与备份保留，不自动续跑。"
-                  : "应用不会自动回滚；已创建的 lock 快照会保留。下次启动会显示中断警告并校验 lock 与快照，请根据备份手动确认 skill 状态。"}
+                {native
+                  ? t("exit.noticeNativeBody")
+                  : info?.kind === "batch"
+                  ? t("exit.noticeBatchBody")
+                  : t("exit.noticeDefaultBody")}
               </p>
             </div>
           </div>
@@ -119,15 +123,20 @@ export function ExitDialog({
               className="panel-well mt-3 text-[13px]"
             >
               <p>
-                <span className="text-muted-foreground">任务：</span>
+                <span className="text-muted-foreground">{t("exit.taskLabel")}</span>
                 <strong>{t(MUTATION_KIND_KEYS[info.kind])}</strong>
               </p>
               <p className="mt-1 break-all">
-                <span className="text-muted-foreground">{native ? "目标：" : "Skill："}</span>
-                {info.skills.join("、") || "—"}
+                <span className="text-muted-foreground">
+                  {native ? t("exit.targetLabel") : t("exit.skillLabel")}
+                </span>
+                {joinNames(info.skills) || "—"}
               </p>
               {!native && <p className="mono mt-1 break-all">
-                快照：{info.snapshotPaths.join("、") || "尚未创建"}
+                {t("exit.snapshotLabel")}
+                {info.snapshotPaths.length > 0
+                  ? joinNames(info.snapshotPaths)
+                  : t("exit.snapshotNone")}
               </p>}
             </div>
           ) : null}
@@ -147,7 +156,7 @@ export function ExitDialog({
             disabled={pending}
             onClick={onCancel}
           >
-            继续等待
+            {t("exit.keepWaiting")}
           </Button>
           <Button
             variant="destructive"
@@ -157,12 +166,16 @@ export function ExitDialog({
             onClick={onConfirm}
           >
             {pending
-              ? native ? "等待写入与核验完成…" : info?.kind === "batch"
-                ? "等待当前目标完成…"
-                : "正在退出…"
-              : native ? "完成后退出" : info?.kind === "batch"
-                ? "停止后续并退出"
-                : "确认退出"}
+              ? native
+                ? t("exit.pendingNative")
+                : info?.kind === "batch"
+                ? t("exit.pendingBatch")
+                : t("exit.pendingDefault")
+              : native
+              ? t("exit.confirmNative")
+              : info?.kind === "batch"
+              ? t("exit.confirmBatch")
+              : t("exit.confirmDefault")}
           </Button>
         </div>
       </div>

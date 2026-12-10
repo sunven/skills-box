@@ -149,7 +149,7 @@ describe("inventory list", () => {
     const search = screen.getByLabelText("搜索 skill、来源或描述");
     fireEvent.change(search, { target: { value: "beta" } });
     expect(rowNames()).toEqual(["beta"]);
-    expect(screen.getByText("1 个")).toBeInTheDocument();
+    expect(screen.getByText("1 个 skill")).toBeInTheDocument();
 
     fireEvent.change(search, { target: { value: "单行描述" } });
     expect(rowNames()).toEqual(["beta", "alpha"]);
@@ -173,7 +173,7 @@ describe("inventory list", () => {
 
     fireEvent.click(sidebarButton(/acme\/skills/));
     expect(rowNames()).toEqual(["beta", "alpha"]);
-    expect(screen.getByText("2 个")).toBeInTheDocument();
+    expect(screen.getByText("2 个 skill")).toBeInTheDocument();
     const summary = screen
       .getByRole("region", { name: "Skill 列表" })
       .querySelector(".canvas-summary");
@@ -379,7 +379,7 @@ describe("inventory list", () => {
       screen.queryByRole("complementary", { name: "详情" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/^异常 \d+$/)).not.toBeInTheDocument();
-    expect(screen.getByText("0 个")).toBeInTheDocument();
+    expect(screen.getByText("0 个 skill")).toBeInTheDocument();
     expect(sidebar().getByText("暂无来源")).toBeInTheDocument();
   });
 
@@ -395,7 +395,7 @@ describe("inventory list", () => {
 
     await screen.findByText("skill-000");
     expect(rows()).toHaveLength(100);
-    expect(screen.getByText("100 个")).toBeInTheDocument();
+    expect(screen.getByText("100 个 skill")).toBeInTheDocument();
     expect(row("skill-099")).toBeInTheDocument();
   });
 

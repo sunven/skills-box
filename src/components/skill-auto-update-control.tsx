@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { ShieldCheck, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { useModalFocus } from "../hooks/use-modal-focus";
@@ -10,6 +11,7 @@ import {
   getSkillAutoUpdateEligibility,
   setSkillAutoUpdate,
 } from "../lib/api";
+import { joinNames } from "../i18n/format";
 import { GLOBAL_SCOPE, type AppError, type ScopeId, type UpdateViewSkill } from "../lib/types";
 
 interface SkillAutoUpdateControlProps {
@@ -18,25 +20,37 @@ interface SkillAutoUpdateControlProps {
   disabled: boolean;
 }
 
-function blockersFor(skill: UpdateViewSkill): string[] {
-  const blockers: string[] = [];
+const BLOCKER_KEYS = {
+  localDiff: "skillAutoUpdate.control.blockerLocalDiff",
+  localUnknown: "skillAutoUpdate.control.blockerLocalUnknown",
+  copyAttach: "skillAutoUpdate.control.blockerCopyAttach",
+  brokenAttach: "skillAutoUpdate.control.blockerBrokenAttach",
+  pathMissing: "skillAutoUpdate.control.blockerPathMissing",
+  checkFailed: "skillAutoUpdate.control.blockerCheckFailed",
+  updateUnknown: "skillAutoUpdate.control.blockerUpdateUnknown",
+} as const;
+
+type BlockerKey = (typeof BLOCKER_KEYS)[keyof typeof BLOCKER_KEYS];
+
+function blockersFor(skill: UpdateViewSkill): BlockerKey[] {
+  const blockers: BlockerKey[] = [];
   if (skill.localModification === "modified") {
-    blockers.push("本地文件与基线不一致");
+    blockers.push(BLOCKER_KEYS.localDiff);
   } else if (skill.localModification === "unknown") {
-    blockers.push("本地改动无法确认");
+    blockers.push(BLOCKER_KEYS.localUnknown);
   }
   if (skill.attachments.some((attachment) => attachment.mode === "copy")) {
-    blockers.push("存在 copy 挂载");
+    blockers.push(BLOCKER_KEYS.copyAttach);
   }
   if (skill.attachments.some((attachment) => attachment.mode === "broken")) {
-    blockers.push("存在断链挂载");
+    blockers.push(BLOCKER_KEYS.brokenAttach);
   }
   if (skill.update === "path_missing") {
-    blockers.push("源路径缺失");
+    blockers.push(BLOCKER_KEYS.pathMissing);
   } else if (skill.update === "error") {
-    blockers.push("上次检查失败");
+    blockers.push(BLOCKER_KEYS.checkFailed);
   } else if (skill.update === "unknown") {
-    blockers.push("更新状态未知");
+    blockers.push(BLOCKER_KEYS.updateUnknown);
   }
   return blockers;
 }
@@ -46,6 +60,7 @@ export function SkillAutoUpdateControl({
   skill,
   disabled,
 }: SkillAutoUpdateControlProps) {
+  const { t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const eligibilityKey = [
     "skillAutoUpdateEligibility",
@@ -81,7 +96,7 @@ export function SkillAutoUpdateControl({
   const readError =
     eligibility.isError
       ? asAppError(eligibility.error) ??
-        fallbackError("无法读取自动更新资格。")
+        fallbackError(t("skillAutoUpdate.control.readError"))
       : null;
 
   async function apply(next: boolean) {
@@ -99,7 +114,7 @@ export function SkillAutoUpdateControl({
       setConfirmOpen(false);
     } catch (failure) {
       setError(
-        asAppError(failure) ?? fallbackError("无法更新自动更新策略。"),
+        asAppError(failure) ?? fallbackError(t("skillAutoUpdate.control.updateError")),
       );
     } finally {
       setPending(false);
@@ -107,18 +122,18 @@ export function SkillAutoUpdateControl({
   }
 
   return (
-    <section className="detail-section" aria-label="Skill 自动更新">
+    <section className="detail-section" aria-label={t("skillAutoUpdate.control.sectionAria")}>
       <div className="flex items-center justify-between gap-2">
-        <h4 className="detail-section-title">Skill 自动更新</h4>
+        <h4 className="detail-section-title">{t("skillAutoUpdate.control.heading")}</h4>
         {eligibility.isPending ? (
-          <span className="text-[12px] text-muted-foreground">正在读取…</span>
+          <span className="text-[12px] text-muted-foreground">{t("skillAutoUpdate.control.reading")}</span>
         ) : permanentEligible ? (
           <Button
             variant={enabled ? "default" : "outline"}
             size="sm"
             role="switch"
             aria-checked={enabled}
-            aria-label="Skill 自动更新"
+            aria-label={t("skillAutoUpdate.control.sectionAria")}
             data-testid="skill-auto-update-toggle"
             disabled={disabled || pending}
             onClick={() => {
@@ -130,7 +145,7 @@ export function SkillAutoUpdateControl({
               }
             }}
           >
-            {enabled ? "已开启" : "未开启"}
+            {enabled ? t("skillAutoUpdate.control.on") : t("skillAutoUpdate.control.off")}
           </Button>
         ) : null}
       </div>
@@ -138,20 +153,20 @@ export function SkillAutoUpdateControl({
       {permanentEligible ? (
         <p className="mt-2 text-[12px] text-muted-foreground">
           {enabled
-            ? "自动检查发现更新后，满足条件时自动执行；结果在设置页查看。"
-            : "开启后只在自动检查发现更新时执行；手动检查不会触发写入。"}
+            ? t("skillAutoUpdate.control.onNote")
+            : t("skillAutoUpdate.control.offNote")}
         </p>
       ) : eligibility.data?.permanentReason ? (
         <p className="mt-2 text-[12px] text-muted-foreground">
-          当前来源不支持 Skill 自动更新：{eligibility.data.permanentReason}
+          {t("skillAutoUpdate.control.unsupported", { reason: eligibility.data.permanentReason })}
         </p>
       ) : null}
 
       {permanentEligible && blockers.length > 0 ? (
         <div className="notice mt-2.5" data-tone="warning">
           <p>
-            {enabled ? "已开启，但当前不会执行：" : "开启后仍会跳过："}
-            {blockers.join("、")}
+            {enabled ? t("skillAutoUpdate.control.enabledSkip") : t("skillAutoUpdate.control.wouldSkip")}
+            {joinNames(blockers.map((key) => t(key)))}
           </p>
         </div>
       ) : null}
@@ -194,17 +209,17 @@ export function SkillAutoUpdateControl({
                     className="size-4 text-muted-foreground"
                     aria-hidden="true"
                   />
-                  开启 Skill 自动更新 · {skill.name}
+                  {t("skillAutoUpdate.control.confirmTitle", { name: skill.name })}
                 </h2>
                 <p className="modal-sub">
-                  自动检查发现更新后，应用会固定目标并执行，不再逐次询问。
+                  {t("skillAutoUpdate.control.confirmSub")}
                 </p>
               </div>
               <Button
                 ref={closeRef}
                 variant="ghost"
                 size="icon"
-                aria-label="关闭自动更新确认"
+                aria-label={t("skillAutoUpdate.control.closeAria")}
                 disabled={pending}
                 onClick={() => setConfirmOpen(false)}
                 className="size-7 shrink-0"
@@ -214,16 +229,16 @@ export function SkillAutoUpdateControl({
             </div>
             <div className="modal-body">
               <ul className="space-y-1.5 text-[13px]">
-                <li>只在自动检查发现更新后执行；手动检查只读。</li>
-                <li>目标内容固定并核验；失败不回滚，保留备份与日志。</li>
+                <li>{t("skillAutoUpdate.control.bullet1")}</li>
+                <li>{t("skillAutoUpdate.control.bullet2")}</li>
                 <li>
-                  本地改动、copy 挂载、断链、路径缺失、检查失败都会跳过。
+                  {t("skillAutoUpdate.control.bullet3")}
                 </li>
-                <li>结果与最近一次摘要可在设置页查看，可随时关闭。</li>
+                <li>{t("skillAutoUpdate.control.bullet4")}</li>
               </ul>
             </div>
             <div className="modal-foot">
-              <div className="modal-foot-note">默认关闭；关闭立即生效。</div>
+              <div className="modal-foot-note">{t("skillAutoUpdate.control.footNote")}</div>
               <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
@@ -231,7 +246,7 @@ export function SkillAutoUpdateControl({
                   disabled={pending}
                   onClick={() => setConfirmOpen(false)}
                 >
-                  取消
+                  {t("skillAutoUpdate.control.cancel")}
                 </Button>
                 <Button
                   size="sm"
@@ -239,7 +254,7 @@ export function SkillAutoUpdateControl({
                   disabled={pending || disabled}
                   onClick={() => void apply(true)}
                 >
-                  {pending ? "正在开启…" : "确认开启"}
+                  {pending ? t("skillAutoUpdate.control.pending") : t("skillAutoUpdate.control.confirm")}
                 </Button>
               </div>
             </div>

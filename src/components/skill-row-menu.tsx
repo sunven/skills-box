@@ -6,6 +6,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { FileText, Link2, RefreshCw, Trash2 } from "lucide-react";
 import { attachableAgents } from "../lib/detail-view";
@@ -35,6 +36,7 @@ export function SkillRowMenu({
   onAction: (skill: UpdateViewSkill, action: SkillMenuAction) => void;
   onClose: (restoreFocus?: boolean) => void;
 }) {
+  const { t } = useTranslation("update");
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{
     top: number;
@@ -45,45 +47,45 @@ export function SkillRowMenu({
   const canDetach = skill.attachments.some(
     (attachment) => attachment.detachable,
   );
-  const scopeReason = actionsDisabled ? "当前作用域不可用或应用正在更新" : null;
+  const scopeReason = actionsDisabled ? t("menu.scopeReason") : null;
   const managementReason = managed
     ? null
     : skill.management === "copy_only"
-      ? "仅副本 skill 没有共享目录"
-      : "未受管 skill 不支持此操作";
+      ? t("menu.copyOnlyReason")
+      : t("menu.unmanagedReason");
   const items = [
     {
       action: "content" as const,
-      label: "查看内容",
+      label: t("menu.content"),
       icon: FileText,
       reason: null,
     },
     {
       action: "check" as const,
-      label: "检查更新",
+      label: t("menu.check"),
       icon: RefreshCw,
       reason:
         scopeReason ??
         managementReason ??
-        (skill.sourceType === "skillhub-pack" ? "专家包工作流不支持上游更新" : null) ??
-        (checkingUpdates ? "正在检查更新，请稍候" : null),
+        (skill.sourceType === "skillhub-pack" ? t("menu.packReason") : null) ??
+        (checkingUpdates ? t("menu.checkingReason") : null),
     },
     {
       action: "attachments" as const,
-      label: "管理 Agent 挂载",
+      label: t("menu.attachments"),
       icon: Link2,
       reason:
         scopeReason ??
         managementReason ??
         (!skill.canonicalPath
-          ? "skill 目录不可用"
+          ? t("skillRow.openFolderUnavailable")
           : !canAttach && !canDetach
-            ? "没有可挂载或可断开的 Agent"
+            ? t("menu.noAgentsReason")
             : null),
     },
     {
       action: "uninstall" as const,
-      label: "卸载",
+      label: t("menu.uninstall"),
       icon: Trash2,
       reason: scopeReason,
     },
@@ -201,7 +203,7 @@ export function SkillRowMenu({
       ref={menuRef}
       id="skill-row-menu"
       role="menu"
-      aria-label={`${skill.name} 的操作`}
+      aria-label={t("menu.aria", { name: skill.name })}
       className="skill-row-menu"
       style={{
         top: position?.top ?? 0,

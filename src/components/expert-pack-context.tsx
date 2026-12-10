@@ -1,7 +1,9 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { listLocalPacks } from "../lib/api";
 import { localPacksQueryKey, type LocalPack } from "../lib/expert-packs";
+import { joinNames } from "../i18n/format";
 import type { ScopeId } from "../lib/types";
 const PackContext = createContext<{
   packs: LocalPack[];
@@ -40,6 +42,7 @@ export function PackLinks({
   name: string;
   textOnly?: boolean;
 }) {
+  const { t } = useTranslation("expert");
   const { packs, open } = useContext(PackContext);
   const related = packs.filter(
     (p) =>
@@ -54,10 +57,10 @@ export function PackLinks({
           <span
             key={p.snapshot.slug}
             className="badge"
-            title={`专家包：${p.snapshot.displayName}`}
+            title={t("packContext.packTitle", { name: p.snapshot.displayName })}
           >
             {p.snapshot.displayName}
-            {p.snapshot.workflowName === name ? " · 入口" : ""}
+            {p.snapshot.workflowName === name ? t("packContext.entrySuffix") : ""}
           </span>
         ) : (
           <button
@@ -65,7 +68,7 @@ export function PackLinks({
             className="badge"
             onClick={() => open(p.snapshot.slug)}
           >
-            专家包 · {p.snapshot.displayName}
+            {t("packContext.badge", { name: p.snapshot.displayName })}
           </button>
         ),
       )}
@@ -79,6 +82,7 @@ export function AffectedPacks({
   names?: string[];
   skillIds?: string[];
 }) {
+  const { t } = useTranslation("expert");
   const { packs } = useContext(PackContext);
   const related = packs.filter((p) =>
     [p.snapshot.workflowName, ...p.snapshot.members.map((m) => m.name)].some(
@@ -90,11 +94,9 @@ export function AffectedPacks({
   if (!related.length) return null;
   return (
     <div className="notice" role="note">
-      <p>此操作会影响以下专家包的完整性：</p>
-      <p>{related.map((p) => p.snapshot.displayName).join("、")}</p>
-      <p className="text-sm">
-        其他成员与工作流保留，可在包详情查看缺失项并补齐。
-      </p>
+      <p>{t("packContext.affectedHeading")}</p>
+      <p>{joinNames(related.map((p) => p.snapshot.displayName))}</p>
+      <p className="text-sm">{t("packContext.affectedNote")}</p>
     </div>
   );
 }

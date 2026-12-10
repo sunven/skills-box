@@ -60,6 +60,7 @@ export function ClawHubDetailPage({
   onView,
   onInstallOpenChange,
 }: Props) {
+  const { t } = useTranslation("marketplace");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [installOpen, setInstallOpen] = useState(false);
   const detail = useQuery({
@@ -94,7 +95,7 @@ export function ClawHubDetailPage({
 
   return (
     <>
-      <TitlebarBack active={active} label="返回列表" onBack={onBack} />
+      <TitlebarBack active={active} label={t("clawhub.detail.backToList")} onBack={onBack} />
       <main
         className="marketplace-detail-page"
         aria-labelledby="clawhub-detail-title"
@@ -107,12 +108,12 @@ export function ClawHubDetailPage({
             </span>
             <div className="marketplace-detail-action">
               <span className="marketplace-detail-target" aria-live="polite">
-                安装到：{scopeLabel}
+                {t("clawhub.detail.installTo", { scope: scopeLabel })}
               </span>
               {installable ? (
                 <Button
                   size="sm"
-                  title={`当前作用域：${scopeLabel}`}
+                  title={t("clawhub.detail.scopeTitle", { scope: scopeLabel })}
                   disabled={!snapshot || disabled}
                   onClick={() => {
                     if (installed) {
@@ -123,7 +124,7 @@ export function ClawHubDetailPage({
                     }
                   }}
                 >
-                  {installed ? "查看已安装 skill" : "安装"}
+                  {installed ? t("clawhub.detail.viewInstalled") : t("clawhub.detail.install")}
                 </Button>
               ) : null}
             </div>
@@ -136,14 +137,14 @@ export function ClawHubDetailPage({
           </h1>
           <p className="marketplace-detail-coordinate">{clawhubAddress(coordinate)}</p>
           <p className="marketplace-detail-metadata">
-            <span>收录于 ClawHub</span>
+            <span>{t("clawhub.detail.collectedIn")}</span>
             {data?.kind === "native" && data.ownerDisplayName ? (
-              <span>发布者：{data.ownerDisplayName}</span>
+              <span>{t("clawhub.detail.publisher", { name: data.ownerDisplayName })}</span>
             ) : null}
           </p>
           {description ? <p className="marketplace-detail-description">{description}</p> : null}
           {topics.length ? (
-            <p className="flex flex-wrap gap-1" aria-label="ClawHub 分类标签">
+            <p className="flex flex-wrap gap-1" aria-label={t("clawhub.detail.topicsAria")}>
               {topics.map((topic) => (
                 <span key={topic} className="badge">
                   {topic}
@@ -153,16 +154,16 @@ export function ClawHubDetailPage({
           ) : null}
           <div className="marketplace-detail-links">
             <ClawHubMetrics metrics={metrics} />
-            <OfficialLink url={canonicalUrl} label="ClawHub 页面" />
+            <OfficialLink url={canonicalUrl} label={t("clawhub.detail.pageLink")} />
           </div>
         </header>
-        {detail.isPending ? <p role="status">正在读取 ClawHub 详情…</p> : null}
+        {detail.isPending ? <p role="status">{t("clawhub.detail.loadingDetail")}</p> : null}
         {detail.isError ? (
           <div className="notice" role="alert">
-            {data ? <p>详情刷新失败，保留上次成功加载的内容。</p> : <p>无法读取 ClawHub 详情。</p>}
+            {data ? <p>{t("clawhub.detail.refreshFailed")}</p> : <p>{t("clawhub.detail.readFailed")}</p>}
             <MutationError
               alertRole={false}
-              error={asAppError(detail.error) ?? fallbackError("ClawHub 暂未返回该条目。")}
+              error={asAppError(detail.error) ?? fallbackError(t("clawhub.detail.missingEntry"))}
             />
             <Button
               variant="outline"
@@ -170,9 +171,9 @@ export function ClawHubDetailPage({
               disabled={detail.isFetching}
               onClick={() => void detail.refetch()}
             >
-              重试详情
+              {t("clawhub.detail.retryDetail")}
             </Button>
-            <OfficialLink url={canonicalUrl} label="ClawHub 页面" />
+            <OfficialLink url={canonicalUrl} label={t("clawhub.detail.pageLink")} />
           </div>
         ) : null}
         {data?.kind === "native" ? (
@@ -213,13 +214,13 @@ export function ClawHubMetrics({ metrics }: { metrics: ClawHubMetricsValue }) {
   });
   if (items.length === 0) {
     return (
-      <div className="marketplace-stats" role="group" aria-label="ClawHub 指标">
-        <span>暂无平台统计</span>
+      <div className="marketplace-stats" role="group" aria-label={t("clawhub.detail.metricsAria")}>
+        <span>{t("clawhub.detail.noMetrics")}</span>
       </div>
     );
   }
   return (
-    <div className="marketplace-stats" role="group" aria-label="ClawHub 指标">
+    <div className="marketplace-stats" role="group" aria-label={t("clawhub.detail.metricsAria")}>
       {items.map(({ key, label, count }) => (
         <span
           key={key}
@@ -248,27 +249,28 @@ function NativeBody({ detail, active }: { detail: ClawHubNativeDetail; active: b
     <>
       {detail.versions.length === 0 ? (
         <div className="notice" role="status">
-          <p>该条目由 GitHub 仓库提供，ClawHub 未提供可浏览的版本打包内容。</p>
-          <p>安装会固定解析出的 commit 并校验文件夹内容哈希；解析引用不会创建 Git 安装身份。</p>
+          <p>{t("clawhub.detail.repoNotice")}</p>
+          <p>{t("clawhub.detail.commitNote")}</p>
           {detail.resolvedReference ? (
             <>
               <p>
-                解析引用：
-                {`${detail.resolvedReference.repo}@${detail.resolvedReference.commit}:${detail.resolvedReference.path}`}
+                {t("clawhub.detail.resolvedRef", {
+                  ref: `${detail.resolvedReference.repo}@${detail.resolvedReference.commit}:${detail.resolvedReference.path}`,
+                })}
               </p>
             </>
           ) : (
-            <p>解析引用：暂不可用（仅诊断）。</p>
+            <p>{t("clawhub.detail.refUnavailable")}</p>
           )}
-          <OfficialLink url={detail.canonicalUrl} label="ClawHub 页面" />
+          <OfficialLink url={detail.canonicalUrl} label={t("clawhub.detail.pageLink")} />
         </div>
       ) : (
         <>
           <div className="marketplace-toolbar">
             <label className="marketplace-filter-select">
-              版本
+              {t("clawhub.detail.versionLabel")}
               <select
-                aria-label="ClawHub 版本"
+                aria-label={t("clawhub.detail.versionSelectAria")}
                 value={selectedVersion ?? ""}
                 onChange={(event) => setSelected(event.target.value)}
               >
@@ -283,7 +285,7 @@ function NativeBody({ detail, active }: { detail: ClawHubNativeDetail; active: b
             </label>
             {detail.versionsTruncated ? (
               <span className="text-xs text-muted-foreground">
-                仅显示最近 {detail.versions.length} 个版本。
+                {t("clawhub.detail.versionsTruncated", { num: detail.versions.length })}
               </span>
             ) : null}
           </div>
@@ -307,17 +309,18 @@ function AliasBody({
   detail: ClawHubAliasDetail;
   onSwitchSkillsSh: () => void;
 }) {
+  const { t } = useTranslation("marketplace");
   return (
     <div className="notice" role="status">
-      <p>该条目是 ClawHub 索引的 skills.sh 别名，不属于 ClawHub 原生 skill。</p>
+      <p>{t("clawhub.detail.aliasNotice")}</p>
       <p>
-        内容浏览与安装请在 skills.sh 来源中进行；此页不提供 ClawHub 版本内容或安装入口。
-        {detail.repository ? ` 对应仓库：${detail.repository}。` : ""}
+        {t("clawhub.detail.aliasNote")}
+        {detail.repository ? t("clawhub.detail.aliasRepo", { repo: detail.repository }) : ""}
       </p>
       <div className="marketplace-detail-links">
-        {detail.sourceUrl ? <OfficialLink url={detail.sourceUrl} label="skills.sh 页面" /> : null}
+        {detail.sourceUrl ? <OfficialLink url={detail.sourceUrl} label={t("clawhub.detail.skillsShPage")} /> : null}
         <Button variant="outline" size="sm" onClick={onSwitchSkillsSh}>
-          切换到 skills.sh 来源
+          {t("clawhub.detail.switchToSkillsSh")}
         </Button>
       </div>
     </div>

@@ -6,6 +6,7 @@ import { Button } from "./ui/button";
 import { MutationError } from "./mutation/mutation-error";
 import { MutationProgress } from "./mutation/mutation-progress";
 import { useModalFocus } from "../hooks/use-modal-focus";
+import { joinNames } from "../i18n/format";
 import { ATTACHMENT_KEYS } from "../lib/inventory-view";
 import type { AgentAttachment, AppError } from "../lib/types";
 
@@ -59,9 +60,9 @@ export function DetachDialog({
 
   if (!open || !target) return null;
 
-  const others = otherAttachments
-    .map((attachment) => attachment.agentName)
-    .join("、");
+  const others = joinNames(
+    otherAttachments.map((attachment) => attachment.agentName),
+  );
 
   return (
     <div
@@ -85,18 +86,15 @@ export function DetachDialog({
           <div>
             <h2 id="detach-dialog-title" className="modal-title">
               <Unlink className="size-4 text-muted-foreground" aria-hidden="true" />
-              断开 agent 挂载 · {skillName}
+              {t("detach.title", { name: skillName })}
             </h2>
-            <p className="modal-sub">
-              断开只移除该 agent 的挂载；canonical 与 lock 将保留，其他 agent
-              不受影响。
-            </p>
+            <p className="modal-sub">{t("detach.sub")}</p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭断开确认"
+            aria-label={t("detach.closeAria")}
             disabled={pending}
             onClick={onClose}
             className="size-7 shrink-0"
@@ -112,24 +110,24 @@ export function DetachDialog({
               <dd data-testid="detach-agent">{target.agentName}</dd>
             </div>
             <div className="kv-row">
-              <dt>挂载模式</dt>
+              <dt>{t("detach.modeLabel")}</dt>
               <dd data-testid="detach-mode">{t(ATTACHMENT_KEYS[target.mode])}</dd>
             </div>
             <div className="kv-row">
-              <dt>挂载路径</dt>
+              <dt>{t("detach.pathLabel")}</dt>
               <dd className="mono">{target.path}</dd>
             </div>
             <div className="kv-row">
-              <dt>canonical（保留）</dt>
+              <dt>{t("detach.canonicalLabel")}</dt>
               <dd className="mono">{canonicalPath ?? "—"}</dd>
             </div>
             <div className="kv-row">
-              <dt>lock 条目</dt>
-              <dd>保留，不修改</dd>
+              <dt>{t("detach.lockLabel")}</dt>
+              <dd>{t("detach.lockValue")}</dd>
             </div>
             <div className="kv-row">
-              <dt>其他受影响的 agent</dt>
-              <dd>{others || "无（断开后显示「未挂载」）"}</dd>
+              <dt>{t("detach.othersLabel")}</dt>
+              <dd>{others || t("detach.othersNone")}</dd>
             </div>
           </dl>
 
@@ -141,26 +139,22 @@ export function DetachDialog({
             >
               <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <div>
-                <p className="font-medium">copy 挂载会先备份再删除</p>
-                <p className="mt-0.5">
-                  copy 挂载断开前会创建备份（copy 目录 + lock
-                  快照）。删除前会检查其他 agent 的符号链接：若仍指向该目录，断开会被阻止，状态不变，且不会自动改指。
-                </p>
+                <p className="font-medium">{t("detach.copyWarningTitle")}</p>
+                <p className="mt-0.5">{t("detach.copyWarningBody")}</p>
               </div>
             </div>
           ) : (
             <div className="notice mt-3">
               <HardDrive className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              符号链接只做 unlink；不会触碰 canonical、lock 或其他 agent
-              的挂载。
+              {t("detach.symlinkNote")}
             </div>
           )}
 
           {pending ? (
             <MutationProgress
               phase={null}
-              label="执行中"
-              message={progressMessage ?? "正在断开挂载…"}
+              label={t("detach.runningLabel")}
+              message={progressMessage ?? t("detach.progressDefault")}
               completed={0}
               total={0}
               indeterminate
@@ -172,12 +166,10 @@ export function DetachDialog({
         </div>
 
         <div className="modal-foot">
-          <div className="modal-foot-note">
-            断开不调用 skills CLI；不提供断链修复。
-          </div>
+          <div className="modal-foot-note">{t("detach.footNote")}</div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" disabled={pending} onClick={onClose}>
-              取消
+              {t("detach.cancel")}
             </Button>
             <Button
               size="sm"
@@ -185,7 +177,7 @@ export function DetachDialog({
               disabled={pending || disabled}
               onClick={onConfirm}
             >
-              {pending ? "正在断开…" : "确认断开"}
+              {pending ? t("detach.confirmPending") : t("detach.confirm")}
             </Button>
           </div>
         </div>

@@ -1,8 +1,53 @@
 import { Fragment, useRef, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { useModalFocus } from "../hooks/use-modal-focus";
+import type { LeafKeys } from "../i18n/catalog";
+import type { app } from "../i18n/locales/zh-CN/app";
 import type { AnomalyGroup, AnomalyView } from "../lib/types";
+
+type AnomalyLeafKey = Extract<LeafKeys<typeof app>, `anomaly.${string}`>;
+type CategoryKey = keyof Pick<
+  AnomalyView,
+  | "stale"
+  | "unmanaged"
+  | "broken"
+  | "modified"
+  | "escape"
+  | "pathMissing"
+  | "checkFailed"
+>;
+
+const LABEL_KEYS = {
+  stale: "anomaly.stale.label",
+  unmanaged: "anomaly.unmanaged.label",
+  broken: "anomaly.broken.label",
+  modified: "anomaly.modified.label",
+  escape: "anomaly.escape.label",
+  pathMissing: "anomaly.pathMissing.label",
+  checkFailed: "anomaly.checkFailed.label",
+} as const satisfies Record<CategoryKey, AnomalyLeafKey>;
+
+const DESC_KEYS = {
+  stale: "anomaly.stale.desc",
+  unmanaged: "anomaly.unmanaged.desc",
+  broken: "anomaly.broken.desc",
+  modified: "anomaly.modified.desc",
+  escape: "anomaly.escape.desc",
+  pathMissing: "anomaly.pathMissing.desc",
+  checkFailed: "anomaly.checkFailed.desc",
+} as const satisfies Record<CategoryKey, AnomalyLeafKey>;
+
+const CATEGORIES: readonly CategoryKey[] = [
+  "stale",
+  "unmanaged",
+  "broken",
+  "modified",
+  "escape",
+  "pathMissing",
+  "checkFailed",
+];
 
 interface AnomalyBannerProps {
   anomalies: AnomalyView;
@@ -10,30 +55,36 @@ interface AnomalyBannerProps {
 }
 
 export function AnomalyBanner({ anomalies, onOpen }: AnomalyBannerProps) {
+  const { t } = useTranslation("app");
   if (anomalies.total === 0) return null;
   return (
     <button
       type="button"
       onClick={onOpen}
       className="anomaly-strip"
-      aria-label={`异常提示：异常 ${anomalies.total}`}
+      aria-label={t("anomaly.bannerAria", { num: anomalies.total })}
     >
       <AlertTriangle
         className="size-4 shrink-0 self-start"
         aria-hidden="true"
       />
       <span className="min-w-0 flex-1">
-        <strong className="font-medium">异常 {anomalies.total}</strong>
+        <strong className="font-medium">
+          {t("anomaly.bannerTitle", { num: anomalies.total })}
+        </strong>
         <span className="text-warning/90">
-          {" "}
-          · {anomalies.stale.count} 条 stale lock · {anomalies.unmanaged.count}{" "}
-          个未受管 · {anomalies.broken.count} 个断链 ·{" "}
-          {anomalies.modified.count} 个本地改动 · {anomalies.escape.count}{" "}
-          个路径逃逸 · {anomalies.pathMissing.count} 个源路径缺失 ·{" "}
-          {anomalies.checkFailed.count} 个检查失败
+          {t("anomaly.bannerDetail", {
+            stale: anomalies.stale.count,
+            unmanaged: anomalies.unmanaged.count,
+            broken: anomalies.broken.count,
+            modified: anomalies.modified.count,
+            escape: anomalies.escape.count,
+            pathMissing: anomalies.pathMissing.count,
+            checkFailed: anomalies.checkFailed.count,
+          })}
         </span>
       </span>
-      <span className="link">查看异常提示</span>
+      <span className="link">{t("anomaly.viewLink")}</span>
     </button>
   );
 }
@@ -46,61 +97,6 @@ interface AnomalyDialogProps {
   onProcessPathMissing?: () => void;
   disabled?: boolean;
 }
-
-const CATEGORIES: Array<{
-  key: keyof Pick<
-    AnomalyView,
-    | "stale"
-    | "unmanaged"
-    | "broken"
-    | "modified"
-    | "escape"
-    | "pathMissing"
-    | "checkFailed"
-  >;
-  label: string;
-  description: string;
-}> = [
-  {
-    key: "stale",
-    label: "失效 lock 条目",
-    description: "目录已不存在；不进入主列表，也不会出现在更新候选中。",
-  },
-  {
-    key: "unmanaged",
-    label: "未受管",
-    description: "磁盘上有目录但没有安装记录；可以挂载或卸载，不能检查更新。",
-  },
-  {
-    key: "broken",
-    label: "断链",
-    description: "agent 挂载的符号链接目标缺失；只读提示，不自动修复。",
-  },
-  {
-    key: "modified",
-    label: "本地改动",
-    description:
-      "当前文件与基线或 lock hash 不一致；「本地改动?」表示首次扫描无法确认，更新前需确认并备份。",
-  },
-  {
-    key: "escape",
-    label: "路径逃逸",
-    description:
-      "项目 canonical 或 agent 项目目录解析后位于项目根之外；只读提示，禁止读取内容。",
-  },
-  {
-    key: "pathMissing",
-    label: "源路径缺失",
-    description:
-      "上游仓库仍存在，但 lock 记录的 skillPath 已找不到；不计为可更新，可一键清理。",
-  },
-  {
-    key: "checkFailed",
-    label: "检查失败",
-    description:
-      "网络、限流或仓库不可达；保留上次成功结果，绝不显示为已是最新。",
-  },
-];
 
 function CategoryCard({
   label,
@@ -116,6 +112,7 @@ function CategoryCard({
   exampleSuffix?: string;
   action?: ReactNode;
 }) {
+  const { t } = useTranslation("app");
   return (
     <section className="flex flex-col rounded-lg border border-border bg-raised p-4">
       <div className="flex items-baseline gap-2">
@@ -131,7 +128,9 @@ function CategoryCard({
         <ul className="mt-2 space-y-0.5 text-[12px] text-muted-foreground">
           {group.examples.map((example) => (
             <li key={example} className="mono truncate">
-              {exampleSuffix ? `${example} · ${exampleSuffix}` : example}
+              {exampleSuffix
+                ? t("anomaly.exampleItem", { name: example, suffix: exampleSuffix })
+                : example}
             </li>
           ))}
         </ul>
@@ -142,6 +141,7 @@ function CategoryCard({
 }
 
 export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProcessPathMissing, disabled }: AnomalyDialogProps) {
+  const { t } = useTranslation("app");
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -157,10 +157,10 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
   if (!open) return null;
 
   const active = CATEGORIES.filter(
-    (category) => anomalies[category.key].count > 0,
+    (category) => anomalies[category].count > 0,
   );
   const clean = CATEGORIES.filter(
-    (category) => anomalies[category.key].count === 0,
+    (category) => anomalies[category].count === 0,
   );
 
   return (
@@ -184,17 +184,17 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
                 className="size-4 text-warning"
                 aria-hidden="true"
               />
-              异常提示
+              {t("anomaly.title")}
             </h2>
             <p className="modal-sub">
-              异常按原因分类；失效 lock 条目与源路径缺失可以直接处理
+              {t("anomaly.sub")}
             </p>
           </div>
           <Button
             ref={closeRef}
             variant="ghost"
             size="icon"
-            aria-label="关闭异常提示"
+            aria-label={t("anomaly.closeAria")}
             onClick={onClose}
             className="size-7 shrink-0"
           >
@@ -210,35 +210,35 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
           >
             {active.map((category) => (
               <CategoryCard
-                key={category.key}
-                label={category.label}
-                description={category.description}
-                group={anomalies[category.key]}
+                key={category}
+                label={t(LABEL_KEYS[category])}
+                description={t(DESC_KEYS[category])}
+                group={anomalies[category]}
                 exampleSuffix={
-                  category.key === "pathMissing" || category.key === "checkFailed"
-                    ? category.label
+                  category === "pathMissing" || category === "checkFailed"
+                    ? t(LABEL_KEYS[category])
                     : undefined
                 }
                 action={
-                  category.key === "stale" && onProcessStale ? (
+                  category === "stale" && onProcessStale ? (
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={disabled}
                       onClick={onProcessStale}
                     >
-                      处理失效记录
+                      {t("anomaly.processStale")}
                     </Button>
-                  ) : category.key === "pathMissing" &&
+                  ) : category === "pathMissing" &&
                     onProcessPathMissing ? (
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={disabled}
                       onClick={onProcessPathMissing}
-                      aria-label="清理源路径缺失 skill"
+                      aria-label={t("anomaly.clearPathMissingAria")}
                     >
-                      清理源路径缺失
+                      {t("anomaly.clearPathMissing")}
                     </Button>
                   ) : null
                 }
@@ -248,18 +248,18 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
 
           {clean.length > 0 ? (
             <p className="mt-3 text-[12px] leading-relaxed text-muted-foreground">
-              <span className="text-faint-foreground">无异常：</span>
+              <span className="text-faint-foreground">{t("anomaly.cleanPrefix")}</span>
               {clean.map((category, index) => (
-                <Fragment key={category.key}>
-                  {index > 0 ? <span aria-hidden="true">、</span> : null}
-                  <span>{category.label}</span>
+                <Fragment key={category}>
+                  {index > 0 ? <span aria-hidden="true">{t("anomaly.sep")}</span> : null}
+                  <span>{t(LABEL_KEYS[category])}</span>
                 </Fragment>
               ))}
             </p>
           ) : null}
 
           <p className="mt-3 border-t border-border pt-3 text-[12px] text-muted-foreground">
-            处理操作先预览再确认，执行前自动备份；已完成的操作保留。
+            {t("anomaly.footNote")}
           </p>
         </div>
       </div>

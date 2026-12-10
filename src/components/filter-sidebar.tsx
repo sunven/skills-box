@@ -63,15 +63,15 @@ export function FilterSidebar({
 }: FilterSidebarProps) {
   const { t } = useTranslation("app");
   return (
-    <aside aria-label="筛选" className="rail">
+    <aside aria-label={t("filter.title")} className="rail">
       <div className="rail-head">
-        <h2 className="rail-title">筛选</h2>
+        <h2 className="rail-title">{t("filter.title")}</h2>
         {onClose ? (
           <Button
             variant="ghost"
             size="icon"
             className="rail-close size-7"
-            aria-label="关闭筛选"
+            aria-label={t("filter.closeAria")}
             onClick={onClose}
           >
             <X className="size-4" aria-hidden="true" />
@@ -80,16 +80,16 @@ export function FilterSidebar({
       </div>
 
       <div className="rail-scroll">
-        <section aria-label="来源" className="filter-group">
-          <h3 className="filter-label">来源</h3>
+        <section aria-label={t("filter.source")} className="filter-group">
+          <h3 className="filter-label">{t("filter.source")}</h3>
           <FilterRow
-            label="全部来源"
+            label={t("filter.allSources")}
             count={totalSkills}
             active={activeSource === "all"}
             onClick={() => onSourceChange("all")}
           />
           {sources.length === 0 ? (
-            <p className="filter-note">暂无来源</p>
+            <p className="filter-note">{t("filter.noSources")}</p>
           ) : (
             sources.map((source) => {
               const text = source.labelKey ? t(source.labelKey) : source.label;
@@ -110,7 +110,7 @@ export function FilterSidebar({
 
       <div className="rail-foot">
         <div className="rail-foot-head">
-          <span className="rail-foot-title">运行环境</span>
+          <span className="rail-foot-title">{t("filter.envTitle")}</span>
           <div className="flex items-center gap-1">
             <EnvironmentBadge
               report={report}
@@ -123,8 +123,8 @@ export function FilterSidebar({
               className="size-6"
               onClick={onRecheck}
               disabled={rechecking}
-              aria-label="重新检测环境"
-              title="重新检测环境"
+              aria-label={t("filter.envRecheck")}
+              title={t("filter.envRecheck")}
             >
               <RotateCcw
                 className={cn("size-4", rechecking && "animate-spin")}

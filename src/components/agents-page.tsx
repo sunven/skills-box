@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAgentViews, nativePluginComponents } from "../lib/api";
 import { useInventoryQuery } from "../hooks/use-inventory";
@@ -19,6 +20,7 @@ export function PluginComponentRows({
   kind: "Skills" | "MCP";
   onPlugin: (id: string) => void;
 }) {
+  const { t } = useTranslation("app");
   return (
     <>
       {components.flatMap((plugin) =>
@@ -43,10 +45,10 @@ export function PluginComponentRows({
               <p>
                 Plugin · {plugin.name} ·{" "}
                 {plugin.enabled === null
-                  ? "启用状态未知"
+                  ? t("agentsPage.enabledUnknown")
                   : plugin.enabled
-                    ? "已启用"
-                    : "已禁用"}
+                    ? t("agentsPage.enabledOn")
+                    : t("agentsPage.enabledOff")}
               </p>
               <p>
                 {plugin.installations
@@ -59,7 +61,7 @@ export function PluginComponentRows({
               size="sm"
               onClick={() => onPlugin(plugin.pluginId)}
             >
-              管理所属插件
+              {t("agentsPage.managePlugin")}
             </Button>
           </article>
         )),
@@ -79,6 +81,7 @@ export function AgentsPage({
   projects: ProjectEntry[];
   disabled: boolean;
 }) {
+  const { t } = useTranslation("app");
   const client = useQueryClient();
   const agents = useQuery({
     queryKey: ["agent-views"],
@@ -114,7 +117,7 @@ export function AgentsPage({
               void client.invalidateQueries({ queryKey: ["inventory"] });
             }}
           >
-            刷新
+            {t("agentsPage.refresh")}
           </Button>
         </div>
         <label className="agent-show-all">
@@ -123,10 +126,10 @@ export function AgentsPage({
             checked={showAll}
             onChange={(e) => setShowAll(e.target.checked)}
           />
-          显示全部
+          {t("agentsPage.showAll")}
         </label>
-        {agents.isError && <p role="alert">Agent 列表读取失败</p>}
-        {agents.isPending && <p role="status">正在读取 Agents…</p>}
+        {agents.isError && <p role="alert">{t("agentsPage.listError")}</p>}
+        {agents.isPending && <p role="status">{t("agentsPage.loading")}</p>}
         <nav aria-label="Agents">
           {visible.map((agent) => (
             <button
@@ -141,7 +144,7 @@ export function AgentsPage({
           ))}
         </nav>
         {!agents.isPending && visible.length === 0 && (
-          <p className="empty-state">尚未检测到 Agent，可选择显示全部。</p>
+          <p className="empty-state">{t("agentsPage.empty")}</p>
         )}
       </aside>
       {selected && (
@@ -171,6 +174,7 @@ function AgentResources({
   projects: ProjectEntry[];
   disabled: boolean;
 }) {
+  const { t } = useTranslation("app");
   const [tab, setTab] = useState("Skills");
   const [pluginId, setPluginId] = useState<string>();
   const context = {
@@ -200,14 +204,16 @@ function AgentResources({
         <div>
           <h2>{agent.displayName}</h2>
           <p>
-            {scope === "global" ? "全局" : project?.displayName} ·{" "}
-            {scope === "global" ? "用户配置" : "项目配置与全局来源"}
+            {scope === "global" ? t("globalScope") : project?.displayName} ·{" "}
+            {scope === "global"
+              ? t("agentsPage.layerUser")
+              : t("agentsPage.layerProject")}
           </p>
         </div>
       </div>
       <div
         role="tablist"
-        aria-label={`${agent.displayName} 管理内容`}
+        aria-label={t("agentsPage.tabsAria", { name: agent.displayName })}
         className="agent-tabs"
       >
         {["Skills", "MCP", "Plugins"].map((t) => (
@@ -225,7 +231,7 @@ function AgentResources({
       <div role="tabpanel" aria-label={tab} className="agent-tab-content">
         {tab !== "Plugins" && components.isError && (
           <p className="notice" role="status">
-            插件组件读取失败，前往 Plugins 核对宿主依赖与配置。
+            {t("agentsPage.componentsError")}
           </p>
         )}
         {tab === "Skills" && (
@@ -261,7 +267,7 @@ function AgentResources({
             </>
           ) : (
             <p className="empty-state">
-              尚未适配 {agent.displayName} 的独立 MCP 管理。
+              {t("agentsPage.noMcp", { name: agent.displayName })}
             </p>
           ))}
         {tab === "Plugins" &&
@@ -275,7 +281,7 @@ function AgentResources({
             />
           ) : (
             <p className="empty-state">
-              尚未适配 {agent.displayName} 的 Plugin 管理。
+              {t("agentsPage.noPlugins", { name: agent.displayName })}
             </p>
           ))}
       </div>
