@@ -1,5 +1,6 @@
 //! A pack owns one mutation permit across staging, sequential publication and workflow completion.
 use super::{install::InstallTarget, marketplace, publication, uninstall::UninstallPlan};
+use crate::tr;
 use crate::{
     attachment_target::{ResolvedAttachment, TargetContext},
     backup::{BackupAction, BackupStore},
@@ -72,7 +73,7 @@ fn resolved_attachments(
     if located.management != ManagementState::Managed
         || located.canonical_path.as_ref() != Some(&layout.canonical_dir.join(name))
     {
-        return Err(AppError::skill_conflict(name, "仅允许复用完整受管技能。"));
+        return Err(AppError::skill_conflict(name, tr!("task.expert.reuse_managed_only")));
     }
     let agents = if layout.is_global() {
         layout.agents.clone()
@@ -91,7 +92,7 @@ fn resolved_attachments(
             {
                 return Err(AppError::skill_conflict(
                     name,
-                    "目标已有副本、损坏或其他来源挂载。",
+                    tr!("task.expert.target_conflict"),
                 ));
             }
             continue;
@@ -128,7 +129,7 @@ impl Plan {
         {
             return Err(AppError::skill_conflict(
                 &snapshot.workflow_name,
-                "同一专家包的旧入口名称已变化，请先单独卸载旧入口。",
+                tr!("task.expert.entry_renamed"),
             ));
         }
         let mut units = vec![];
@@ -152,7 +153,7 @@ impl Plan {
                     if !same {
                         return Err(AppError::skill_conflict(
                             name,
-                            "名称已由其他来源占用，或残留入口与此次内容不同。请先处理已有技能。",
+                            tr!("task.expert.name_taken"),
                         ));
                     }
                     clean_content(&layout, name, &entry.skill_folder_hash)?;
@@ -168,7 +169,7 @@ impl Plan {
                         })
                     {
                         return Err(AppError::batch_target_changed(
-                            "成员在准备预览期间发生变化，请重新预览。",
+                            tr!("task.expert.member_changed"),
                         ));
                     }
                 } else if let Some(error) =
@@ -177,7 +178,7 @@ impl Plan {
                     return Err(error);
                 }
                 if member.is_some() && expected.is_none() && download.is_none() {
-                    return Err(AppError::verify_failed("成员缺少固定版本安装计划"));
+                    return Err(AppError::verify_failed(tr!("task.expert.member_no_pinned_plan")));
                 }
                 let previous = if expected.is_some() {
                     Some(super::uninstall::plan_uninstall(
@@ -200,10 +201,11 @@ impl Plan {
             })();
             match unit {
                 Ok(unit) => units.push(unit),
-                Err(error) => conflicts.push(format!(
-                    "{name}：{} {}",
-                    error.message,
-                    error.detail.unwrap_or_default()
+                Err(error) => conflicts.push(tr!(
+                    "task.expert.conflict_line",
+                    name = &name,
+                    message = &error.message,
+                    detail = error.detail.unwrap_or_default()
                 )),
             }
         }
@@ -234,7 +236,7 @@ impl Plan {
                 != layout.project.as_ref().map(|p| &p.check_revision)
         {
             return Err(AppError::batch_target_changed(
-                "项目位置已变化，请重新预览专家包。",
+                tr!("task.expert.project_moved"),
             ));
         }
         if let Some(root) = layout.project_root() {
@@ -246,7 +248,7 @@ impl Plan {
             .map_err(|e| AppError::path_invalid(format!("{e:?}")))?;
         }
         if fs::symlink_metadata(&layout.canonical_dir).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(AppError::path_invalid("技能目录不能是符号链接"));
+            return Err(AppError::path_invalid(tr!("task.expert.canonical_symlink")));
         }
         Ok(())
     }
@@ -261,7 +263,7 @@ impl Plan {
             super::install::validate_selected_agents(paths, layout, &self.snapshot.agents)?;
         if targets != self.targets {
             return Err(AppError::batch_target_changed(
-                "Agent 目标已变化，请重新预览。",
+                tr!("task.expert.agents_changed"),
             ));
         }
         if layout.lock()?.get(&unit.name) != unit.expected.as_ref() {
@@ -272,7 +274,7 @@ impl Plan {
                 != previous
             {
                 return Err(AppError::batch_target_changed(
-                    "技能挂载已变化，请重新预览。",
+                    tr!("task.expert.attachment_changed"),
                 ));
             }
             clean_content(
@@ -301,7 +303,7 @@ impl Plan {
             })
         {
             return Err(AppError::batch_target_changed(
-                "目标挂载路径已变化，请重新预览。",
+                tr!("task.expert.target_path_changed"),
             ));
         }
         if let Some(download) = &unit.download {
@@ -395,11 +397,11 @@ impl CommandPlan for Plan {
                         .map(|p| crate::cli::commands::display_command(&p.command())),
                     reason: Some(
                         if u.expected.is_some() {
-                            "复用已有内容并补齐挂载"
+                            tr!("task.expert.reason_reuse")
                         } else if u.download.is_some() {
-                            "暂存并校验确认版本"
+                            tr!("task.expert.reason_download")
                         } else {
-                            "所有成员就绪后发布工作流"
+                            tr!("task.expert.reason_publish")
                         }
                         .into(),
                     ),
@@ -471,7 +473,7 @@ pub(super) async fn run(
         (ctx.sink)(TaskEvent::progress(
             &ctx.task_id,
             TaskPhase::RunningCli,
-            format!("正在暂存并校验 {}…", unit.name),
+            tr!("task.expert.staging", name = &unit.name),
             i as u32,
             total,
         ));
@@ -526,7 +528,7 @@ pub(super) async fn run(
                     }) => {}
                 Ok(_) => {
                     rows[i].error = Some(AppError::verify_failed(
-                        "成员或必要挂载未就绪，工作流未执行。",
+                        tr!("task.expert.members_not_ready"),
                     ));
                     break;
                 }
@@ -540,7 +542,7 @@ pub(super) async fn run(
         (ctx.sink)(TaskEvent::progress(
             &ctx.task_id,
             TaskPhase::Verifying,
-            format!("正在安装 {}…", unit.name),
+            tr!("task.expert.installing", name = &unit.name),
             i as u32,
             total,
         ));
@@ -560,7 +562,7 @@ pub(super) async fn run(
             {
                 return (
                     Err(AppError::batch_target_changed(
-                        "专家包快照在执行期间变化，已停止后续项。",
+                        tr!("task.expert.snapshot_changed"),
                     )),
                     None,
                     true,
@@ -595,7 +597,7 @@ pub(super) async fn run(
                         .content_hash
                         != *expected_hash
                     {
-                        return Err(AppError::verify_failed("暂存内容已变化，成员未发布。"));
+                        return Err(AppError::verify_failed(tr!("task.expert.staging_changed")));
                     }
                     Ok(publication::publish(
                         &worker_paths,
@@ -629,7 +631,7 @@ pub(super) async fn run(
         .await;
         let (result, backup, critical) = match outcome {
             Ok(outcome) => outcome,
-            Err(e) => (Err(AppError::task_internal("专家包发布", e)), None, true),
+            Err(e) => (Err(AppError::task_internal(&tr!("task.expert.context_publish"), e)), None, true),
         };
         stopped = critical;
         if backup.is_some() {
@@ -657,7 +659,7 @@ pub(super) async fn run(
         (ctx.sink)(TaskEvent::progress(
             &ctx.task_id,
             TaskPhase::Verifying,
-            format!("已处理 {} / {total} 项", i + 1),
+            tr!("task.expert.processed", done = i + 1, total = total),
             (i + 1) as u32,
             total,
         ));
@@ -705,7 +707,7 @@ pub(super) async fn run(
             preview: None,
             batch: None,
         },
-        format!("专家包安装已结束，{succeeded} 项成功。"),
+        tr!("task.expert.finished", succeeded = succeeded),
     )
 }
 

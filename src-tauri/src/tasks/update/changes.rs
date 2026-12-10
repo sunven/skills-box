@@ -16,6 +16,7 @@ use crate::backup::BackupAttachment;
 use crate::baseline::fingerprint_folder;
 use crate::cli::preview::CliCommandPreview;
 use crate::error::AppError;
+use crate::tr;
 use crate::marketplace::records::Installation;
 use crate::scope::ScopeId;
 use crate::tasks::install::InstallTarget;
@@ -194,10 +195,7 @@ pub(crate) fn diff_folders(local_root: &Path, target_root: &Path) -> Result<Fold
     }
     let truncated = changes.len() > MAX_LISTED_FILES;
     let truncated_note = truncated.then(|| {
-        format!(
-            "仅列出前 {MAX_LISTED_FILES} 个变更文件（共 {} 个）。",
-            changes.len()
-        )
+        tr!("update.changes.truncated", limit = MAX_LISTED_FILES, total = changes.len())
     });
     changes.truncate(MAX_LISTED_FILES);
     let mut budget = DiffBudget {
@@ -287,20 +285,20 @@ fn classify(
             let mut metadata = Vec::new();
             if local.executable != target.executable {
                 metadata.push(if target.executable {
-                    "执行权限已添加".to_string()
+                    tr!("update.changes.perm_added")
                 } else {
-                    "执行权限已移除".to_string()
+                    tr!("update.changes.perm_removed")
                 });
             }
             match (&local.symlink, &target.symlink) {
                 (Some(old), Some(new)) if old != new => {
-                    metadata.push(format!("符号链接目标：{old} → {new}"));
+                    metadata.push(tr!("update.changes.symlink_target_changed", previous = old, next = new));
                 }
                 (Some(old), None) => {
-                    metadata.push(format!("符号链接 → 普通文件（原链接到 {old}）"));
+                    metadata.push(tr!("update.changes.symlink_to_file", previous = old));
                 }
                 (None, Some(new)) => {
-                    metadata.push(format!("普通文件 → 符号链接（指向 {new}）"));
+                    metadata.push(tr!("update.changes.file_to_symlink", next = new));
                 }
                 _ => {}
             }
@@ -333,14 +331,14 @@ fn classify(
                     metadata,
                     old: None,
                     new: None,
-                    note: Some("文件较大，未展示逐行差异。".into()),
+                    note: Some(tr!("update.changes.too_large_note").into()),
                     skip_lines: true,
                 }));
             }
             // Load each side once: equality, binary detection and the line
             // diff all read this buffer.
-            let old_bytes = read_file(&old, "本地文件")?;
-            let new_bytes = read_file(&new, "目标文件")?;
+            let old_bytes = read_file(&old, &tr!("update.changes.context_local_file"))?;
+            let new_bytes = read_file(&new, &tr!("update.changes.context_target_file"))?;
             if old_bytes == new_bytes && metadata.is_empty() {
                 return Ok(None);
             }
@@ -370,7 +368,7 @@ fn one_sided(
     let mut metadata = Vec::new();
     let mut symlink = false;
     if let Some(link) = &meta.symlink {
-        metadata.push(format!("符号链接 → {link}"));
+        metadata.push(tr!("update.changes.symlink_only", link = link));
         symlink = true;
     }
     let file = root.join(path);
@@ -380,7 +378,7 @@ fn one_sided(
     } else if oversize {
         (!is_text_file(&file)?, None)
     } else {
-        let bytes = read_file(&file, "待比较文件")?;
+        let bytes = read_file(&file, &tr!("update.changes.context_compare_file"))?;
         let binary = !text_probe(&bytes);
         (binary, Some(bytes))
     };
@@ -396,7 +394,7 @@ fn one_sided(
         metadata,
         old,
         new,
-        note: oversize.then(|| "文件较大，未展示逐行差异。".into()),
+        note: oversize.then(|| tr!("update.changes.too_large_note").into()),
         skip_lines: symlink || oversize,
     })
 }
@@ -409,7 +407,7 @@ fn collect_tree(root: &Path) -> Result<BTreeMap<String, FileMeta>, AppError> {
 
 fn walk(dir: &Path, relative: &Path, out: &mut BTreeMap<String, FileMeta>) -> Result<(), AppError> {
     let mut entries = fs::read_dir(dir)
-        .map_err(|error| AppError::skill_read_failed_context("skill 目录", error))?
+        .map_err(|error| AppError::skill_read_failed_context(&tr!("update.changes.context_skill_dir"), error))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| AppError::skill_read_failed(error.to_string()))?;
     entries.sort_by_key(|entry| entry.file_name());
@@ -459,7 +457,7 @@ fn read_file(path: &Path, context: &str) -> Result<Vec<u8>, AppError> {
 
 fn is_text_file(path: &Path) -> Result<bool, AppError> {
     let mut file = fs::File::open(path)
-        .map_err(|error| AppError::skill_read_failed_context("待比较文件", error))?;
+        .map_err(|error| AppError::skill_read_failed_context(&tr!("update.changes.context_compare_file"), error))?;
     let mut buffer = [0u8; TEXT_PROBE_BYTES];
     let read = file
         .read(&mut buffer)
@@ -474,9 +472,9 @@ fn text_probe(bytes: &[u8]) -> bool {
 
 fn files_differ(left: &Path, right: &Path) -> Result<bool, AppError> {
     let mut left = fs::File::open(left)
-        .map_err(|error| AppError::skill_read_failed_context("本地文件", error))?;
+        .map_err(|error| AppError::skill_read_failed_context(&tr!("update.changes.context_local_file"), error))?;
     let mut right = fs::File::open(right)
-        .map_err(|error| AppError::skill_read_failed_context("目标文件", error))?;
+        .map_err(|error| AppError::skill_read_failed_context(&tr!("update.changes.context_target_file"), error))?;
     let mut left_buffer = [0u8; 64 * 1024];
     let mut right_buffer = [0u8; 64 * 1024];
     loop {
@@ -515,7 +513,7 @@ fn text_diff(old: Option<&[u8]>, new: Option<&[u8]>, budget: &mut DiffBudget) ->
     let mut budget_limited = false;
     let lines = hunk_rows(rows, &mut budget.lines_left, &mut budget_limited);
     if budget_limited {
-        note = Some("差异展示总量已达上限，仅展示部分文件内容。".into());
+        note = Some(tr!("update.changes.budget_limited").into());
     }
     if lines.is_empty() && !budget_limited {
         return Ok(None);
@@ -525,11 +523,11 @@ fn text_diff(old: Option<&[u8]>, new: Option<&[u8]>, budget: &mut DiffBudget) ->
 
 fn read_text(bytes: &[u8]) -> Result<String, String> {
     if bytes.contains(&0) {
-        return Err("二进制文件，未展示逐行差异。".into());
+        return Err(tr!("update.changes.binary_skipped").into());
     }
     std::str::from_utf8(bytes)
         .map(str::to_owned)
-        .map_err(|_| "文件不是 UTF-8 文本，未展示逐行差异。".into())
+        .map_err(|_| tr!("update.changes.not_utf8").into())
 }
 
 fn split_lines(text: &str) -> Vec<&str> {
@@ -574,7 +572,7 @@ fn diff_lines(old: &[&str], new: &[&str]) -> (Vec<DiffLine>, Option<String>) {
     let ops = if old_mid.len().saturating_mul(new_mid.len()) <= LCS_CELL_BUDGET {
         lcs_ops(old_mid, new_mid)
     } else {
-        note = Some("变更范围较大，按整段替换展示。".to_string());
+        note = Some(tr!("update.changes.bulk_replace").to_string());
         let mut ops = Vec::with_capacity(old_mid.len() + new_mid.len());
         ops.extend((0..old_mid.len()).map(Op::Remove));
         ops.extend((0..new_mid.len()).map(Op::Add));
@@ -702,7 +700,7 @@ fn hunk_rows(mut rows: Vec<DiffLine>, budget: &mut usize, limited: &mut bool) ->
             kind: DiffLineKind::Skip,
             old_line: None,
             new_line: None,
-            text: "差异行数超过展示上限，已截断。".into(),
+            text: tr!("update.changes.truncated_lines").into(),
         });
     }
     if out.len() > *budget {
@@ -732,8 +730,9 @@ pub(crate) fn extract_folder(
                 .split('/')
                 .any(|part| part.is_empty() || part == "." || part == "..")
         {
-            return Err(AppError::update_preview_failed(format!(
-                "目标文件路径无效：{relative}"
+            return Err(AppError::update_preview_failed(tr!(
+                "update.changes.invalid_target_path",
+                path = &relative
             )));
         }
         let path = directory.path().join(&relative);
@@ -769,7 +768,7 @@ pub(crate) fn verify_target_fingerprint(canonical: &Path, expected: &str) -> Res
         Ok(())
     } else {
         Err(AppError::verify_failed(
-            "写入内容与已预览的目标内容不一致，未报告更新成功；备份保留更新前内容。",
+            tr!("update.changes.fingerprint_mismatch"),
         ))
     }
 }

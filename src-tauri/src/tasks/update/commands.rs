@@ -1,4 +1,5 @@
 //! Command projection shares the source representation used by execution.
+use crate::tr;
 use super::{ExecutionPlan, UpdatePlan};
 use crate::cli::{
     CliRuntime,
@@ -20,9 +21,9 @@ fn update_preview(
                 return CliCommandEntry {
                     name: item.name.clone(),
                     command: None,
-                    reason: Some(format!(
-                        "由应用原生下载并校验 ClawHub {}，不执行 CLI 命令。",
-                        plan.reference_label()
+                    reason: Some(tr!(
+                        "task.update.commands.clawhub_native",
+                        reference = plan.reference_label()
                     )),
                 };
             }
@@ -30,9 +31,9 @@ fn update_preview(
                 return CliCommandEntry {
                     name: item.name.clone(),
                     command: None,
-                    reason: Some(format!(
-                        "SkillHub {} 的暂存内容已在预览时下载并校验；开始更新时直接发布，不再执行 CLI 命令。",
-                        plan.detail.summary.version
+                    reason: Some(tr!(
+                        "task.update.commands.skillhub_prestaged",
+                        version = &plan.detail.summary.version
                     )),
                 };
             }
