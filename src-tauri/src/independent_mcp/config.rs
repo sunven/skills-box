@@ -495,7 +495,7 @@ fn object_at<'a>(
             .entry(key.clone())
             .or_insert_with(|| json!({}));
     }
-    value.as_object_mut().ok_or(tr!("mcp.config.must_be_object_alt").into())
+    value.as_object_mut().ok_or(tr!("mcp.config.entry_must_be_object").into())
 }
 pub fn validate_definition(value: &Value) -> Result<(), String> {
     let command = value.get("command");

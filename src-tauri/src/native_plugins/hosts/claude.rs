@@ -84,11 +84,11 @@ pub(super) fn observe(
     let raw_plugins = listed.unwrap_or_else(|_| json!([]));
     let mut warnings = vec![];
     if let Some(error) = &inventory_error {
-        warnings.push(tr!("native.claude.manifest_read_failed", error = error));
+        warnings.push(tr!("native.manifest_read_failed", error = error));
         for capability in &mut capabilities {
             if capability.action != Action::AddMarket {
                 capability.blocked_reason =
-                    Some(tr!("native.claude.manifest_incomplete").into());
+                    Some(tr!("native.manifest_incomplete").into());
             }
         }
     }
@@ -146,10 +146,10 @@ pub(super) fn observe(
         let name = row["name"]
             .as_str()
             .filter(|s| valid_name(s))
-            .ok_or(tr!("native.claude.market_identity_invalid"))?
+            .ok_or(tr!("native.market_identity_invalid"))?
             .to_string();
         if markets.iter().any(|m: &Market| m.name == name) {
-            return Err(tr!("native.claude.market_identity_duplicate").into());
+            return Err(tr!("native.market_identity_duplicate").into());
         }
         let (source_kind, source, root, owned, reference, sparse) = {
             let s = &known[&name]["source"];
@@ -178,7 +178,7 @@ pub(super) fn observe(
         let mut affected = vec![];
         let mut non_user = false;
         for r in &records {
-            let id = r["id"].as_str().ok_or(tr!("native.claude.plugin_identity_missing"))?;
+            let id = r["id"].as_str().ok_or(tr!("native.plugin_identity_missing"))?;
             if identity(id)?.1 == name {
                 affected.push(id.to_string());
                 non_user |= r["scope"] != "user";
@@ -203,7 +203,7 @@ pub(super) fn observe(
                 })
                 .unwrap_or_default(),
             read_only_reason: (!owned)
-                .then(|| tr!("native.claude.source_not_user_exclusive").into()),
+                .then(|| tr!("native.source_not_user_exclusive").into()),
             remove_blocked_reason: if non_user {
                 Some(tr!("native.claude.cross_scope_remove_blocked").into())
             } else {
@@ -228,7 +228,7 @@ pub(super) fn observe(
     }
     let mut ids: BTreeMap<String, ()> = catalogs.keys().map(|id| (id.clone(), ())).collect();
     for r in &records {
-        let id = r["id"].as_str().ok_or(tr!("native.claude.native_plugin_identity_missing"))?;
+        let id = r["id"].as_str().ok_or(tr!("native.native_plugin_identity_missing"))?;
         identity(id)?;
         ids.insert(id.into(), ());
     }
@@ -261,16 +261,16 @@ pub(super) fn observe(
             .map(|p| p.to_string_lossy().into_owned());
         let read_only = market_row.and_then(|m| m.read_only_reason.clone());
         let install_blocked = if market_row.is_none() {
-            Some(tr!("native.claude.market_unavailable").into())
+            Some(tr!("native.market_unavailable").into())
         } else if market_row.is_some_and(|m| m.catalog_error.is_some()) {
-            Some(tr!("native.claude.market_dir_incomplete").into())
+            Some(tr!("native.market_dir_incomplete").into())
         } else if local
             .as_ref()
             .is_some_and(|root| root.join("package.json").exists())
         {
-            Some(tr!("native.claude.node_manifest_unverified").into())
+            Some(tr!("native.node_manifest_unverified").into())
         } else if source_missing && install_restriction(&entry).is_none() {
-            Some(tr!("native.claude.plugin_path_unknown").into())
+            Some(tr!("native.plugin_path_unknown").into())
         } else {
             install_restriction(&entry)
         };
@@ -617,13 +617,13 @@ pub(super) fn check(
     if r.action == Action::AddMarket {
         validate_source(r, false, true)?;
         if !snapshot.source_kinds.contains(&r.source_kind) {
-            return Err(tr!("native.claude.market_source_unsupported").into());
+            return Err(tr!("native.market_source_unsupported").into());
         }
         return Ok(());
     }
     check_target(r, snapshot, false)?;
     if !ACTIONS.contains(&r.action) {
-        return Err(tr!("native.claude.action_unsupported").into());
+        return Err(tr!("native.action_unsupported").into());
     }
     Ok(())
 }
@@ -694,8 +694,8 @@ pub(super) fn consequences(r: &Request, snapshot: &Snapshot) -> (Vec<String>, Ve
     let (mut lines, affected) = super::shared::consequences(r, snapshot);
     match r.action {
         Action::RemoveMarket=>lines.push(tr!("native.claude.remove_market_note").into()),
-        Action::Uninstall=>lines.push(tr!("native.claude.uninstall_note").into()),
-        Action::AddMarket|Action::Install=>lines.push(tr!("native.claude.install_note").into()),
+        Action::Uninstall=>lines.push(tr!("native.uninstall_note").into()),
+        Action::AddMarket|Action::Install=>lines.push(tr!("native.install_note").into()),
         _=>(),
     }
     (lines, affected)

@@ -3,6 +3,7 @@ use super::super::{
     model::*,
     transport::Runtime,
 };
+use crate::tr;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -13,10 +14,10 @@ pub(super) fn text(v: &Value, k: &str) -> Option<String> {
     v[k].as_str().map(str::to_string)
 }
 pub(super) fn array(v: &Value) -> Result<&Vec<Value>, String> {
-    v.as_array().ok_or("原生清单格式不兼容。".into())
+    v.as_array().ok_or(tr!("native.shared.manifest_incompatible").into())
 }
 pub(super) fn obj(v: &Value) -> Result<&serde_json::Map<String, Value>, String> {
-    v.as_object().ok_or("原生配置格式不兼容。".into())
+    v.as_object().ok_or(tr!("native.shared.config_incompatible").into())
 }
 pub(super) fn source_summary(source: &Value) -> Value {
     if let Some(source) = source.as_str() {
@@ -54,9 +55,9 @@ pub(super) fn read_catalog(
     catalogs: &mut Catalogs,
     evidence: &mut Vec<Value>,
 ) -> Result<(), String> {
-    let root = PathBuf::from(root.ok_or("原生工具未提供本地目录，目录内容不可用。")?);
+    let root = PathBuf::from(root.ok_or(tr!("native.shared.no_local_dir"))?);
     if !root.is_absolute() {
-        return Err("市场目录不是绝对路径。".into());
+        return Err(tr!("native.shared.market_dir_not_absolute").into());
     }
     let paths = if root.is_file() {
         vec![root.clone()]
@@ -80,12 +81,12 @@ pub(super) fn read_catalog(
         }
     }
     let doc = catalog.ok_or_else(|| {
-        read_error.unwrap_or_else(|| "本地目录缺失或市场名称不匹配；搜索结果不完整。".into())
+        read_error.unwrap_or_else(|| tr!("native.shared.local_dir_missing").into())
     })?;
     let content_root = if root.is_file() {
         root.parent()
             .and_then(Path::parent)
-            .ok_or("市场 JSON 文件缺少来源根目录。")?
+            .ok_or(tr!("native.shared.json_missing_root"))?
     } else {
         &root
     };
@@ -93,10 +94,10 @@ pub(super) fn read_catalog(
         let plugin_name = entry["name"]
             .as_str()
             .filter(|s| valid_name(s))
-            .ok_or("插件目录身份不兼容。")?;
+            .ok_or(tr!("native.shared.plugin_dir_identity_incompatible"))?;
         let id = format!("{plugin_name}@{name}");
         if catalogs.contains_key(&id) {
-            return Err("目录包含重复插件身份。".into());
+            return Err(tr!("native.shared.duplicate_plugin_identity").into());
         }
         let local = entry["source"]
             .as_str()
@@ -161,7 +162,7 @@ pub(super) fn finish(
 
 pub(super) fn check_context(request: &Request, snapshot: &Snapshot) -> Result<(), String> {
     if snapshot.host != request.host || snapshot.context.target != request.context {
-        return Err("宿主身份不匹配。".into());
+        return Err(tr!("native.shared.host_identity_mismatch").into());
     }
     if let Some(c) = snapshot
         .capabilities
@@ -172,7 +173,7 @@ pub(super) fn check_context(request: &Request, snapshot: &Snapshot) -> Result<()
             return Err(reason.clone());
         }
     } else {
-        return Err("当前宿主不支持此操作。".into());
+        return Err(tr!("native.shared.host_action_unsupported").into());
     }
     Ok(())
 }
@@ -184,13 +185,13 @@ pub(super) fn check_target(
     let action = request.action;
     if matches!(action, Action::RemoveMarket | Action::SyncMarket) {
         if !valid_name(&request.target) {
-            return Err("无效市场身份。".into());
+            return Err(tr!("native.shared.invalid_market_identity").into());
         }
         let market = snapshot
             .markets
             .iter()
             .find(|m| m.name == request.target)
-            .ok_or("市场已不存在，请重新读取。")?;
+            .ok_or(tr!("native.shared.market_missing"))?;
         if action == Action::RemoveMarket || sync_requires_owner {
             if let Some(reason) = &market.read_only_reason {
                 return Err(reason.clone());
@@ -205,14 +206,14 @@ pub(super) fn check_target(
                 return Err(reason.clone());
             }
             if market.catalog_error.is_some() {
-                return Err("市场目录读取不完整，无法确认同步影响，请在宿主处理。".into());
+                return Err(tr!("native.shared.sync_dir_incomplete").into());
             }
             for p in snapshot.plugins.iter().filter(|p| {
                 p.marketplace == market.name
                     && (p.installation_state != "absent" || !p.installations.is_empty())
             }) {
                 if p.install_blocked_reason.is_some() || p.read_only_reason.is_some() {
-                    return Err("同步涉及无法确认来源或需要批准的安装，请在宿主处理。".into());
+                    return Err(tr!("native.shared.sync_requires_review").into());
                 }
             }
         }
@@ -222,7 +223,7 @@ pub(super) fn check_target(
             .plugins
             .iter()
             .find(|p| p.id == request.target)
-            .ok_or("插件已不存在，请重新读取。")?;
+            .ok_or(tr!("native.shared.plugin_missing"))?;
         if let Some(reason) = &plugin.read_only_reason {
             return Err(reason.clone());
         }
@@ -237,22 +238,22 @@ pub(super) fn check_target(
                 .iter()
                 .any(|i| !snapshot.context.matches_installation(i))
         {
-            return Err("原生操作可能影响共享的项目安装，请在宿主中处理。".into());
+            return Err(tr!("native.shared.affects_shared_project").into());
         }
         if action == Action::Install
             && (plugin.installed_in_target || plugin.installation_state == "unconfirmed")
         {
-            return Err("目标已有安装或待核对记录，请重新读取。".into());
+            return Err(tr!("native.shared.target_has_install").into());
         }
         if action != Action::Install && plugin.installation_state == "absent" {
-            return Err("当前项目没有可用的原生安装。".into());
+            return Err(tr!("native.shared.no_project_install").into());
         }
         if matches!(
             action,
             Action::Uninstall | Action::Update | Action::Reinstall
         ) && !plugin.installed_in_target
         {
-            return Err("此安装来自其他配置层，请切换到安装所属层操作。".into());
+            return Err(tr!("native.shared.other_layer_install").into());
         }
     }
     Ok(())
@@ -264,39 +265,39 @@ pub(super) fn validate_source(
 ) -> Result<(), String> {
     let source = r.source.trim();
     if source.is_empty() || source.starts_with('-') || source.chars().any(char::is_control) {
-        return Err("请输入有效市场来源。".into());
+        return Err(tr!("native.shared.source_required").into());
     }
     if !matches!(r.source_kind.as_str(), "local" | "git" | "url") {
-        return Err("来源类型无效。".into());
+        return Err(tr!("native.shared.source_kind_invalid").into());
     }
     if r.source_kind == "local" {
         let path = Path::new(source);
         if !path.is_absolute() || !path.exists() || (directories_only && !path.is_dir()) {
-            return Err("请输入存在的本地目录绝对路径；Claude 也支持市场 JSON 文件。".into());
+            return Err(tr!("native.shared.local_source_invalid").into());
         }
     } else if source.starts_with("https://") || source.starts_with("http://") {
-        let url = reqwest::Url::parse(source).map_err(|_| "来源 URL 无效。")?;
+        let url = reqwest::Url::parse(source).map_err(|_| tr!("native.shared.source_url_invalid"))?;
         if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
-            return Err("来源不能包含凭据或查询参数；请使用本机已有 Git 凭据。".into());
+            return Err(tr!("native.shared.source_has_credentials").into());
         }
     } else if r.source_kind != "git"
         || (!source.starts_with("git@")
             && !source.starts_with("ssh://")
             && !(source.split('/').count() == 2 && source.split('/').all(valid_name)))
     {
-        return Err("请输入 Git URL 或 owner/repo 简写。".into());
+        return Err(tr!("native.shared.git_source_required").into());
     }
     if source.starts_with("ssh://") {
-        let url = reqwest::Url::parse(source).map_err(|_| "SSH 来源 URL 无效。")?;
+        let url = reqwest::Url::parse(source).map_err(|_| tr!("native.shared.ssh_url_invalid"))?;
         if url.password().is_some() || url.query().is_some() {
-            return Err("SSH 来源不能包含密码或查询参数。".into());
+            return Err(tr!("native.shared.ssh_credentials").into());
         }
     }
     if r.source_kind == "url" && !supports_url {
-        return Err("此宿主不支持市场 JSON URL。".into());
+        return Err(tr!("native.shared.json_url_unsupported").into());
     }
     if r.source_kind != "git" && (!r.reference.is_empty() || !r.sparse_paths.is_empty()) {
-        return Err("仅 Git 来源支持分支和 sparse 参数。".into());
+        return Err(tr!("native.shared.git_only_options").into());
     }
     if !r.reference.is_empty()
         && (r.reference.starts_with('-')
@@ -305,7 +306,7 @@ pub(super) fn validate_source(
                 .any(|c| c.is_whitespace() || c.is_control())
             || source.contains('#'))
     {
-        return Err("分支格式无效或与来源重复。".into());
+        return Err(tr!("native.shared.branch_invalid").into());
     }
     for p in &r.sparse_paths {
         if p.is_empty()
@@ -316,7 +317,7 @@ pub(super) fn validate_source(
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
         {
-            return Err("sparse 必须是仓库内的相对路径。".into());
+            return Err(tr!("native.shared.sparse_relative").into());
         }
     }
     Ok(())
@@ -328,13 +329,13 @@ pub(super) fn restricted_source(entry: &Value) -> Option<String> {
         || !entry["source"]["headersHelper"].is_null()
         || !entry["headersHelper"].is_null()
     {
-        return Some("此来源要求执行安装或认证命令，请在宿主中批准并安装。".into());
+        return Some(tr!("native.shared.source_requires_command").into());
     }
     if entry
         .get("dependencies")
         .is_some_and(|d| d.as_array().is_none_or(|a| !a.is_empty()))
     {
-        return Some("包含依赖安装，影响范围尚未验证，请在宿主安装。".into());
+        return Some(tr!("native.shared.dependency_unverified").into());
     }
     None
 }
@@ -348,21 +349,18 @@ pub(super) fn unverified_path_reason(path: Option<&str>) -> Option<String> {
                 .components()
                 .any(|c| matches!(c, std::path::Component::ParentDir))
     }) {
-        return Some("此插件来源的安装契约尚未验证；请在宿主安装。".into());
+        return Some(tr!("native.shared.contract_unverified").into());
     }
     None
 }
 
 pub(super) fn consequences(r: &Request, snapshot: &Snapshot) -> (Vec<String>, Vec<String>) {
-    let mut lines = vec![format!(
-        "操作目标：{}。实际生效请在宿主新会话中确认。开始写入后，正常退出会等待写入和核验结束。",
-        snapshot.context.label()
-    )];
+    let mut lines = vec![tr!("native.shared.consequence_target", label = snapshot.context.label())];
     let market_name = identity(&r.target)
         .map(|(_, market)| market)
         .unwrap_or(&r.target);
     if let Some(market) = snapshot.markets.iter().find(|m| m.name == market_name) {
-        lines.push(format!("市场来源：{} · {}", market.name, market.source));
+        lines.push(tr!("native.shared.market_source_line", name = &market.name, source = &market.source));
     }
     let affected = snapshot
         .markets
@@ -381,10 +379,10 @@ pub(super) fn consequences(r: &Request, snapshot: &Snapshot) -> (Vec<String>, Ve
         r.action,
         Action::SyncMarket | Action::Update | Action::Reinstall
     ) {
-        lines.push("市场目录和插件内容可能由全局与多个项目共享；本次内容变化会影响所列安装，不改变其他配置层的启用设置。".into());
+        lines.push(tr!("native.shared.shared_content_note").into());
     }
     if r.action == Action::SyncMarket {
-        lines.push("同步是写操作，可能刷新或安装该市场已配置插件的文件，包括禁用插件；不会改变宿主自动更新设置。".into());
+        lines.push(tr!("native.shared.sync_note").into());
     }
     (lines, affected)
 }

@@ -5,6 +5,7 @@ use super::super::{
     transport::{self, Output, Runtime, same_path},
 };
 use super::{Evidence, Observation, shared::*};
+use crate::tr;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -78,13 +79,11 @@ pub(super) fn observe(
     let raw_plugins = listed.unwrap_or_else(|_| json!({"installed":[]}));
     let mut warnings = vec![];
     if let Some(error) = &inventory_error {
-        warnings.push(format!(
-            "原生安装清单读取失败：{error}。目录仍可浏览，安装状态待核对。"
-        ));
+        warnings.push(tr!("native.manifest_read_failed", error = error));
         for capability in &mut capabilities {
             if capability.action != Action::AddMarket {
                 capability.blocked_reason =
-                    Some("原生安装清单读取不完整，无法确认操作影响，请重新读取。".into());
+                    Some(tr!("native.manifest_incomplete").into());
             }
         }
     }
@@ -109,10 +108,10 @@ pub(super) fn observe(
         let name = row["name"]
             .as_str()
             .filter(|s| valid_name(s))
-            .ok_or("市场身份无效。")?
+            .ok_or(tr!("native.market_identity_invalid"))?
             .to_string();
         if markets.iter().any(|m: &Market| m.name == name) {
-            return Err("市场身份重复。".into());
+            return Err(tr!("native.market_identity_duplicate").into());
         }
         let (source_kind, source, root, owned, reference, sparse) = {
             let s = &row["marketplaceSource"];
@@ -145,7 +144,7 @@ pub(super) fn observe(
         };
         let mut affected = vec![];
         for r in &records {
-            let id = r["pluginId"].as_str().ok_or("插件身份缺失。")?;
+            let id = r["pluginId"].as_str().ok_or(tr!("native.plugin_identity_missing"))?;
             if identity(id)?.1 == name {
                 affected.push(id.to_string());
             }
@@ -193,14 +192,14 @@ pub(super) fn observe(
                 })
                 .unwrap_or_default(),
             read_only_reason: (!owned)
-                .then(|| "无法确认来源完全属于当前用户配置，仅供查看。".into()),
+                .then(|| tr!("native.source_not_user_exclusive").into()),
             remove_blocked_reason: if project_uncertain {
-                Some("可观测项目含 Codex 配置，无法确定移除市场的全部影响，请在宿主中处理。".into())
+                Some(tr!("native.codex.remove_market_unverifiable").into())
             } else {
                 None
             },
             sync_blocked_reason: (source_kind != "git")
-                .then(|| "Codex 仅支持同步 Git 市场；本地市场请重新读取。".into()),
+                .then(|| tr!("native.codex.sync_git_only").into()),
             catalog_error: None,
             affected_plugins: affected,
             declarations: vec![],
@@ -222,7 +221,7 @@ pub(super) fn observe(
     }
     let mut ids: BTreeMap<String, ()> = catalogs.keys().map(|id| (id.clone(), ())).collect();
     for r in &records {
-        let id = r["pluginId"].as_str().ok_or("原生插件身份缺失。")?;
+        let id = r["pluginId"].as_str().ok_or(tr!("native.native_plugin_identity_missing"))?;
         identity(id)?;
         ids.insert(id.into(), ());
     }
@@ -273,21 +272,21 @@ pub(super) fn observe(
         let read_only = if !config["config"]["plugins"][id].is_null()
             && !owns(&config, &user, "plugins", id, &rt.root.join("config.toml"))
         {
-            Some("插件配置来自非用户层或覆盖来源不明，仅供查看。".into())
+            Some(tr!("native.codex.plugin_source_not_user").into())
         } else {
             market_row.and_then(|m| m.read_only_reason.clone())
         };
         let install_blocked = if market_row.is_none() {
-            Some("市场不可用，无法确认安装来源。".into())
+            Some(tr!("native.market_unavailable").into())
         } else if market_row.is_some_and(|m| m.catalog_error.is_some()) {
-            Some("市场目录读取不完整，请修复后重新读取。".into())
+            Some(tr!("native.market_dir_incomplete").into())
         } else if local
             .as_ref()
             .is_some_and(|root| root.join("package.json").exists())
         {
-            Some("插件包含 Node 包清单；依赖安装副作用尚未验证，请在宿主中处理。".into())
+            Some(tr!("native.node_manifest_unverified").into())
         } else if source_missing && install_restriction(&entry).is_none() {
-            Some("市场内插件路径不存在或超出来源目录，无法确认安装内容。".into())
+            Some(tr!("native.plugin_path_unknown").into())
         } else {
             install_restriction(&entry)
         };
@@ -318,7 +317,7 @@ pub(super) fn observe(
             user_enabled,
             selected_enabled: user_enabled,
             installed_in_target: installed.is_some(),
-            enabled_source: user_enabled.map(|_| "全局".into()),
+            enabled_source: user_enabled.map(|_| tr!("native.scope.user").into()),
             enabled_overridden: false,
             action_blocks: BTreeMap::new(),
             effective_enabled,
@@ -371,15 +370,15 @@ fn project(snapshot: &mut Snapshot, config: &Value) {
     if !context.target.scope.is_global() {
         for c in &mut snapshot.capabilities {
             c.blocked_reason = Some(if matches!(c.action,Action::Enable|Action::Disable|Action::AddMarket|Action::RemoveMarket) {
-            "Codex 官方接口目前仅允许写用户配置，项目配置只读。请在 Codex 中处理，或切换全局管理。"
-        } else { "Codex 此操作的项目目标与共享影响尚未验证，暂不可用；可切换全局管理。" }.into());
+            tr!("native.codex.write_user_only")
+        } else { tr!("native.codex.project_action_unverified") }.into());
         }
         let project_layer = layers.iter().find(|l| codex_selected(l, &context));
         for l in layers.iter().filter(|l| l["disabledReason"].is_string()) {
-            snapshot.warnings.push(format!(
-                "{} 未生效：{}",
-                codex_layer_label(l),
-                l["disabledReason"].as_str().unwrap()
+            snapshot.warnings.push(tr!(
+                "native.codex.layer_disabled",
+                layer = codex_layer_label(l),
+                reason = l["disabledReason"].as_str().unwrap()
             ));
         }
         for p in &mut snapshot.plugins {
@@ -396,7 +395,7 @@ fn project(snapshot: &mut Snapshot, config: &Value) {
                 && !codex_selected(origin, &context);
         }
         snapshot.warnings.push(
-            "项目配置按 Codex 的信任与覆盖规则读取；现有会话实际加载状态需在 Codex 中核对。".into(),
+            tr!("native.codex.project_config_note").into(),
         );
     }
 }
@@ -409,15 +408,15 @@ fn codex_selected(layer: &Value, context: &ResolvedContext) -> bool {
 }
 fn codex_layer_label(layer: &Value) -> String {
     match layer["name"]["type"].as_str() {
-        Some("user") => "全局".into(),
-        Some("project") => format!(
-            "项目共享 · {}",
-            layer["name"]["dotCodexFolder"]
+        Some("user") => tr!("native.scope.user").into(),
+        Some("project") => tr!(
+            "native.codex.project_layer_label",
+            path = layer["name"]["dotCodexFolder"]
                 .as_str()
-                .unwrap_or("路径未知")
+                .unwrap_or(&tr!("native.codex.path_unknown"))
         ),
-        Some(kind) => format!("宿主配置 · {kind}"),
-        None => "来源未知".into(),
+        Some(kind) => tr!("native.codex.host_config_layer", kind = kind),
+        None => tr!("native.scope.source_unknown").into(),
     }
 }
 pub(super) fn install_restriction(entry: &Value) -> Option<String> {
@@ -430,7 +429,7 @@ pub(super) fn install_restriction(entry: &Value) -> Option<String> {
             Some("AVAILABLE" | "INSTALLED_BY_DEFAULT")
         )
     {
-        return Some("市场策略不允许安装，或安装策略尚未验证，请在 Codex 中处理。".into());
+        return Some(tr!("native.codex.install_policy_blocked").into());
     }
     let path = entry["source"].as_str().or_else(|| {
         (entry["source"]["source"] == "local")
@@ -449,16 +448,16 @@ pub(super) fn check(
     if r.action == Action::AddMarket {
         validate_source(r, true, false)?;
         if !snapshot.source_kinds.contains(&r.source_kind) {
-            return Err("当前宿主不支持此市场来源格式。".into());
+            return Err(tr!("native.market_source_unsupported").into());
         }
         return Ok(());
     }
     check_target(r, snapshot, true)?;
     if matches!(r.action, Action::Enable | Action::Disable) && evidence.user_version.is_none() {
-        return Err("缺少用户配置版本，无法安全写入。".into());
+        return Err(tr!("native.codex.missing_user_version").into());
     }
     if !ACTIONS.contains(&r.action) {
-        return Err("宿主不支持此动作。".into());
+        return Err(tr!("native.action_unsupported").into());
     }
     Ok(())
 }
@@ -530,10 +529,10 @@ pub(super) fn confirmation_fingerprint(
 pub(super) fn consequences(r: &Request, snapshot: &Snapshot) -> (Vec<String>, Vec<String>) {
     let (mut lines, affected) = super::shared::consequences(r, snapshot);
     match r.action {
-        Action::Reinstall=>lines.push("Codex 会重新启用此插件，包括原先禁用的插件；重新安装不保证取得最新版。".into()),
-        Action::RemoveMarket=>lines.push("Codex 会移除市场配置和 Git 市场快照；插件配置与缓存可能保留，后续安装状态需核对。".into()),
-        Action::Uninstall=>lines.push("交由宿主卸载插件及其默认清理范围，可能删除插件数据、选项和密钥；Skills Box 不追加删除来源或凭据，不提供回滚。".into()),
-        Action::AddMarket|Action::Install=>lines.push("使用宿主的来源解析与本机凭据；此确认不保证远程内容不可变。需要命令批准、认证或信任时请在宿主处理。".into()),
+        Action::Reinstall=>lines.push(tr!("native.codex.reinstall_note").into()),
+        Action::RemoveMarket=>lines.push(tr!("native.codex.remove_market_note").into()),
+        Action::Uninstall=>lines.push(tr!("native.uninstall_note").into()),
+        Action::AddMarket|Action::Install=>lines.push(tr!("native.install_note").into()),
         _=>(),
     }
     (lines, affected)
@@ -692,7 +691,7 @@ pub(super) fn probe_sequence() -> Vec<Action> {
 
 pub(super) fn validate_context(context: &ResolvedContext) -> Result<(), String> {
     if context.target.layer == Layer::Local {
-        Err("Codex 没有此项目个人配置层。".into())
+        Err(tr!("native.codex.no_local_layer").into())
     } else {
         Ok(())
     }

@@ -283,4 +283,58 @@ mod catalog_tests {
             "Reading skill detail timed out after 30 seconds."
         );
     }
+
+    /// A `tr!` key missing from the catalog silently falls back to the key
+    /// text, so every literal used in the crate is checked against zh-CN.
+    /// This is the regression net for the batch that renamed
+    /// `native.claude.manifest_read_failed` to `native.manifest_read_failed`
+    /// while one args-bearing call site kept the old name.
+    #[test]
+    fn every_key_used_in_the_crate_exists_in_the_catalog() {
+        fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("src is readable").flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    collect(&path, out);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+
+        let zh: serde_json::Value =
+            serde_json::from_str(include_str!("../locales/zh-CN.json")).unwrap();
+        let zh = zh.as_object().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        collect(&root, &mut files);
+        assert!(!files.is_empty(), "no sources found under {root:?}");
+        let mut missing = Vec::new();
+        for file in files {
+            let source = std::fs::read_to_string(&file).unwrap();
+            let mut rest = source.as_str();
+            while let Some(start) = rest.find("tr!(\"") {
+                // `include_str!(` ends in `tr!(` too; a real call is preceded
+                // by a boundary (`(`, `:`, `!`, whitespace), not an identifier.
+                if let Some(prev) = rest[..start].chars().next_back()
+                    && (prev.is_alphanumeric() || prev == '_')
+                {
+                    rest = &rest[start + 5..];
+                    continue;
+                }
+                let after = &rest[start + 4..];
+                let body = &after[1..];
+                let Some(end) = body.find('"') else { break };
+                let key = &body[..end];
+                if !zh.contains_key(key) {
+                    missing.push(format!("{}: {key}", file.display()));
+                }
+                rest = &body[end..];
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "tr! keys missing from the catalog: {missing:?}"
+        );
+    }
 }
