@@ -1,6 +1,7 @@
 //! Source budgeting, scheduling and report assembly for one Check attempt.
 
 use crate::error::AppError;
+use crate::tr;
 use crate::marketplace::{
     MarketplaceSource,
     records::Records,
@@ -178,9 +179,10 @@ async fn run_git<E: GroupExecutor>(
         .filter(|source| source.status == UpdateSourceStatus::Skipped)
         .count();
     if skipped_source_count > 0 {
-        warnings.push(format!(
-            "本次检查达到来源上限（{} 个），有 {skipped_source_count} 个来源尚未检查。",
-            limits.max_sources
+        warnings.push(tr!(
+            "update.attempt.source_cap",
+            max = limits.max_sources,
+            skipped = skipped_source_count
         ));
     }
     let cached_source_count = sources
@@ -243,7 +245,7 @@ async fn run_marketplace(
                     latest(record.coordinate.clone()).await
                 })
                 .await
-                .unwrap_or_else(|_| Err(AppError::marketplace_unavailable("检查更新超时")));
+                .unwrap_or_else(|_| Err(AppError::marketplace_unavailable(tr!("update.attempt.timeout"))));
                 match result {
                     Ok(version) => marketplace::row(&record, Some(version), None, false),
                     Err(e) => marketplace::row(&record, None, Some(e), false),

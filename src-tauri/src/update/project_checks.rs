@@ -12,6 +12,7 @@ use super::UpdateCheckResponse;
 use super::project::ProjectUpdateService;
 use super::state::{UpdateCheckState, UpdateCheckStateStore};
 use crate::error::AppError;
+use crate::tr;
 use crate::paths::AppPaths;
 use crate::projects::{ProjectEntry, ProjectRegistry};
 use crate::scope::ScopeId;
@@ -114,7 +115,7 @@ impl ProjectUpdateChecks {
             if let Err(error) = self.state.store(&scope, &state) {
                 report
                     .warnings
-                    .push(format!("无法写入更新检查状态：{error}"));
+                    .push(tr!("update.check.state_write_failed", error = error));
             }
             Some(state)
         } else {

@@ -21,6 +21,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::git_tree::hex;
+use crate::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashVersion {
@@ -188,7 +189,7 @@ pub fn folder_hash(root: &Path) -> Result<String, FolderHashError> {
     let mut entries = Vec::with_capacity(files.len());
     for (relative_path, full_path) in files {
         let content = fs::read(&full_path).map_err(|error| {
-            FolderHashError::Io(format!("无法读取 {}：{error}", full_path.display()))
+            FolderHashError::Io(tr!("update.hash.read_failed", path = full_path.display(), error = error))
         })?;
         entries.push((relative_path, content));
     }
@@ -201,8 +202,9 @@ pub fn hash_entries(mut entries: Vec<(String, Vec<u8>)>) -> Result<String, Folde
     entries.retain(|(path, _)| !HashVersion::Legacy.excludes_path(path));
     for (path, _) in &entries {
         if !is_orderable_ascii(path) {
-            return Err(FolderHashError::UnsupportedPath(format!(
-                "路径包含非 ASCII 字符：{path:?}"
+            return Err(FolderHashError::UnsupportedPath(tr!(
+                "update.hash.non_ascii_path",
+                path = format!("{path:?}")
             )));
         }
     }
@@ -226,14 +228,14 @@ fn collect_files(
     results: &mut Vec<(String, std::path::PathBuf)>,
 ) -> Result<(), FolderHashError> {
     let entries = fs::read_dir(current)
-        .map_err(|error| FolderHashError::Io(format!("无法读取 {}：{error}", current.display())))?;
+        .map_err(|error| FolderHashError::Io(tr!("update.hash.read_failed", path = current.display(), error = error)))?;
     for entry in entries {
         let entry = entry.map_err(|error| FolderHashError::Io(error.to_string()))?;
         let name = entry.file_name();
         let name = name.to_string_lossy().to_string();
         let full_path = entry.path();
         let metadata = fs::symlink_metadata(&full_path).map_err(|error| {
-            FolderHashError::Io(format!("无法读取 {}：{error}", full_path.display()))
+            FolderHashError::Io(tr!("update.hash.read_failed", path = full_path.display(), error = error))
         })?;
         let file_type = metadata.file_type();
         if file_type.is_dir() {
@@ -243,7 +245,7 @@ fn collect_files(
             collect_files(base, &full_path, results)?;
         } else if file_type.is_file() {
             let relative = full_path.strip_prefix(base).map_err(|_| {
-                FolderHashError::Io(format!("路径不在 skill 目录内：{}", full_path.display()))
+                FolderHashError::Io(tr!("update.hash.outside_skill_dir", path = full_path.display()))
             })?;
             let relative = relative
                 .components()

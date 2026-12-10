@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use super::cache::is_fresh;
 use super::github::{GITHUB_API_BASE, GitHubFetchError};
 use crate::paths::AppPaths;
+use crate::tr;
 
 mod acquisition;
 pub(crate) use acquisition::SourceArchives;
@@ -62,14 +63,10 @@ impl ArchiveError {
     pub fn to_app_error(&self) -> crate::error::AppError {
         match self {
             Self::Fetch(error) => error.to_app_error(),
-            Self::TooLarge { detail } => crate::error::AppError::network_error(format!(
-                "来源归档超过大小上限，已跳过该来源：{detail}"
-            )),
-            Self::TooManyFiles { limit } => crate::error::AppError::network_error(format!(
-                "来源归档文件数超过上限（{limit} 个），已跳过该来源。"
-            )),
+            Self::TooLarge { detail } => crate::error::AppError::network_error(tr!("update.archive.too_large_skipped", detail = &detail)),
+            Self::TooManyFiles { limit } => crate::error::AppError::network_error(tr!("update.archive.too_many_files_skipped", limit = limit)),
             Self::Invalid { detail } => {
-                crate::error::AppError::network_error(format!("来源归档无法解析：{detail}"))
+                crate::error::AppError::network_error(tr!("update.archive.parse_failed", detail = &detail))
             }
         }
     }
@@ -153,13 +150,13 @@ impl SourceArchive {
             let size = entry.size();
             if size > limits.max_file_bytes {
                 return Err(ArchiveError::TooLarge {
-                    detail: format!("{relative} 为 {size} 字节"),
+                    detail: tr!("update.archive.entry_size", path = &relative, size = size),
                 });
             }
             total = total.saturating_add(size);
             if total > limits.max_uncompressed_bytes {
                 return Err(ArchiveError::TooLarge {
-                    detail: format!("解压后超过 {} 字节", limits.max_uncompressed_bytes),
+                    detail: tr!("update.archive.uncompressed_exceeded", limit = limits.max_uncompressed_bytes),
                 });
             }
             let mode = entry.header().mode().unwrap_or(0o644);
@@ -301,7 +298,7 @@ impl SourceArchive {
                     || files.bytes + content.len() as u64 > ARCHIVE_MAX_UNCOMPRESSED_BYTES
                 {
                     return Err(FolderHashError::Io(
-                        "来源符号链接展开超过大小或文件数量上限".into(),
+                        tr!("update.archive.symlink_expansion_limit"),
                     ));
                 }
                 files.bytes += content.len() as u64;
@@ -523,7 +520,7 @@ impl ReqwestArchiveClient {
         {
             return Err(GitHubFetchError::http(
                 413,
-                format!("来源归档为 {length} 字节，超过上限"),
+                tr!("update.archive.size_exceeded", size = length),
             ));
         }
         let mut bytes = Vec::new();
@@ -531,7 +528,7 @@ impl ReqwestArchiveClient {
             if bytes.len() as u64 + chunk.len() as u64 > ARCHIVE_MAX_BYTES {
                 return Err(GitHubFetchError::http(
                     413,
-                    format!("来源归档超过 {ARCHIVE_MAX_BYTES} 字节上限"),
+                    tr!("update.archive.over_limit", limit = ARCHIVE_MAX_BYTES),
                 ));
             }
             bytes.extend_from_slice(&chunk);
@@ -542,7 +539,7 @@ impl ReqwestArchiveClient {
 
 fn map_reqwest(error: reqwest::Error) -> GitHubFetchError {
     if error.is_timeout() {
-        GitHubFetchError::offline(format!("归档请求超时：{error}"))
+        GitHubFetchError::offline(tr!("update.archive.request_timeout", error = error))
     } else if error.is_connect() {
         GitHubFetchError::offline(error.to_string())
     } else {
@@ -552,9 +549,9 @@ fn map_reqwest(error: reqwest::Error) -> GitHubFetchError {
 
 fn http_status_error(status: u16) -> GitHubFetchError {
     if status == 404 {
-        GitHubFetchError::http(404, "仓库或提交不存在")
+        GitHubFetchError::http(404, tr!("update.archive.repo_or_commit_missing"))
     } else if status == 429 {
-        GitHubFetchError::rate_limited("GitHub 返回 429")
+        GitHubFetchError::rate_limited(tr!("update.archive.rate_limited_429"))
     } else {
         GitHubFetchError::http(status, "")
     }
@@ -571,7 +568,7 @@ pub fn commit_url(source: &str, reference: Option<&str>) -> Result<reqwest::Url,
     {
         let mut segments = url
             .path_segments_mut()
-            .map_err(|_| GitHubFetchError::http(0, "无法构造 GitHub API URL"))?;
+            .map_err(|_| GitHubFetchError::http(0, tr!("update.github.api_url_failed")))?;
         segments
             .push("repos")
             .push(&owner)
@@ -585,7 +582,7 @@ pub fn commit_url(source: &str, reference: Option<&str>) -> Result<reqwest::Url,
 pub fn archive_url(source: &str, commit: &str) -> Result<reqwest::Url, GitHubFetchError> {
     let (owner, repo) = super::github::validate_repo(source)?;
     if !crate::git_tree::is_git_tree_hash(commit) {
-        return Err(GitHubFetchError::parse("归档 commit 不是 40 位 Git SHA"));
+        return Err(GitHubFetchError::parse(tr!("update.archive.commit_not_sha")));
     }
     reqwest::Url::parse(&format!(
         "https://codeload.github.com/{owner}/{repo}/tar.gz/{commit}"
@@ -600,9 +597,9 @@ pub fn parse_commit_response(raw: &str) -> Result<String, GitHubFetchError> {
         sha: String,
     }
     let response: CommitResponse = serde_json::from_str(raw)
-        .map_err(|error| GitHubFetchError::parse(format!("commit 响应无法解析：{error}")))?;
+        .map_err(|error| GitHubFetchError::parse(tr!("update.archive.commit_parse_failed", error = error)))?;
     if !crate::git_tree::is_git_tree_hash(&response.sha) {
-        return Err(GitHubFetchError::parse("commit 响应缺少有效的 SHA"));
+        return Err(GitHubFetchError::parse(tr!("update.archive.commit_missing_sha")));
     }
     Ok(response.sha)
 }
@@ -697,7 +694,7 @@ impl CommitArchiveCache {
         if !crate::git_tree::is_git_tree_hash(commit) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "commit 不是 40 位 Git SHA",
+                tr!("update.archive.commit_invalid"),
             ));
         }
         fs::create_dir_all(&self.dir)?;

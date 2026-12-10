@@ -11,6 +11,7 @@ use tokio::sync::Mutex;
 use super::archive::{ARCHIVE_DOWNLOAD_TIMEOUT, ArchiveClient, ArchiveLimits};
 use super::github::GitHubFetchError;
 use crate::env::{EnvResolver, GitRuntime};
+use crate::tr;
 use crate::paths::AppPaths;
 use crate::process::{CancelToken, CommandSpec, ProcessExecutor, tokio_executor::TokioExecutor};
 use crate::tasks::source::validate_source;
@@ -48,7 +49,7 @@ impl GitArchiveClient {
 fn clone_url(source: &str) -> Result<String, GitHubFetchError> {
     let spec = validate_source(source).map_err(|error| GitHubFetchError::git(error.message))?;
     if !spec.normalized.starts_with("https://") {
-        return Err(GitHubFetchError::git("Git 来源必须是完整的 HTTPS 仓库地址"));
+        return Err(GitHubFetchError::git(tr!("update.git.https_required")));
     }
     Ok(spec.normalized)
 }
@@ -67,7 +68,7 @@ async fn worker<T: Send + 'static>(
     let _guard = CancelOnDrop(cancel.clone());
     tokio::spawn(work(cancel))
         .await
-        .map_err(|error| GitHubFetchError::git(format!("Git 来源读取失败：{error}")))?
+        .map_err(|error| GitHubFetchError::git(tr!("update.git.read_failed", error = error)))?
 }
 
 async fn run(
@@ -89,9 +90,9 @@ async fn run(
         .await
         .map_err(|error| GitHubFetchError::git(error.to_string()))?;
     if !output.success() {
-        return Err(GitHubFetchError::git(format!(
-            "无法读取 Git 仓库：{}",
-            output.stderr_trimmed()
+        return Err(GitHubFetchError::git(tr!(
+            "update.git.repo_read_failed",
+            error = output.stderr_trimmed()
         )));
     }
     Ok(output.stdout)
@@ -117,7 +118,7 @@ fn resolve_commit(output: &str, reference: Option<&str>) -> Result<String, GitHu
     candidates
         .iter()
         .find_map(|name| refs.get(name.as_str()).map(|sha| sha.to_string()))
-        .ok_or_else(|| GitHubFetchError::git("远端没有可用的默认分支或指定 ref"))
+        .ok_or_else(|| GitHubFetchError::git(tr!("update.git.no_default_branch")))
 }
 
 #[async_trait]
@@ -137,7 +138,7 @@ impl ArchiveClient for GitArchiveClient {
                 return Ok(reference.to_ascii_lowercase());
             }
             if reference.starts_with('-') || reference.chars().any(char::is_control) {
-                return Err(GitHubFetchError::git("Git ref 格式无效"));
+                return Err(GitHubFetchError::git(tr!("update.git.invalid_ref")));
             }
         }
         let reference = reference.map(str::to_string);
@@ -173,7 +174,7 @@ impl ArchiveClient for GitArchiveClient {
     ) -> Result<Vec<u8>, GitHubFetchError> {
         let url = clone_url(source)?;
         if !crate::git_tree::is_git_tree_hash(commit) {
-            return Err(GitHubFetchError::git("Git commit 不是 40 位 SHA"));
+            return Err(GitHubFetchError::git(tr!("update.git.commit_not_sha")));
         }
         let commit = commit.to_string();
         let runtime = self.runtime().await?;
@@ -239,7 +240,7 @@ struct CappedWriter {
 impl Write for CappedWriter {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if self.bytes.len() as u64 + bytes.len() as u64 > self.limit {
-            return Err(io::Error::other("来源归档超过压缩大小上限"));
+            return Err(io::Error::other(tr!("update.git.archive_too_large")));
         }
         self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
@@ -269,7 +270,7 @@ fn pack_checkout(
             .filter_entry(|entry| entry.depth() == 0 || entry.file_name() != ".git")
         {
             if cancel.is_cancelled() {
-                return Err(io::Error::other("来源读取已取消"));
+                return Err(io::Error::other(tr!("update.git.cancelled")));
             }
             let entry = entry?;
             if !entry.file_type().is_file() && !entry.file_type().is_symlink() {
@@ -282,7 +283,7 @@ fn pack_checkout(
                 || total > limits.max_uncompressed_bytes
                 || count > limits.max_files
             {
-                return Err(io::Error::other("来源内容超过大小或文件数量上限"));
+                return Err(io::Error::other(tr!("update.git.content_limit")));
             }
             let relative = entry.path().strip_prefix(root).map_err(io::Error::other)?;
             tar.append_path_with_name(entry.path(), Path::new("source").join(relative))?;

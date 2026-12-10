@@ -4,6 +4,7 @@ use super::archive::SourceArchive;
 use super::content_hash::{self, FolderHashError};
 use super::skill_folder;
 use crate::inventory::UpdateState;
+use crate::tr;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ContentTarget {
@@ -24,7 +25,7 @@ pub(crate) fn evaluate_target(target: &ContentTarget, archive: &SourceArchive) -
         return Evaluation {
             state: UpdateState::PathMissing,
             remote_hash: None,
-            note: Some("来源中已找不到记录的 skillPath，可能已被删除或移动。".to_string()),
+            note: Some(tr!("update.check.skill_path_missing")),
         };
     };
     let entries = archive.hash_files_under(&folder, target.hash_version);
@@ -44,14 +45,15 @@ pub(crate) fn evaluate_target(target: &ContentTarget, archive: &SourceArchive) -
         Err(FolderHashError::UnsupportedPath(detail)) => Evaluation {
             state: UpdateState::Unknown,
             remote_hash: None,
-            note: Some(format!(
-                "skill 文件夹 {detail}，无法用 CLI 的排序规则计算内容指纹。"
+            note: Some(tr!(
+                "update.check.fingerprint_unavailable",
+                detail = &detail
             )),
         },
         Err(FolderHashError::Io(detail)) => Evaluation {
             state: UpdateState::Unknown,
             remote_hash: None,
-            note: Some(format!("无法读取来源文件：{detail}")),
+            note: Some(tr!("update.check.source_read_failed", detail = &detail)),
         },
     }
 }

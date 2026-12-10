@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::git_tree::{self, GitMode, GitTreeEntry};
+use crate::tr;
 
 pub const GITHUB_API_BASE: &str = "https://api.github.com";
 pub const GITHUB_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -223,19 +224,20 @@ impl GitHubFetchError {
                 let suffix = if detail.is_empty() {
                     String::new()
                 } else {
-                    format!("：{detail}")
+                    tr!("update.github.detail_suffix", detail = &detail)
                 };
-                crate::error::AppError::network_error(format!(
-                    "仓库不存在或不可公开访问（HTTP 404）{suffix}"
+                crate::error::AppError::network_error(tr!(
+                    "update.github.repo_not_found",
+                    suffix = &suffix
                 ))
             }
             Self::Http { status, detail } => {
                 let suffix = if detail.is_empty() {
                     String::new()
                 } else {
-                    format!("：{detail}")
+                    tr!("update.github.detail_suffix", detail = &detail)
                 };
-                crate::error::AppError::network_error(format!("HTTP {status}{suffix}"))
+                crate::error::AppError::network_error(tr!("update.github.http_error", status = status, suffix = &suffix))
             }
             Self::Parse { detail } => crate::error::AppError::network_error(detail),
         }
@@ -255,11 +257,11 @@ pub(super) fn validate_repo(source: &str) -> Result<(String, String), GitHubFetc
     let spec = crate::tasks::source::validate_source(source)
         .map_err(|error| GitHubFetchError::http(400, error.message))?;
     if spec.kind != crate::tasks::source::SourceKind::GitHub {
-        return Err(GitHubFetchError::http(400, "来源不是 GitHub 仓库"));
+        return Err(GitHubFetchError::http(400, tr!("update.github.source_not_repo")));
     }
     let normalized = spec.normalized;
     let Some((owner, repo)) = normalized.split_once('/') else {
-        return Err(GitHubFetchError::http(400, "来源不是 owner/repo"));
+        return Err(GitHubFetchError::http(400, tr!("update.github.source_not_owner_repo")));
     };
     Ok((owner.to_string(), repo.to_string()))
 }
@@ -277,7 +279,7 @@ pub fn tree_url(source: &str, reference: Option<&str>) -> Result<reqwest::Url, G
     {
         let mut segments = url
             .path_segments_mut()
-            .map_err(|_| GitHubFetchError::http(0, "无法构造 GitHub API URL"))?;
+            .map_err(|_| GitHubFetchError::http(0, tr!("update.github.api_url_failed")))?;
         segments
             .push("repos")
             .push(&owner)
@@ -312,17 +314,17 @@ pub fn parse_tree_response(raw: &str) -> Result<RemoteTree, GitHubFetchError> {
     }
 
     let response: TreeResponse = serde_json::from_str(raw)
-        .map_err(|error| GitHubFetchError::parse(format!("GitHub tree 响应无法解析：{error}")))?;
+        .map_err(|error| GitHubFetchError::parse(tr!("update.github.tree_parse_failed", error = error)))?;
     if !git_tree::is_git_tree_hash(&response.sha) {
-        return Err(GitHubFetchError::parse("GitHub tree 响应缺少有效的根 SHA"));
+        return Err(GitHubFetchError::parse(tr!("update.github.tree_missing_root_sha")));
     }
 
     let mut entries = BTreeMap::new();
     for entry in response.tree {
         let Some(path) = normalize_tree_path(&entry.path) else {
-            return Err(GitHubFetchError::parse(format!(
-                "GitHub tree 包含无效路径：{}",
-                entry.path
+            return Err(GitHubFetchError::parse(tr!(
+                "update.github.tree_invalid_path",
+                path = &entry.path
             )));
         };
         entries.insert(
@@ -390,7 +392,7 @@ pub(super) fn classify_http_error(
         let detail = if body.is_empty() {
             format!("HTTP {status}")
         } else {
-            format!("HTTP {status}：{body}")
+            tr!("update.github.rate_limited_http", status = status, body = &body)
         };
         return GitHubFetchError::rate_limited(detail);
     }

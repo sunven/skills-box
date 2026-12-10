@@ -10,6 +10,7 @@ use super::github::{
     GITHUB_API_BASE, GITHUB_REQUEST_TIMEOUT, GitHubFetchError, classify_http_error,
 };
 use crate::settings::{Credentials, SettingsService, TokenSource};
+use crate::tr;
 
 #[derive(Debug, Clone)]
 pub struct GitHubApiClient {
@@ -94,7 +95,7 @@ impl GitHubApiClient {
         // The production origin is fixed. Test-only base replacement allows
         // wire-level tests without real credentials or requests to GitHub.
         if url.origin() != reqwest::Url::parse(GITHUB_API_BASE).unwrap().origin() {
-            return Err(GitHubFetchError::http(400, "认证请求仅允许 GitHub API"));
+            return Err(GitHubFetchError::http(400, tr!("update.api.auth_github_only")));
         }
         url.set_scheme(self.base.scheme())
             .map_err(|_| GitHubFetchError::parse("invalid API scheme"))?;
@@ -169,9 +170,9 @@ impl GitHubApiClient {
                 *error_context = Some(context);
                 *revision = Some(credentials.revision);
                 if let Some(reset) = reset {
-                    detail.push_str(&format!(
-                        "；x-ratelimit-reset={}",
-                        redact(&reset, credentials.token.as_deref())
+                    detail.push_str(&tr!(
+                        "update.api.rate_limit_suffix",
+                        reset = redact(&reset, credentials.token.as_deref())
                     ));
                 }
             }
@@ -198,12 +199,12 @@ impl GitHubApiClient {
         let url = reqwest::Url::parse("https://api.github.com/rate_limit").unwrap();
         let (body, source, context, revision) = self.get(url).await?;
         let response: Response = serde_json::from_str(&body)
-            .map_err(|_| GitHubFetchError::parse("无法解析 GitHub 额度响应"))?;
+            .map_err(|_| GitHubFetchError::parse(tr!("update.api.quota_parse_failed")))?;
         let core = response.resources.core;
         let reset_at_epoch_ms = core
             .reset
             .checked_mul(1_000)
-            .ok_or_else(|| GitHubFetchError::parse("GitHub 额度恢复时间无效"))?;
+            .ok_or_else(|| GitHubFetchError::parse(tr!("update.api.quota_reset_invalid")))?;
         Ok(GitHubAuthTestResult {
             source,
             context,

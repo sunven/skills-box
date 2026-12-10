@@ -9,6 +9,7 @@ use tokio::sync::Mutex;
 
 use super::{ArchiveClient, ArchiveError, ArchiveLimits, CommitArchiveCache, SourceArchive};
 use crate::error::AppError;
+use crate::tr;
 use crate::update::Clock;
 use crate::update::cache::is_fresh;
 
@@ -115,7 +116,7 @@ impl SourceArchives {
                     .map_err(ArchiveError::from)?;
                 if raw.len() as u64 > limits.max_compressed_bytes {
                     return Err(ArchiveError::TooLarge {
-                        detail: format!("压缩包为 {} 字节", raw.len()),
+                        detail: tr!("update.archive.acquired_size", size = raw.len()),
                     });
                 }
                 let archive = SourceArchive::from_tar_gz(&raw, limits)?;

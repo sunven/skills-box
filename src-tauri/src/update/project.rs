@@ -25,6 +25,7 @@ use super::{
     UpdateSourceResult, UpdateSourceStatus, uncheckable_result,
 };
 use crate::error::AppError;
+use crate::tr;
 use crate::inventory::UpdateState;
 use crate::lock::LockEntry;
 use crate::paths::AppPaths;
@@ -204,7 +205,7 @@ impl ProjectUpdateService {
         previous_fetched_at: Option<u64>,
         cached: bool,
     ) -> GroupOutcome {
-        let note = previous_fetched_at.map(|_| "已保留上次成功检查结果。".to_string());
+        let note = previous_fetched_at.map(|_| tr!("update.note.last_success_retained"));
         let skills = group
             .targets
             .iter()
@@ -243,7 +244,7 @@ impl ProjectUpdateService {
     fn timeout_outcome(&self, group: Group) -> GroupOutcome {
         self.failed_outcome(
             group,
-            AppError::network_error("检查更新超时，已停止本次网络请求。"),
+            AppError::network_error(tr!("update.project.check_timeout")),
             None,
             false,
         )
@@ -279,7 +280,7 @@ impl GroupExecutor for ProjectGroupExecutor<'_> {
     }
 
     fn skipped(&self, group: &Group, max_sources: usize) -> GroupOutcome {
-        let note = format!("本次检查达到来源上限（{max_sources} 个），该来源尚未检查。");
+        let note = tr!("update.project.source_cap", max = max_sources);
         GroupOutcome {
             source: UpdateSourceResult {
                 source: group.source.clone(),
@@ -348,32 +349,32 @@ fn checkable_target(
     hash_version: content_hash::HashVersion,
 ) -> Result<(ProjectTarget, String, Option<String>), String> {
     if !crate::update_target::supported_type(&entry.source_type) {
-        return Err("仅支持公开 HTTPS Git 来源，无法检查更新。".to_string());
+        return Err(tr!("update.project.public_https_only"));
     }
     let hash = entry.skill_folder_hash.trim();
     if hash.is_empty() {
-        return Err("未记录版本指纹，无法检查更新。".to_string());
+        return Err(tr!("update.project.fingerprint_missing"));
     }
     if !content_hash::is_content_hash(hash) {
         if crate::git_tree::is_git_tree_hash(hash) {
-            return Err("记录的是 40 位 Git tree SHA，无法与内容指纹比较。".to_string());
+            return Err(tr!("update.project.tree_sha_not_fingerprint"));
         }
-        return Err("版本指纹不是 64 位 SHA-256 内容指纹，无法比较。".to_string());
+        return Err(tr!("update.project.not_content_fingerprint"));
     }
     let Some(skill_path) = entry
         .skill_path
         .as_deref()
         .and_then(super::github::normalize_tree_path)
     else {
-        return Err("lock 未记录有效的 skillPath。".to_string());
+        return Err(tr!("update.project.missing_skill_path"));
     };
     let target: UpdateTarget =
         crate::update_target::resolve(entry).map_err(|error| match error {
             crate::update_target::UpdateTargetError::Source { .. } => {
-                "来源不是公开 HTTPS Git 仓库，无法检查更新。".to_string()
+                tr!("update.project.not_public_git")
             }
             crate::update_target::UpdateTargetError::Reference { .. } => {
-                "lock ref 不是安全的分支/标签名，无法检查更新。".to_string()
+                tr!("update.project.unsafe_ref")
             }
         })?;
     Ok((
