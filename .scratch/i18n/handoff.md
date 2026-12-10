@@ -2,8 +2,8 @@
 
 **Repo:** `/Users/sunven/github/skills-box` — Tauri 2 + React 19 + Vite 8 desktop app.
 **Branch:** `main`, clean working tree.
-**Last commit:** see `git log` — `fc8b94a` (first copy batch), a second frontend batch, and the
-2026-02 review fix batch (tip; fix-base was `836c0b5`). Do not push without asking.
+**Last commit:** see `git log` — `fc8b94a` (first copy batch), `805d3a9` (second frontend batch),
+`661a8f3` (2026-02 review fix batch; fix-base was `836c0b5`). Not pushed — do not push without asking.
 (`native-plugins-page`, `install-wizard`, `mcp-page`, `detail-pane`, `batch-dialog`). Push status
 per `git status`.
 
