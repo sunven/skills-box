@@ -6,6 +6,7 @@
 //! only prepares pinned previews, starts one strict task at a time and records
 //! the run summary.
 
+use crate::tr;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,9 +45,7 @@ pub async fn run(
     candidate_ids: Vec<String>,
 ) -> Result<Option<AutoUpdateRun>, crate::error::AppError> {
     if !scope.is_global() {
-        return Err(crate::error::AppError::auto_update_ineligible(
-            "首版仅支持 Global Scope 的 Skill 自动更新。",
-        ));
+        return Err(crate::error::AppError::auto_update_ineligible(tr!("auto_update.global_only")));
     }
     if candidate_ids.is_empty() {
         return Ok(None);

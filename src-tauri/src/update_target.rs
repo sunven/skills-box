@@ -2,6 +2,7 @@
 //! execution share. Source selection and ref safety are decided once here;
 //! callers keep their own diagnostics and CLI argument building.
 
+use crate::tr;
 use crate::lock::LockEntry;
 use crate::tasks::source::{SourceKind, SourceSpec, validate_source};
 
@@ -98,7 +99,7 @@ fn normalize_reference(raw: Option<&str>) -> Result<Option<String>, UpdateTarget
     }
     if !valid_ref(reference) {
         return Err(UpdateTargetError::Reference {
-            detail: format!("lock ref 不是安全的分支/标签名：{reference:?}"),
+            detail: tr!("update_target.unsafe_ref", reference = format!("{reference:?}")),
         });
     }
     Ok(Some(reference.to_string()))

@@ -1,4 +1,5 @@
 //! Permanent observation and user state, independent of installation locks.
+use crate::tr;
 use crate::tasks::parser::ParsedSkill;
 use crate::tasks::preview::CATALOG_CONTRACT;
 use crate::tasks::{validate_skill_name, validate_source};
@@ -65,7 +66,7 @@ impl SourceRecord {
                 ignored: false,
             });
             if let Some(previous) = catalog.get_mut(&name) {
-                previous.install_issue = Some("来源中存在无法按名称区分的重名 skill".into());
+                previous.install_issue = Some(tr!("discovery.duplicate_name"));
             } else {
                 let install_issue = validate_skill_name(&skill.name).err().map(|e| e.message);
                 catalog.insert(

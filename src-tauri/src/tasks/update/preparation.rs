@@ -5,6 +5,7 @@ use super::changes::{
     UpdateChangePreview,
 };
 use super::{ExecutionPlan, Origin, UpdateItem, UpdatePlan, plan_updates};
+use crate::tr;
 use crate::{
     cli::{
         CliRuntimeProvider,
@@ -64,19 +65,23 @@ trait Sources: Send + Sync {
         target: &InstallTarget,
     ) -> Result<StagedPackage, AppError>;
     async fn git_commit(&self, source: &str, reference: Option<&str>) -> Result<String, AppError> {
-        Err(AppError::update_preview_failed(format!(
-            "测试适配器未实现 Git commit 解析：{source}#{reference:?}"
+        Err(AppError::update_preview_failed(tr!(
+            "update.prep.test_git_commit",
+            source = &source,
+            reference = format!("{reference:?}")
         )))
     }
     async fn git_archive(&self, source: &str, commit: &str) -> Result<SourceArchive, AppError> {
-        Err(AppError::update_preview_failed(format!(
-            "测试适配器未实现 Git 归档读取：{source}#{commit}"
+        Err(AppError::update_preview_failed(tr!(
+            "update.prep.test_git_archive",
+            source = &source,
+            commit = &commit
         )))
     }
     async fn run_stage(&self, spec: CommandSpec) -> Result<ExecOutput, AppError> {
-        Err(AppError::update_preview_failed(format!(
-            "测试适配器未实现暂存命令：{}",
-            display_command(&spec)
+        Err(AppError::update_preview_failed(tr!(
+            "update.prep.test_run_stage",
+            command = display_command(&spec)
         )))
     }
 }
@@ -94,7 +99,7 @@ impl Sources for LiveSources {
         runtime.ok_or_else(|| {
             status
                 .error
-                .unwrap_or_else(|| AppError::marketplace_cli_unavailable("CLI 不可用"))
+                .unwrap_or_else(|| AppError::marketplace_cli_unavailable(tr!("update.prep.cli_unavailable")))
         })
     }
     async fn skillhub_detail(&self, coordinate: &Coordinate) -> Result<provider::Detail, AppError> {
@@ -151,7 +156,7 @@ impl Sources for LiveSources {
             .await
             .map_err(|error| error.to_app_error())?;
         if raw.len() as u64 > ARCHIVE_MAX_BYTES {
-            return Err(AppError::update_preview_failed("来源归档超过大小上限。"));
+            return Err(AppError::update_preview_failed(tr!("update.prep.archive_too_large")));
         }
         let archive = SourceArchive::from_tar_gz(&raw, ArchiveLimits::default())
             .map_err(|error| error.to_app_error())?;
@@ -308,7 +313,7 @@ impl Updates {
             let target = prepared.target_root.clone();
             tokio::task::spawn_blocking(move || changes::diff_folders(&local, &target))
                 .await
-                .map_err(|error| AppError::task_internal("更新变更预览", error))??
+                .map_err(|error| AppError::task_internal(&tr!("update.prep.context_changes"), error))??
         };
         let runtime = if prepared.item.is_git() {
             Some(self.runtime.cli_runtime().await?)
@@ -404,9 +409,7 @@ impl Updates {
             .as_deref()
             .and_then(crate::update::github::normalize_tree_path)
             .ok_or_else(|| {
-                AppError::update_preview_failed(
-                    "lock 未记录有效的 skillPath，无法准备完整目标内容。",
-                )
+                AppError::update_preview_failed(tr!("update.prep.missing_skill_path"))
             })?;
         let commit = self
             .sources
@@ -414,7 +417,7 @@ impl Updates {
             .await?;
         let archive = self.sources.git_archive(&target.source, &commit).await?;
         let folder = skill_folder(&archive, &skill_path).ok_or_else(|| {
-            AppError::update_preview_failed("来源中已找不到记录的 skillPath，无法准备更新预览。")
+            AppError::update_preview_failed(tr!("update.prep.skill_path_gone"))
         })?;
         let target_guard = changes::extract_folder(&archive, &folder)?;
         let target_fingerprint = changes::local_fingerprint(target_guard.path())?;
@@ -430,7 +433,7 @@ impl Updates {
             label: format!(
                 "commit {} · {}",
                 &commit[..commit.len().min(12)],
-                reference.as_deref().unwrap_or("默认分支")
+                reference.as_deref().unwrap_or(&tr!("update.prep.default_branch"))
             ),
         };
         Ok(PreparedChanges {
@@ -614,13 +617,13 @@ impl Updates {
                 let runtime = runtime.clone().ok_or_else(|| {
                     cli_error
                         .clone()
-                        .unwrap_or_else(|| AppError::marketplace_cli_unavailable("CLI 不可用"))
+                        .unwrap_or_else(|| AppError::marketplace_cli_unavailable(tr!("update.prep.cli_unavailable")))
                 })?;
                 let detail = self.sources.skillhub_detail(&record.coordinate).await?;
                 if detail.original_name.as_deref() != Some(&item.name) {
-                    return Err(AppError::marketplace_unavailable(format!(
-                        "新版本的原始技能名已变化（原名 {}），请卸载后重新安装。",
-                        item.name
+                    return Err(AppError::marketplace_unavailable(tr!(
+                        "clawhub.original_name_changed",
+                        new_name = &item.name
                     )));
                 }
                 if let Some(error) = &detail.install_error {
@@ -664,7 +667,7 @@ impl Updates {
                     Ok::<_, AppError>(prepared)
                 })
                 .await
-                .map_err(|error| AppError::task_internal("市场更新预览", error))??;
+                .map_err(|error| AppError::task_internal(&tr!("update.prep.context_market_preview"), error))??;
                 item.origin = Origin::SkillHub(Box::new(prepared));
                 Ok(())
             }
@@ -691,7 +694,7 @@ impl Updates {
             crate::tasks::update::plan_updates(&paths, &worker_layout, &names)
         })
         .await
-        .map_err(|e| AppError::task_internal("更新预览", e))??;
+        .map_err(|e| AppError::task_internal(&tr!("update.prep.context_preview"), e))??;
         self.prepare_marketplace_updates(&layout, &mut plan).await?;
         let runtime = if plan.needs_cli() {
             match self.runtime.cli_runtime().await {

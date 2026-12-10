@@ -1,5 +1,6 @@
 //! Atomic file replacement shared by persisted records and caches.
 
+use crate::tr;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -91,7 +92,7 @@ pub(crate) fn rename_directory_new(source: &Path, destination: &Path) -> io::Res
         let _ = (source, destination);
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "此平台无法无覆盖发布目录。",
+            tr!("fsutil.unsupported_publish"),
         ))
     }
 }

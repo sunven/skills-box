@@ -13,6 +13,7 @@ pub struct GitRuntime {
     pub env: std::collections::BTreeMap<String, String>,
 }
 
+use crate::tr;
 use crate::agents::DetectedAgent;
 use crate::cli::{CliRuntime, CliRuntimeProvider};
 use crate::error::AppError;
@@ -177,7 +178,7 @@ impl EnvironmentService {
                 .cli
                 .detail
                 .clone()
-                .unwrap_or_else(|| "skills CLI 未就绪".to_string()),
+                .unwrap_or_else(|| tr!("env.cli_not_ready")),
         ))
     }
 }

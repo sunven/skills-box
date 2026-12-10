@@ -425,7 +425,7 @@ pub(crate) fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 fn io_backup_error(path: &Path, error: io::Error) -> AppError {
-    AppError::backup_failed(format!("{}：{error}", path.display()))
+    AppError::backup_failed(tr!("path.with_error", path = path.display(), error = error))
 }
 
 #[cfg(test)]

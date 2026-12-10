@@ -7,6 +7,7 @@
 pub mod fake;
 pub mod tokio_executor;
 
+use crate::tr;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -112,17 +113,35 @@ impl ExecOutput {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecError {
-    #[error("无法启动 {program}: {message}")]
     Spawn { program: String, message: String },
-    #[error("进程 IO 错误: {0}")]
     Io(String),
-    #[error("进程执行超时（{0:?}）")]
     Timeout(Duration),
-    #[error("进程已取消")]
     Cancelled,
 }
+
+// thiserror attributes must be literals, so the display copy is translated here.
+impl std::fmt::Display for ExecError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spawn { program, message } => write!(
+                f,
+                "{}",
+                tr!("process.spawn_failed", program = program, message = message)
+            ),
+            Self::Io(detail) => write!(f, "{}", tr!("process.io_error", error = detail)),
+            Self::Timeout(timeout) => write!(
+                f,
+                "{}",
+                tr!("process.timeout", timeout = format!("{timeout:?}"))
+            ),
+            Self::Cancelled => write!(f, "{}", tr!("process.cancelled")),
+        }
+    }
+}
+
+impl std::error::Error for ExecError {}
 
 #[async_trait::async_trait]
 pub trait ProcessExecutor: Send + Sync {
