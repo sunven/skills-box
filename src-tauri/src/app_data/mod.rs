@@ -4,6 +4,7 @@ pub(crate) mod coordination;
 mod retention;
 #[cfg(test)]
 mod tests;
+use crate::tr;
 use crate::{
     error::{AppError, ErrorCode},
     interrupted::{MarkerRead, MarkerStore},
@@ -32,7 +33,7 @@ pub(crate) fn error(message: impl Into<String>) -> AppError {
     }
 }
 pub(crate) fn busy() -> AppError {
-    error("有任务正在使用应用数据，请完成后重试清理。")
+    error(tr!("app_data.busy"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -151,7 +152,7 @@ impl DataService {
                 .iter()
                 .any(|e| e.view.id == *id && e.view.category == Category::Backups)
         }) {
-            return Err(error("所选备份已变化，请刷新后重新选择。"));
+            return Err(error(tr!("app_data.backup_changed")));
         }
         let mut entries = Vec::new();
         for e in scan.entries {
@@ -172,11 +173,11 @@ impl DataService {
             if selected && e.protected.is_none() {
                 entries.push(e);
             } else if ids.contains(&e.view.id) {
-                return Err(error("所选备份受保护，暂不可清理。"));
+                return Err(error(tr!("app_data.backup_protected")));
             }
         }
         if entries.is_empty() {
-            return Err(error("所选类别没有可清理的文件。"));
+            return Err(error(tr!("app_data.category_empty")));
         }
         let now = crate::time::now_ms();
         let id = uuid::Uuid::new_v4().to_string();
@@ -207,9 +208,9 @@ impl DataService {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(id)
-            .ok_or_else(|| error("清理预览已失效，请重新预览。"))?;
+            .ok_or_else(|| error(tr!("app_data.preview_invalid")))?;
         if crate::time::now_ms().saturating_sub(plan.created) >= 600_000 {
-            return Err(error("清理预览已过期，请重新预览。"));
+            return Err(error(tr!("app_data.preview_expired")));
         }
         let current = scan(paths)?;
         // Validate the entire confirmed set first. Never silently expand it to
@@ -220,7 +221,7 @@ impl DataService {
                     && e.fingerprint == entry.fingerprint
                     && e.protected.is_none()
             }) {
-                return Err(error("文件或保护状态已变化，请重新预览后确认清理。"));
+                return Err(error(tr!("app_data.files_changed")));
             }
         }
         let mut result = CleanupResult {
@@ -232,7 +233,7 @@ impl DataService {
                 Ok((_, fingerprint)) if fingerprint == entry.fingerprint => {
                     checked_remove(paths, &entry.path)
                 }
-                _ => Err(error("文件在清理期间发生变化，已跳过，请重新预览。")),
+                _ => Err(error(tr!("app_data.file_changed_skipped"))),
             };
             let remaining = measure(&entry.path)
                 .map(|m| m.0)
@@ -253,10 +254,10 @@ impl DataService {
             .entries
             .into_iter()
             .find(|e| e.view.id == id && e.view.category == Category::Backups)
-            .ok_or_else(|| error("备份不存在，请刷新列表。"))?;
+            .ok_or_else(|| error(tr!("app_data.backup_missing")))?;
         validate_path(paths, &entry.path)?;
         if !real_dir(&entry.path) {
-            return Err(error("备份目录已变化，请刷新列表。"));
+            return Err(error(tr!("app_data.backup_dir_changed")));
         }
         Ok(entry.path)
     }
@@ -293,7 +294,7 @@ fn scan(paths: &AppPaths) -> Result<Scan, AppError> {
     match fs::symlink_metadata(paths.app_data()) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(scan),
         Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {}
-        _ => return Err(error("应用数据目录无法读取或是符号链接。")),
+        _ => return Err(error(tr!("app_data.app_dir_unreadable"))),
     }
     let marker = MarkerStore::new(paths).read();
     for path in children(paths.app_data(), &mut scan.report.warnings) {
@@ -337,7 +338,7 @@ fn scan(paths: &AppPaths) -> Result<Scan, AppError> {
                         if known {
                             None
                         } else {
-                            Some("其他文件，仅统计".into())
+                            Some(tr!("app_data.other_category"))
                         },
                     );
                 }
@@ -350,7 +351,7 @@ fn scan(paths: &AppPaths) -> Result<Scan, AppError> {
                     paths,
                     path,
                     Category::Preserved,
-                    Some("应用运行所需数据".into()),
+                    Some(tr!("app_data.required_category")),
                 );
             }
             _ => {
@@ -359,7 +360,7 @@ fn scan(paths: &AppPaths) -> Result<Scan, AppError> {
                     paths,
                     path,
                     Category::Other,
-                    Some("其他文件，仅统计".into()),
+                    Some(tr!("app_data.other_category")),
                 );
             }
         }
@@ -384,11 +385,11 @@ fn children(path: &Path, warnings: &mut Vec<String>) -> Vec<PathBuf> {
             for e in entries {
                 match e {
                     Ok(e) => out.push(e.path()),
-                    Err(_) => warnings.push(format!("部分文件无法读取：{}", path.display())),
+                    Err(_) => warnings.push(tr!("app_data.some_unreadable", path = path.display())),
                 }
             }
         }
-        Err(_) => warnings.push(format!("无法统计目录：{}", path.display())),
+        Err(_) => warnings.push(tr!("app_data.dir_count_failed", path = path.display())),
     }
     out.sort();
     out
@@ -402,7 +403,7 @@ fn add_backup(scan: &mut Scan, paths: &AppPaths, path: PathBuf, marker: &MarkerR
             paths,
             path,
             Category::Other,
-            Some("其他文件，仅统计".into()),
+            Some(tr!("app_data.other_category")),
         );
         return;
     }
@@ -424,15 +425,20 @@ fn add_backup(scan: &mut Scan, paths: &AppPaths, path: PathBuf, marker: &MarkerR
     let name = value
         .as_ref()
         .and_then(|v| v["skill"].as_str())
-        .unwrap_or_else(|| path.file_name().unwrap().to_str().unwrap_or("未知备份"))
-        .to_string();
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| tr!("app_data.unknown_backup"))
+        });
     let created = value.as_ref().and_then(|v| v["createdAtEpochMs"].as_u64());
     let reason = match marker {
-        MarkerRead::Corrupt(_) => Some("中断记录无法读取，暂时保护全部备份".into()),
+        MarkerRead::Corrupt(_) => Some(tr!("app_data.marker_unreadable")),
         MarkerRead::Present(m) if m.snapshot_paths.iter().any(|p| Path::new(p) == path) => {
-            Some("运行中或中断操作正在引用".into())
+            Some(tr!("app_data.in_use_protected"))
         }
-        _ if action.is_none() || created.is_none() => Some("备份信息不完整，请打开目录检查".into()),
+        _ if action.is_none() || created.is_none() => Some(tr!("app_data.backup_info_incomplete")),
         _ => None,
     };
     if let Some(entry) = add_entry(scan, paths, path, Category::Backups, reason) {
@@ -462,10 +468,10 @@ fn add_entry(
         }
     };
     if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
-        protected = Some("符号链接不参与清理".into());
+        protected = Some(tr!("app_data.symlink_protected"));
         scan.report
             .warnings
-            .push(format!("未跟随符号链接：{}", paths.display(&path)));
+            .push(tr!("app_data.symlink_not_followed", path = paths.display(&path)));
     }
     let relative = path
         .strip_prefix(paths.app_data())
@@ -502,7 +508,7 @@ fn add_entry(
 fn measure(path: &Path) -> Result<(u64, String), AppError> {
     if !path
         .try_exists()
-        .map_err(|_| error("无法读取文件元数据。"))?
+        .map_err(|_| error(tr!("app_data.metadata_unavailable")))?
         && fs::symlink_metadata(path).is_err()
     {
         return Ok((0, String::new()));
@@ -514,9 +520,9 @@ fn measure(path: &Path) -> Result<(u64, String), AppError> {
         .follow_root_links(false)
         .sort_by_file_name()
     {
-        let entry = entry.map_err(|_| error(format!("无法完整统计：{}", path.display())))?;
+        let entry = entry.map_err(|_| error(tr!("app_data.count_incomplete", path = path.display())))?;
         let m = fs::symlink_metadata(entry.path())
-            .map_err(|_| error(format!("无法统计：{}", entry.path().display())))?;
+            .map_err(|_| error(tr!("app_data.count_failed", path = entry.path().display())))?;
         hash.update(
             entry
                 .path()
@@ -546,23 +552,23 @@ fn measure(path: &Path) -> Result<(u64, String), AppError> {
 pub(crate) fn validate_path(paths: &AppPaths, path: &Path) -> Result<(), AppError> {
     let relative = path
         .strip_prefix(paths.app_data())
-        .map_err(|_| error("文件不在应用数据目录中。"))?;
+        .map_err(|_| error(tr!("app_data.file_outside")))?;
     if relative.components().count() < 2
         || relative
             .components()
             .any(|c| !matches!(c, std::path::Component::Normal(_)))
     {
-        return Err(error("应用数据路径无效。"));
+        return Err(error(tr!("app_data.path_invalid")));
     }
     let mut current = paths.app_data().to_path_buf();
     if !real_dir(&current) {
-        return Err(error("应用数据目录已变化。"));
+        return Err(error(tr!("app_data.app_dir_changed")));
     }
     for part in relative.components() {
         current.push(part);
-        let m = fs::symlink_metadata(&current).map_err(|_| error("文件已变化，请重新预览。"))?;
+        let m = fs::symlink_metadata(&current).map_err(|_| error(tr!("app_data.file_changed")))?;
         if m.file_type().is_symlink() || (!m.is_dir() && current != path) {
-            return Err(error("路径包含符号链接或不再是目录，已跳过。"));
+            return Err(error(tr!("app_data.symlink_or_not_dir")));
         }
     }
     Ok(())
@@ -574,5 +580,5 @@ pub(crate) fn checked_remove(paths: &AppPaths, path: &Path) -> Result<(), AppErr
     } else {
         fs::remove_file(path)
     };
-    result.map_err(|e| error(format!("无法删除 {}：{e}", paths.display(path))))
+    result.map_err(|e| error(tr!("app_data.delete_failed", path = paths.display(path), error = e)))
 }

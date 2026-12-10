@@ -22,6 +22,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::tr;
 use crate::backup::{BackupAction, BackupAttachment, BackupStore};
 use crate::baseline::BaselineStore;
 use crate::cli::{CliRuntime, ScopedCli};
@@ -112,14 +113,14 @@ pub fn plan_uninstall(
         let parent = attachment
             .path
             .parent()
-            .ok_or_else(|| AppError::path_invalid("卸载目标缺少父目录。"))?;
+            .ok_or_else(|| AppError::path_invalid(tr!("task.uninstall.no_parent")))?;
         if matches!(
             crate::attachment_target::inspect_agent_dir(parent),
             crate::attachment_target::AgentDirectoryState::Symlink
         ) {
-            return Err(AppError::path_invalid(format!(
-                "agent skills 目录本身是符号链接：{}",
-                parent.display()
+            return Err(AppError::path_invalid(tr!(
+                "task.uninstall.agent_dir_symlink",
+                path = parent.display()
             )));
         }
     }
@@ -143,7 +144,7 @@ pub fn plan_uninstall(
             let list = dependents
                 .iter()
                 .map(|dependent| {
-                    format!("{}（{}）", dependent.label, paths.display(&dependent.path))
+                    tr!("task.uninstall.dependency_label", label = &dependent.label, path = paths.display(&dependent.path))
                 })
                 .collect::<Vec<_>>();
             return Err(AppError::agent_dependency_conflict(&copy.agent_name, &list));
@@ -171,15 +172,15 @@ pub fn plan_uninstall(
         {
             let parent = path
                 .parent()
-                .ok_or_else(|| AppError::path_invalid("卸载目标缺少父目录。"))?;
+                .ok_or_else(|| AppError::path_invalid(tr!("task.uninstall.no_parent")))?;
             let physical_parent = fs::canonicalize(parent)
-                .map_err(|_| AppError::path_invalid("卸载目标的父目录无法读取。"))?;
+                .map_err(|_| AppError::path_invalid(tr!("task.uninstall.parent_unreadable")))?;
             let metadata = fs::symlink_metadata(path)
-                .map_err(|_| AppError::path_invalid("卸载目标无法读取。"))?;
+                .map_err(|_| AppError::path_invalid(tr!("task.uninstall.target_unreadable")))?;
             let link = if metadata.file_type().is_symlink() {
                 Some(
                     fs::read_link(path)
-                        .map_err(|_| AppError::path_invalid("卸载目标的符号链接无法读取。"))?,
+                        .map_err(|_| AppError::path_invalid(tr!("task.uninstall.symlink_unreadable")))?,
                 )
             } else {
                 None
@@ -193,7 +194,7 @@ pub fn plan_uninstall(
                     parent
                 };
                 crate::project_path::existing(root, checked)
-                    .map_err(|_| AppError::path_invalid("卸载目标超出项目范围或无法读取。"))?;
+                    .map_err(|_| AppError::path_invalid(tr!("task.uninstall.target_outside")))?;
             }
             native_path_state.push((physical_parent, link));
         }
@@ -232,29 +233,32 @@ pub fn remove_extra_attachments(plan: &UninstallPlan, warnings: &mut Vec<AppErro
         }
         match fs::symlink_metadata(&attachment.path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => warnings.push(AppError::agent_detach_failed(format!(
-                "无法读取 {}：{error}",
-                attachment.path.display()
+            Err(error) => warnings.push(AppError::agent_detach_failed(tr!(
+                "task.uninstall.attachment_read_failed",
+                path = attachment.path.display(),
+                error = error
             ))),
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 if let Err(error) = fs::remove_file(&attachment.path) {
-                    warnings.push(AppError::agent_detach_failed(format!(
-                        "无法删除符号链接 {}：{error}",
-                        attachment.path.display()
+                    warnings.push(AppError::agent_detach_failed(tr!(
+                        "task.uninstall.symlink_delete_failed",
+                        path = attachment.path.display(),
+                        error = error
                     )));
                 }
             }
             Ok(metadata) if metadata.is_dir() => {
                 if let Err(error) = fs::remove_dir_all(&attachment.path) {
-                    warnings.push(AppError::agent_detach_failed(format!(
-                        "无法删除 copy 目录 {}：{error}",
-                        attachment.path.display()
+                    warnings.push(AppError::agent_detach_failed(tr!(
+                        "task.uninstall.copy_delete_failed",
+                        path = attachment.path.display(),
+                        error = error
                     )));
                 }
             }
-            Ok(_) => warnings.push(AppError::agent_detach_failed(format!(
-                "目标既不是符号链接也不是目录：{}",
-                attachment.path.display()
+            Ok(_) => warnings.push(AppError::agent_detach_failed(tr!(
+                "task.uninstall.not_link_or_dir",
+                path = attachment.path.display()
             ))),
         }
     }
@@ -272,7 +276,7 @@ pub fn verify_uninstall(
     if let Some(canonical) = &plan.canonical
         && lexists(canonical)
     {
-        leftovers.push(format!("canonical：{}", canonical.display()));
+        leftovers.push(tr!("task.uninstall.leftover_canonical", path = canonical.display()));
         canonical_present = Some(canonical.clone());
     }
 
@@ -283,10 +287,10 @@ pub fn verify_uninstall(
             continue;
         }
         if lexists(&attachment.path) {
-            leftovers.push(format!(
-                "{}：{}",
-                attachment.agent_name,
-                attachment.path.display()
+            leftovers.push(tr!(
+                "task.uninstall.leftover_attachment",
+                label = &attachment.agent_name,
+                path = attachment.path.display()
             ));
             attachments_present.push(attachment.clone());
         }
@@ -295,28 +299,28 @@ pub fn verify_uninstall(
     let lock_present = match layout.lock() {
         Ok(lock) => lock.contains(&plan.name),
         Err(error) => {
-            return Err(AppError::verify_failed(format!(
-                "无法确认 lock 是否已清理：{}",
-                error.message
+            return Err(AppError::verify_failed(tr!(
+                "task.uninstall.lock_cleanup_unconfirmed",
+                error = error.message
             ))
             .detail(error.detail.unwrap_or_default()));
         }
     };
     if lock_present {
-        leftovers.push(format!("lock key：{}", plan.name));
+        leftovers.push(tr!("task.uninstall.leftover_lock_key", name = &plan.name));
     }
 
     let detail = crate::i18n::join_clauses(&leftovers);
     if let Some(canonical) = canonical_present {
         Err(AppError::verify_canonical_present(&plan.name, &canonical)
-            .detail(format!("仍存在：{detail}")))
+            .detail(tr!("task.uninstall.still_present", detail = &detail)))
     } else if let Some(attachment) = attachments_present.first() {
         Err(AppError::verify_attachment_present(
             &plan.name,
             &attachment.agent_name,
             &attachment.path,
         )
-        .detail(format!("仍存在：{detail}")))
+        .detail(tr!("task.uninstall.still_present", detail = &detail)))
     } else if lock_present {
         Err(AppError::verify_lock_present(&plan.name).detail(detail))
     } else {
@@ -340,7 +344,7 @@ pub fn evaluate_output(
 ) -> Result<(), AppError> {
     if !output.success() {
         return Err(classify_remove_output(output)
-            .unwrap_or_else(|| AppError::cli_exit_nonzero("skills remove 执行失败。")));
+            .unwrap_or_else(|| AppError::cli_exit_nonzero(tr!("task.uninstall.cli_remove_failed"))));
     }
     verification?;
     match classify_remove_output(output) {
@@ -446,7 +450,7 @@ impl MutationAction for UninstallAction {
                     .map(|project| &project.check_revision)
         {
             return Err(AppError::batch_target_changed(
-                "项目根目录已变化，请重新确认。",
+                tr!("task.uninstall.project_root_changed"),
             ));
         }
         // Dependency protection must also run after backup for CLI plans:
@@ -454,7 +458,7 @@ impl MutationAction for UninstallAction {
         let current = plan_uninstall(&self.paths, &layout, &layout.scope.skill_id(&plan.name))?;
         if current != *plan {
             return Err(AppError::batch_target_changed(
-                "技能安装记录或卸载范围已变化，请重新确认。",
+                tr!("task.uninstall.scope_changed"),
             ));
         }
         Ok(())
@@ -468,7 +472,7 @@ impl MutationAction for UninstallAction {
     ) -> Result<UnitOutcome, AppError> {
         reporter.progress(
             TaskPhase::RunningCli,
-            format!("正在卸载技能 {}…", plan.name),
+            tr!("task.uninstall.removing", name = &plan.name),
             Some(plan.name.as_str()),
         );
         let outcome = remove_unmanaged_paths(plan).and_then(|()| {
@@ -482,7 +486,7 @@ impl MutationAction for UninstallAction {
             }
             reporter.progress(
                 TaskPhase::Verifying,
-                "正在校验技能目录、Agent 挂载与安装记录…",
+                tr!("task.uninstall.verifying"),
                 Some(plan.name.as_str()),
             );
             verify_uninstall(&self.layout, plan)
@@ -493,7 +497,7 @@ impl MutationAction for UninstallAction {
     fn profile(&self, plan: &Self::Plan) -> SessionProfile {
         SessionProfile {
             action: TaskAction::Uninstall,
-            initial_message: "正在准备卸载…".to_string(),
+            initial_message: tr!("task.uninstall.preparing"),
             success_status: TaskSkillStatus::Removed,
             total: plan.total(),
             cancellation: CancellationPolicy::SealOnly,
@@ -512,7 +516,7 @@ impl MutationAction for UninstallAction {
     fn preflight(&self, plan: &Self::Unit, reporter: &Reporter) -> Result<Preflight, AppError> {
         reporter.progress(
             TaskPhase::Backup,
-            format!("正在备份 {}…", plan.name),
+            tr!("task.uninstall.backing_up", name = &plan.name),
             Some(plan.name.as_str()),
         );
         let backups = BackupStore::for_layout(&self.paths, &self.layout);
@@ -533,7 +537,7 @@ impl MutationAction for UninstallAction {
     fn command(&self, plan: &Self::Unit, runtime: &CliRuntime, reporter: &Reporter) -> CommandSpec {
         reporter.progress(
             TaskPhase::RunningCli,
-            format!("正在执行 skills remove（{}）…", plan.name),
+            tr!("task.uninstall.running_cli", name = &plan.name),
             Some(plan.name.as_str()),
         );
         ScopedCli::new(runtime, &self.layout).uninstall(&plan.name, self.timeout)
@@ -548,7 +552,7 @@ impl MutationAction for UninstallAction {
     ) -> Result<UnitOutcome, AppError> {
         reporter.progress(
             TaskPhase::Verifying,
-            "正在校验 canonical、agent 挂载与 lock…",
+            tr!("task.uninstall.verifying_final"),
             Some(plan.name.as_str()),
         );
         let mut warnings = Vec::new();
@@ -615,9 +619,10 @@ fn remove_unmanaged_paths(plan: &UninstallPlan) -> Result<(), AppError> {
             // Agent directories can alias the same physical path.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(AppError::verify_failed(format!(
-                    "无法读取卸载目标 {}：{error}",
-                    path.display()
+                return Err(AppError::verify_failed(tr!(
+                    "task.uninstall.read_target_failed",
+                    path = path.display(),
+                    error = error
                 )));
             }
         };
@@ -626,10 +631,10 @@ fn remove_unmanaged_paths(plan: &UninstallPlan) -> Result<(), AppError> {
         } else if metadata.is_dir() {
             fs::remove_dir_all(path)
         } else {
-            return Err(AppError::path_invalid("卸载目标既不是目录也不是符号链接。"));
+            return Err(AppError::path_invalid(tr!("task.uninstall.target_not_dir_or_symlink")));
         };
         result.map_err(|error| {
-            AppError::verify_failed(format!("无法删除卸载目标 {}：{error}", path.display()))
+            AppError::verify_failed(tr!("task.uninstall.delete_target_failed", path = path.display(), error = error))
         })?;
     }
     Ok(())
