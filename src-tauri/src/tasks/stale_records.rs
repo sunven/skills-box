@@ -4,6 +4,7 @@ use super::{
     install::{self, InstallPlan, InstallRequest},
     session::{self, MutationAction},
 };
+use crate::tr;
 use crate::{
     agents::{self, DetectionContext},
     backup::{BackupAction, BackupStore},
@@ -48,9 +49,9 @@ fn digest(bytes: &[u8]) -> String {
 fn directories(paths: &AppPaths, layout: &ScopeLayout) -> Result<BTreeSet<PathBuf>, AppError> {
     let extras = agents::extras::load(paths);
     if !extras.warnings.is_empty() || !layout.warnings.is_empty() || !layout.escapes.is_empty() {
-        return Err(AppError::path_invalid(format!(
-            "目录检查不完整：{}",
-            crate::i18n::join_clauses(
+        return Err(AppError::path_invalid(tr!(
+            "task.stale.dir_check_incomplete",
+            detail = crate::i18n::join_clauses(
                 &extras
                     .warnings
                     .iter()
@@ -81,9 +82,9 @@ fn directories(paths: &AppPaths, layout: &ScopeLayout) -> Result<BTreeSet<PathBu
             if let Some(dir) = agents::resolve_global_skills_dir(&def, &context) {
                 dirs.insert(dir);
             } else if def.global_skills_dir.is_some() {
-                return Err(AppError::path_invalid(format!(
-                    "无法解析 {} 的技能目录。",
-                    def.display_name
+                return Err(AppError::path_invalid(tr!(
+                    "task.stale.agent_dir_unresolvable",
+                    name = def.display_name
                 )));
             }
         }
@@ -99,7 +100,7 @@ fn directories(paths: &AppPaths, layout: &ScopeLayout) -> Result<BTreeSet<PathBu
     }
     if dirs.iter().any(|p| !p.is_absolute()) {
         return Err(AppError::path_invalid(
-            "Agent 目录未解析为绝对路径，无法完整检查。",
+            tr!("task.stale.agent_dir_not_absolute"),
         ));
     }
     Ok(dirs)
@@ -115,7 +116,7 @@ fn readable_directory(dir: &Path, layout: &ScopeLayout) -> Result<bool, AppError
                     crate::project_path::Existence::AllowMissing,
                 )
             })
-            .map_err(|e| AppError::path_invalid(format!("项目目录无法安全检查：{e:?}")))?;
+            .map_err(|e| AppError::path_invalid(tr!("task.stale.project_dir_unsafe", error = format!("{e:?}"))))?;
     }
     // Walk ancestors: ENOENT behind a broken link or a non-directory is not absence.
     let mut candidate = Some(dir);
@@ -124,13 +125,13 @@ fn readable_directory(dir: &Path, layout: &ScopeLayout) -> Result<bool, AppError
         match fs::symlink_metadata(path) {
             Ok(meta) => {
                 if !meta.is_dir() || meta.file_type().is_symlink() {
-                    return Err(AppError::path_invalid(format!(
-                        "目录不是可检查的普通目录：{}",
-                        path.display()
+                    return Err(AppError::path_invalid(tr!(
+                        "task.stale.not_plain_dir",
+                        path = path.display()
                     )));
                 }
                 for entry in fs::read_dir(path).map_err(|e| {
-                    AppError::path_invalid(format!("无法完整读取 {}：{e}", path.display()))
+                    AppError::path_invalid(tr!("task.stale.dir_read_failed", path = path.display(), error = e))
                 })? {
                     entry.map_err(|e| AppError::path_invalid(e.to_string()))?;
                 }
@@ -139,9 +140,10 @@ fn readable_directory(dir: &Path, layout: &ScopeLayout) -> Result<bool, AppError
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => candidate = path.parent(),
             Err(e) => {
-                return Err(AppError::path_invalid(format!(
-                    "无法检查 {}：{e}",
-                    path.display()
+                return Err(AppError::path_invalid(tr!(
+                    "task.stale.check_failed",
+                    path = path.display(),
+                    error = e
                 )));
             }
         }
@@ -169,15 +171,17 @@ pub fn absence(
         }
         match fs::symlink_metadata(dir.join(&directory)) {
             Ok(_) => {
-                return Err(AppError::batch_target_changed(format!(
-                    "{} 已有目录、文件或挂载，请重新预览。",
-                    dir.join(&directory).display()
+                return Err(AppError::batch_target_changed(tr!(
+                    "task.stale.path_exists",
+                    path = dir.join(&directory).display()
                 )));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
-                return Err(AppError::path_invalid(format!(
-                    "无法确认 {name} 不存在：{e}"
+                return Err(AppError::path_invalid(tr!(
+                    "task.stale.absence_unconfirmed",
+                    name = name,
+                    error = e
                 )));
             }
         }
@@ -191,7 +195,7 @@ pub fn read_lock(layout: &ScopeLayout) -> Result<Vec<u8>, AppError> {
     let parent = layout
         .lock_path
         .parent()
-        .ok_or_else(|| AppError::path_invalid("Lock 没有父目录。"))?;
+        .ok_or_else(|| AppError::path_invalid(tr!("task.stale.lock_no_parent")))?;
     readable_directory(parent, layout)?;
     if !layout.lock_path.exists()
         && (crate::marketplace::records::path(&layout.lock_path).exists()
@@ -206,7 +210,7 @@ pub fn read_lock(layout: &ScopeLayout) -> Result<Vec<u8>, AppError> {
     let meta = fs::symlink_metadata(&layout.lock_path)
         .map_err(|e| AppError::lock_read_failed(e.to_string()))?;
     if !meta.is_file() || meta.file_type().is_symlink() {
-        return Err(AppError::lock_read_failed("Lock 必须是普通文件。"));
+        return Err(AppError::lock_read_failed(tr!("task.stale.lock_not_file")));
     }
     let bytes =
         fs::read(&layout.lock_path).map_err(|e| AppError::lock_read_failed(e.to_string()))?;
@@ -228,12 +232,12 @@ fn baseline_bytes(
     let root =
         fs::canonicalize(paths.app_data()).map_err(|e| AppError::backup_failed(e.to_string()))?;
     crate::project_path::resolve(&path, &root, crate::project_path::Existence::AllowMissing)
-        .map_err(|e| AppError::backup_failed(format!("基线路径无法安全备份：{e:?}")))?;
+        .map_err(|e| AppError::backup_failed(tr!("task.stale.baseline_unsafe", error = format!("{e:?}"))))?;
     match fs::symlink_metadata(&path) {
         Ok(m) if m.is_file() && !m.file_type().is_symlink() => fs::read(&path)
             .map(Some)
             .map_err(|e| AppError::backup_failed(e.to_string())),
-        Ok(_) => Err(AppError::backup_failed("基线不是普通文件。")),
+        Ok(_) => Err(AppError::backup_failed(tr!("task.stale.baseline_not_file"))),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(AppError::backup_failed(e.to_string())),
     }
@@ -257,7 +261,7 @@ pub fn list(paths: &AppPaths, layout: &ScopeLayout) -> Result<Vec<StaleRecord>, 
         });
         let restore_reason = clean_reason.clone().or_else(|| {
             if crate::expert_packs::is_native_source(&entry.source_type) {
-                return Some("请先清理市场记录，再到技能市场重新安装。".into());
+                return Some(tr!("task.stale.clean_market_first"));
             }
             crate::update_target::resolve(entry)
                 .err()
@@ -301,14 +305,12 @@ pub fn inspect(
     let assessment = (|| {
         let entry = entry
             .as_ref()
-            .ok_or_else(|| AppError::batch_target_changed("安装记录已不存在。"))?;
+            .ok_or_else(|| AppError::batch_target_changed(tr!("task.stale.record_missing")))?;
         let dirs = absence(paths, layout, name)?;
         let baseline = baseline_bytes(paths, layout, name)?;
         if action == BatchAction::Restore {
             if crate::expert_packs::is_native_source(&entry.source_type) {
-                return Err(AppError::batch_target_changed(
-                    "请先清理市场记录，再到技能市场重新安装。",
-                ));
+                return Err(AppError::batch_target_changed(tr!("task.stale.clean_market_first")));
             }
             let source = crate::update_target::resolve(entry)
                 .map_err(|e| AppError::path_invalid(e.detail()))?;
@@ -420,14 +422,14 @@ pub fn verify(
 ) -> Result<(), AppError> {
     if read_lock(layout)? != plan.stale.as_ref().expect("stale plan").expected {
         return Err(AppError::lock_read_failed(
-            "Lock 已被外部修改，请重新预览。",
+            tr!("task.stale.lock_externally_modified"),
         ));
     }
     if let Err(e) = absence(paths, layout, &target.target.name) {
         return Err(if e.code == crate::error::ErrorCode::BatchTargetChanged {
             e
         } else {
-            AppError::lock_read_failed(format!("目录检查不完整：{}", e.detail.unwrap_or(e.message)))
+            AppError::lock_read_failed(tr!("task.stale.dir_check_incomplete", detail = e.detail.unwrap_or(e.message)))
         });
     }
     let (fresh, _) = inspect(
@@ -443,7 +445,7 @@ pub fn verify(
             fresh
                 .target
                 .reason
-                .unwrap_or_else(|| "记录、基线或目录范围已变化，请重新预览。".into()),
+                .unwrap_or_else(|| tr!("task.stale.scope_changed").into()),
         ));
     }
     Ok(())
@@ -507,7 +509,7 @@ pub fn clean(
                 .as_ref()
                 != target.lock_entry.as_ref()
             {
-                return Err(AppError::batch_target_changed("工作流记录已变化。"));
+                return Err(AppError::batch_target_changed(tr!("task.stale.workflow_record_changed")));
             }
             crate::expert_packs::records::Records::remove_workflow(
                 &layout.lock_path,
@@ -522,12 +524,12 @@ pub fn clean(
                 .as_ref()
                 != target.lock_entry.as_ref()
             {
-                return Err(AppError::batch_target_changed("市场记录已变化。"));
+                return Err(AppError::batch_target_changed(tr!("task.stale.market_record_changed")));
             }
             crate::marketplace::records::Records::remove(&layout.lock_path, &target.target.name)?;
         }
         if layout.lock()?.contains(&target.target.name) {
-            return Err(AppError::verify_failed("市场记录清理后仍然存在。"));
+            return Err(AppError::verify_failed(tr!("task.stale.market_record_left")));
         }
         let mut warnings = vec![];
         if let Err(e) = BaselineStore::for_scope(paths, &layout.scope).clear(&target.target.name) {
@@ -540,7 +542,7 @@ pub fn clean(
             .map_err(|e| AppError::lock_read_failed(e.to_string()))?;
     value["skills"]
         .as_object_mut()
-        .ok_or_else(|| AppError::lock_read_failed("Lock 缺少 skills。"))?
+        .ok_or_else(|| AppError::lock_read_failed(tr!("task.stale.lock_missing_skills")))?
         .remove(&target.target.name);
     let bytes =
         serde_json::to_vec_pretty(&value).map_err(|e| AppError::lock_read_failed(e.to_string()))?;
@@ -560,7 +562,7 @@ pub fn clean(
         .map_err(|e| AppError::lock_read_failed(e.to_string()))?;
     if read_lock(layout)? != bytes {
         return Err(AppError::lock_read_failed(
-            "写入后 Lock 校验失败，操作已写入，请查看备份。",
+            tr!("task.stale.post_write_verify_failed"),
         ));
     }
     let mut warnings = Vec::new();
@@ -605,7 +607,7 @@ pub fn advance(
     new["skills"].as_object_mut().unwrap().remove(name);
     if old["skills"] != new["skills"] || read_lock(layout)? != expected {
         return Err(AppError::lock_read_failed(
-            "Lock 在写入后变化，已停止后续操作，请重新预览。",
+            tr!("task.stale.lock_changed_after_write"),
         ));
     }
     Ok(expected)
@@ -619,14 +621,20 @@ pub fn observed_state(layout: &ScopeLayout, name: &str) -> String {
     )
     .is_ok();
     let lock = layout.lock().map(|l| l.contains(name));
-    format!(
-        "实际状态：共享目录{}；安装记录{}。请查看现有文件与备份。",
-        if canonical { "存在" } else { "不存在" },
-        match lock {
-            Ok(true) => "保留",
-            Ok(false) => "不存在",
-            Err(_) => "无法读取",
-        }
+    let canonical_state = if canonical {
+        tr!("task.stale.state_present")
+    } else {
+        tr!("task.stale.state_absent")
+    };
+    let lock_state = match lock {
+        Ok(true) => tr!("task.stale.state_kept"),
+        Ok(false) => tr!("task.stale.state_absent"),
+        Err(_) => tr!("task.stale.state_unreadable"),
+    };
+    tr!(
+        "task.stale.observed_state",
+        canonical = canonical_state,
+        lock = lock_state
     )
 }
 
@@ -692,7 +700,7 @@ impl MutationAction for RestoreAction {
                 .any(|name| !p.skills.contains(name))
             {
                 return Err(AppError::lock_read_failed(
-                    "CLI 返回了未确认的技能，已停止后续操作，请检查实际状态。",
+                    tr!("task.stale.cli_unconfirmed_skill"),
                 ));
             }
             for result in results
@@ -706,9 +714,9 @@ impl MutationAction for RestoreAction {
                     .join(crate::cli::install_directory_name(name))
                     .join("SKILL.md");
                 if !fs::metadata(&entry_point).is_ok_and(|metadata| metadata.is_file()) {
-                    return Err(AppError::verify_failed(format!(
-                        "恢复后的技能缺少可读取的 SKILL.md：{}",
-                        entry_point.display()
+                    return Err(AppError::verify_failed(tr!(
+                        "task.stale.restore_skill_md_missing",
+                        path = entry_point.display()
                     )));
                 }
             }
@@ -729,7 +737,7 @@ impl MutationAction for RestoreAction {
             .remove(&self.target.target.name);
         if old != new {
             return Err(AppError::lock_read_failed(
-                "恢复后其他安装记录变化，已停止后续操作，请检查实际状态与备份。",
+                tr!("task.stale.restore_records_changed"),
             ));
         }
         outcome

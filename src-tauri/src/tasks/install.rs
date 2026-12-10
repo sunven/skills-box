@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::agents::catalog;
+use crate::tr;
 #[cfg(test)]
 use crate::agents::{DetectionContext, resolve_global_skills_dir};
 use crate::attachment_target::{self, AgentDirectoryState, TargetState};
@@ -108,7 +109,7 @@ pub fn validate_request(
         if let Some(previous) = destinations.insert(destination.clone(), name) {
             return Err(AppError::skill_conflict(
                 name,
-                format!("与「{previous}」写入同一目录：{destination}"),
+                tr!("task.install.same_directory", previous = previous, destination = &destination),
             ));
         }
     }
@@ -141,7 +142,7 @@ pub fn validate_skill_names(raw: &[String]) -> Result<Vec<String>, AppError> {
         }
     }
     if names.is_empty() {
-        return Err(AppError::skill_invalid_name("至少需要一个 skill 名。"));
+        return Err(AppError::skill_invalid_name(tr!("task.install.skills_required")));
     }
     Ok(names)
 }
@@ -161,8 +162,9 @@ pub fn validate_skill_name(value: &str) -> Result<(), AppError> {
         || value.chars().any(char::is_control)
         || value.chars().any(is_shell_metacharacter);
     if invalid {
-        return Err(AppError::skill_invalid_name(format!(
-            "无效的 skill 名：{value:?}"
+        return Err(AppError::skill_invalid_name(tr!(
+            "task.install.invalid_skill_name",
+            value = format!("{value:?}")
         )));
     }
     Ok(())
@@ -212,8 +214,9 @@ fn collect_agent_ids(
                 character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
             });
         if invalid {
-            return Err(AppError::agent_invalid(format!(
-                "无效的 agent 标识：{value:?}"
+            return Err(AppError::agent_invalid(tr!(
+                "task.install.invalid_agent_id",
+                value = format!("{value:?}")
             )));
         }
         if id == UNIVERSAL_AGENT_ID {
@@ -262,7 +265,7 @@ fn validate_agents(
                 return Err(AppError::agent_unsupported_global(&definition.display_name));
             }
         } else if crate::agents::extras::find(paths, id).is_none() {
-            return Err(AppError::agent_invalid(format!("未知 agent：{id}")));
+            return Err(AppError::agent_invalid(tr!("task.install.unknown_agent", id = id)));
         }
         Ok(())
     })?;
@@ -331,7 +334,7 @@ fn validate_project_agents(
                     Some(_) => AppError::agent_not_detected(&display_name),
                     None => match extra {
                         Some(_) => AppError::agent_not_detected(&display_name),
-                        None => AppError::agent_invalid(format!("未知 agent：{id}")),
+                        None => AppError::agent_invalid(tr!("task.install.unknown_agent", id = id)),
                     },
                 }
             })?;
@@ -433,9 +436,10 @@ fn ensure_extra_link(
     )?;
     if matches!(resolved.directory_state, AgentDirectoryState::Missing(_)) {
         fs::create_dir_all(&resolved.agent.skills_dir).map_err(|error| {
-            AppError::agent_attach_failed(format!(
-                "无法创建 {}：{error}",
-                resolved.agent.skills_dir.display()
+            AppError::agent_attach_failed(tr!(
+                "task.install.create_failed",
+                path = resolved.agent.skills_dir.display(),
+                error = error
             ))
         })?;
     }
@@ -445,15 +449,16 @@ fn ensure_extra_link(
         {
             #[cfg(unix)]
             std::os::unix::fs::symlink(canonical, &resolved.target).map_err(|error| {
-                AppError::agent_attach_failed(format!(
-                    "无法创建 {}：{error}",
-                    resolved.target.display()
+                AppError::agent_attach_failed(tr!(
+                    "task.install.create_failed",
+                    path = resolved.target.display(),
+                    error = error
                 ))
             })
         }
-        TargetState::Other => Err(AppError::agent_attach_failed(format!(
-            "{} 已存在，已停止（不覆盖现有内容）。",
-            resolved.target.display()
+        TargetState::Other => Err(AppError::agent_attach_failed(tr!(
+            "task.install.target_exists",
+            path = resolved.target.display()
         ))),
     }
 }
@@ -488,14 +493,15 @@ pub fn conflicts_for(
                 continue;
             }
             let management = match conflict.management {
-                ManagementState::Managed => "已安装",
-                ManagementState::CopyOnly => "仅副本",
-                ManagementState::Unmanaged => "未受管",
+                ManagementState::Managed => tr!("management.installed"),
+                ManagementState::CopyOnly => tr!("management.copy_only"),
+                ManagementState::Unmanaged => tr!("management.unmanaged"),
             };
-            let source = conflict.source.as_deref().unwrap_or("未知");
+            let unknown_source = tr!("management.unknown_value");
+            let source = conflict.source.as_deref().unwrap_or(&unknown_source);
             return Ok(Some(AppError::skill_conflict(
                 name,
-                format!("{management}；现有来源：{source}"),
+                tr!("task.install.conflict_line", management = management, source = source),
             )));
         }
     }
@@ -555,23 +561,23 @@ pub fn parse_install_output(raw: &str) -> InstallOutput {
     let value: serde_json::Value = match serde_json::from_str(raw.trim()) {
         Ok(value) => value,
         Err(error) => {
-            return InstallOutput::Unrecognized(format!("CLI 输出不是 JSON：{error}"));
+            return InstallOutput::Unrecognized(tr!("task.install.cli_not_json", error = error));
         }
     };
     let Some(entries) = value.as_array() else {
-        return InstallOutput::Unrecognized("CLI 输出不是 JSON 数组。".to_string());
+        return InstallOutput::Unrecognized(tr!("task.install.cli_not_array"));
     };
     if entries.is_empty() {
-        return InstallOutput::Unrecognized("CLI 返回了空结果。".to_string());
+        return InstallOutput::Unrecognized(tr!("task.install.cli_empty"));
     }
 
     let mut results = Vec::new();
     for entry in entries {
         let Some(object) = entry.as_object() else {
-            return InstallOutput::Unrecognized("CLI 结果包含非对象条目。".to_string());
+            return InstallOutput::Unrecognized(tr!("task.install.cli_non_object"));
         };
         let Some(status) = object.get("status").and_then(serde_json::Value::as_str) else {
-            return InstallOutput::Unrecognized("CLI 结果缺少 status。".to_string());
+            return InstallOutput::Unrecognized(tr!("task.install.cli_missing_status"));
         };
         let name = object
             .get("name")
@@ -589,7 +595,7 @@ pub fn parse_install_output(raw: &str) -> InstallOutput {
         match status {
             "installed" => {
                 if name.is_none() {
-                    return InstallOutput::Unrecognized("installed 结果缺少 name。".to_string());
+                    return InstallOutput::Unrecognized(tr!("task.install.cli_missing_name"));
                 }
                 results.push(CliSkillResult {
                     name,
@@ -600,7 +606,7 @@ pub fn parse_install_output(raw: &str) -> InstallOutput {
             }
             "skipped" => {
                 if name.is_none() {
-                    return InstallOutput::Unrecognized("skipped 结果缺少 name。".to_string());
+                    return InstallOutput::Unrecognized(tr!("task.install.cli_skipped_missing_name"));
                 }
                 results.push(CliSkillResult {
                     name,
@@ -613,7 +619,7 @@ pub fn parse_install_output(raw: &str) -> InstallOutput {
                 if name.is_none() {
                     return InstallOutput::Fatal(
                         error.unwrap_or_else(|| {
-                            "skills CLI 预检失败（未提供错误信息）。".to_string()
+                            tr!("task.install.preflight_failed")
                         }),
                     );
                 }
@@ -625,7 +631,7 @@ pub fn parse_install_output(raw: &str) -> InstallOutput {
                 });
             }
             other => {
-                return InstallOutput::Unrecognized(format!("CLI 返回了未知状态：{other}"));
+                return InstallOutput::Unrecognized(tr!("task.install.cli_unknown_status", status = other));
             }
         }
     }
@@ -677,8 +683,9 @@ pub fn verify_install(
     for name in &plan.skills {
         let entry = by_name.get(name.as_str());
         let outcome = match entry {
-            None => Err(AppError::verify_failed(format!(
-                "CLI 未返回 skill「{name}」的结果。"
+            None => Err(AppError::verify_failed(tr!(
+                "task.install.cli_no_result_for",
+                name = name
             ))),
             Some(result) => match result.status {
                 CliSkillStatus::Installed => {
@@ -689,14 +696,14 @@ pub fn verify_install(
                     result
                         .reason
                         .clone()
-                        .unwrap_or_else(|| "CLI 跳过了该 skill。".to_string()),
+                        .unwrap_or_else(|| tr!("task.install.cli_skipped")),
                 )),
                 CliSkillStatus::Failed => Err(AppError::skill_install_failed(
                     name,
                     result
                         .error
                         .clone()
-                        .unwrap_or_else(|| "CLI 报告安装失败。".to_string()),
+                        .unwrap_or_else(|| tr!("task.install.cli_failed")),
                 )),
             },
         };
@@ -752,9 +759,9 @@ fn verify_installed(
             }
         },
         Err(error) => {
-            return Err(AppError::verify_failed(format!(
-                "lock 无法读取：{}",
-                error.message
+            return Err(AppError::verify_failed(tr!(
+                "task.install.lock_unreadable",
+                error = error.message
             )));
         }
     }
@@ -778,7 +785,7 @@ fn verify_installed(
                             name,
                             &target.display_name,
                             &attachment,
-                            format!("符号链接指向 {}", resolved.display()),
+                            tr!("task.install.symlink_target", path = resolved.display()),
                         ));
                     }
                     Err(error) => {
@@ -786,7 +793,7 @@ fn verify_installed(
                             name,
                             &target.display_name,
                             &attachment,
-                            format!("符号链接无法解析：{error}"),
+                            tr!("task.install.symlink_unresolvable", error = error),
                         ));
                     }
                 }
@@ -803,7 +810,7 @@ fn verify_installed(
                     name,
                     &target.display_name,
                     &attachment,
-                    "既不是符号链接也不是目录",
+                    tr!("task.install.not_symlink_or_dir"),
                 ));
             }
         }
@@ -844,7 +851,7 @@ impl MutationAction for InstallAction {
     fn profile(&self, plan: &Self::Plan) -> SessionProfile {
         SessionProfile {
             action: TaskAction::Install,
-            initial_message: "正在准备安装…".to_string(),
+            initial_message: tr!("task.install.preparing"),
             success_status: TaskSkillStatus::Installed,
             total: plan.total(),
             cancellation: CancellationPolicy::SealOnly,
@@ -880,7 +887,7 @@ impl MutationAction for InstallAction {
             snapshot: snapshot.clone(),
             post_message: Some(ProgressMessage {
                 phase: TaskPhase::Preparing,
-                message: format!("已创建安装备份：{}", self.paths.display(&snapshot)),
+                message: tr!("task.install.backup_created", path = self.paths.display(&snapshot)),
                 skill: None,
                 completed: 0,
             }),
@@ -912,7 +919,7 @@ impl MutationAction for InstallAction {
     }
 
     fn command(&self, plan: &Self::Unit, runtime: &CliRuntime, reporter: &Reporter) -> CommandSpec {
-        reporter.progress(TaskPhase::RunningCli, "正在执行 skills add…", None);
+        reporter.progress(TaskPhase::RunningCli, tr!("task.install.running_cli"), None);
         ScopedCli::new(runtime, &self.layout).install(
             &plan.source,
             &plan.skills,
@@ -930,7 +937,7 @@ impl MutationAction for InstallAction {
     ) -> Result<UnitOutcome, AppError> {
         reporter.progress(
             TaskPhase::Verifying,
-            "正在校验 canonical、agent 挂载与 lock…",
+            tr!("task.install.verifying"),
             None,
         );
         let cli_results = add_results(&output, CliAction::Install)?;
@@ -951,7 +958,7 @@ impl MutationAction for InstallAction {
         for (index, result) in verification.results.iter().enumerate() {
             reporter.progress_at(
                 TaskPhase::Verifying,
-                format!("已校验 {}", result.name),
+                tr!("task.install.verified", name = &result.name),
                 index as u32 + 1,
                 Some(result.name.as_str()),
             );
