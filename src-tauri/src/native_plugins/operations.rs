@@ -2,6 +2,7 @@ use super::{
     hosts::{CommandResult, Observation},
     model::*,
 };
+use crate::tr;
 
 pub fn outcome(
     preview: Preview,
@@ -21,7 +22,7 @@ pub fn outcome(
     match after {
         Err(e) => Outcome {
             status: "unconfirmed".into(),
-            message: format!("原生命令已结束，但状态核验失败：{e}。请重新读取，不要直接重复写入。"),
+            message: tr!("native.operations.verification_failed", error = e),
             executed,
             command_succeeded,
             verification: "unknown".into(),
@@ -38,7 +39,7 @@ pub fn outcome(
             {
                 return Outcome {
                     status: "unconfirmed".into(),
-                    message: format!("原生命令已结束，结果待核对：{reason} 没有自动重试。"),
+                    message: tr!("native.operations.result_unconfirmed", reason = reason),
                     executed,
                     command_succeeded,
                     verification: "unknown".into(),
@@ -82,21 +83,22 @@ pub fn outcome(
                 "unconfirmed"
             };
             let message = if verified {
-                "原生命令完成，所选配置层设置和原生记录已核对。请在宿主新会话中确认实际效果。"
-                    .into()
+                tr!("native.operations.completed")
             } else {
-                format!(
-                    "{}{} 当前可读取的原生状态已保留；没有自动回滚或重试。",
-                    if needs_host {
-                        "需要在宿主中完成批准、认证或信任。 "
-                    } else {
-                        "操作未完整通过核验。 "
-                    },
-                    if needs_host {
-                        String::new()
-                    } else {
-                        error.unwrap_or_default()
-                    }
+                let prefix = if needs_host {
+                    tr!("native.operations.prefix_needs_host")
+                } else {
+                    tr!("native.operations.prefix_unverified")
+                };
+                let detail = if needs_host {
+                    String::new()
+                } else {
+                    error.unwrap_or_default()
+                };
+                tr!(
+                    "native.operations.unverified_message",
+                    prefix = prefix,
+                    detail = detail
                 )
             };
             Outcome {

@@ -1,6 +1,7 @@
 //! Host adapters provide default capabilities independently of CLI versions.
 //! Observed failures and isolated probes can disable individual operations.
 use super::{inventory, model::*, transport::Runtime};
+use crate::tr;
 use serde_json::json;
 use std::{collections::BTreeMap, fs};
 #[derive(Clone)]
@@ -98,7 +99,7 @@ pub fn verify(rt: &Runtime) -> Result<Contract, String> {
         sources: vec![],
     };
     for capability in &mut contract.capabilities {
-        capability.blocked_reason = Some("此操作未通过隔离验证。".into());
+        capability.blocked_reason = Some(tr!("native.contracts.capability_blocked").into());
     }
     for action in rt.host.probe_sequence() {
         let request = Request {
@@ -141,7 +142,7 @@ pub fn verify(rt: &Runtime) -> Result<Contract, String> {
             .iter_mut()
             .find(|c| c.action == action)
         {
-            c.blocked_reason = result.err().map(|e| format!("隔离验证未通过：{e}"));
+            c.blocked_reason = result.err().map(|e| tr!("native.contracts.verify_failed", error = e));
         }
     }
     // Sync, remote source effects and cascading removal require the broader
@@ -160,7 +161,7 @@ pub fn verify(rt: &Runtime) -> Result<Contract, String> {
         .iter_mut()
         .find(|c| c.action == Action::RemoveMarket)
     {
-        c.blocked_reason = Some("仅检测了空市场移除；基本兼容性检查不覆盖连带移除影响。".into());
+        c.blocked_reason = Some(tr!("native.contracts.remove_market_note").into());
     }
     Ok(contract)
 }
