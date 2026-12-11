@@ -1019,7 +1019,7 @@ impl TaskManager {
             skill_ids,
             preview_id,
             change_preview_id,
-            false,
+            None,
             on_event,
         )
         .await
@@ -1028,12 +1028,13 @@ impl TaskManager {
     /// One unattended update. The caller must have prepared both previews and
     /// fixed the target; local modifications, copy attachments and broken
     /// attachments are rejected instead of warned about or converted.
-    pub async fn start_auto_update_skill(
+    pub(crate) async fn start_auto_update_skill(
         &self,
         scope: crate::scope::ScopeId,
         skill_id: String,
         preview_id: String,
         change_preview_id: String,
+        authorization: crate::skill_auto_update::Authorization,
         on_event: EventSink,
     ) -> Result<TaskId, AppError> {
         self.start_update_internal(
@@ -1041,7 +1042,7 @@ impl TaskManager {
             vec![skill_id],
             Some(preview_id),
             Some(change_preview_id),
-            true,
+            Some(authorization),
             on_event,
         )
         .await
@@ -1053,7 +1054,7 @@ impl TaskManager {
         skill_ids: Vec<String>,
         preview_id: Option<String>,
         change_preview_id: Option<String>,
-        strict: bool,
+        authorization: Option<crate::skill_auto_update::Authorization>,
         on_event: EventSink,
     ) -> Result<TaskId, AppError> {
         self.ensure_not_shutting_down()?;
@@ -1070,12 +1071,13 @@ impl TaskManager {
         let skills = planned.plan().skill_names();
         let planned = planned.with_command_preview(preview_id.clone()).await?;
         let result = planned.start(skills, on_event, |layout, _| {
-            let action = update_task::UpdateAction::new(
+            let mut action = update_task::UpdateAction::new(
                 self.inner.paths.clone(),
                 layout,
                 self.inner.config.install_timeout,
             );
-            if strict { action.strict() } else { action }
+            action.auto_update = authorization;
+            action
         });
         self.inner
             .updates

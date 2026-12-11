@@ -29,6 +29,23 @@ export interface MutationRefreshOptions {
   onEnvironmentRecheck?: () => void;
 }
 
+function skillContentQueryKeys(scope: ScopeId, skillId?: string) {
+  return [skillDirQueryPrefix(scope, skillId), skillFileQueryPrefix(scope, skillId)];
+}
+
+export function refreshUpdatedSkillContent(
+  queryClient: QueryClient,
+  scope: ScopeId,
+  skillId: string,
+): void {
+  for (const queryKey of [
+    skillQueryKey(scope, skillId),
+    ...skillContentQueryKeys(scope, skillId),
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 /** Apply the complete terminal refresh policy without waiting for refetches. */
 export function refreshMutationQueries(
   queryClient: QueryClient,
@@ -141,8 +158,7 @@ export function refreshMutationQueries(
         inventoryQueryKey(scope),
         skillQueryPrefix(scope),
         updateReportQueryKey(scope),
-        skillDirQueryPrefix(scope, skillId),
-        skillFileQueryPrefix(scope, skillId),
+        ...skillContentQueryKeys(scope, skillId),
       );
       break;
     }

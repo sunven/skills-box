@@ -460,6 +460,13 @@ impl AppError {
         .detail(reason)
     }
 
+    pub(crate) fn auto_update_policy_changed() -> Self {
+        Self::new(
+            ErrorCode::AutoUpdatePolicyChanged,
+            tr!("error.auto_update_policy_changed.message"),
+        )
+    }
+
     pub fn network_error(detail: impl Into<String>) -> Self {
         Self::new(ErrorCode::NetworkError, tr!("error.network_error.message"))
         .detail(detail)

@@ -64,6 +64,8 @@ pub struct UpdateItem {
     pub copy_agents: Vec<String>,
     /// Content expectation bound by the confirmed change preview.
     pub(crate) binding: Option<changes::TargetBinding>,
+    /// Local Git content expected at the final write check.
+    expected_local_fingerprint: Option<String>,
 }
 
 // Candidate and prepared sources cannot be combined independently. Only the
@@ -357,6 +359,7 @@ pub fn plan_updates(
                 .map(|(_, display_name)| display_name)
                 .collect(),
             binding: None,
+            expected_local_fingerprint: None,
         });
     }
     Ok(plan)
@@ -506,7 +509,7 @@ pub(crate) struct UpdateAction {
     timeout: Duration,
     /// Unattended updates skip any local modification, copy attachment or
     /// broken attachment instead of warning or converting.
-    strict: bool,
+    pub(super) auto_update: Option<crate::skill_auto_update::Authorization>,
 }
 
 impl UpdateAction {
@@ -519,13 +522,8 @@ impl UpdateAction {
             paths,
             layout,
             timeout,
-            strict: false,
+            auto_update: None,
         }
-    }
-
-    pub(crate) fn strict(mut self) -> Self {
-        self.strict = true;
-        self
     }
 }
 
@@ -581,6 +579,16 @@ impl MutationAction for UpdateAction {
     fn before_write(&self, item: &Self::Unit) -> Result<(), AppError> {
         self.layout.ensure_mutation_ready()?;
         item.check_source(&self.paths, &self.layout)?;
+        if let Some(expected) = &item.expected_local_fingerprint
+            && changes::local_fingerprint(&item.canonical)? != *expected
+        {
+            return Err(AppError::cli_command_changed());
+        }
+        if let Some(policy) = &self.auto_update {
+            policy
+                .service
+                .authorize_write(&self.layout.scope, &item.name, &policy.identity)?;
+        }
         Ok(())
     }
 
@@ -622,7 +630,7 @@ impl MutationAction for UpdateAction {
 
     fn preflight(&self, item: &Self::Unit, reporter: &Reporter) -> Result<Preflight, AppError> {
         self.layout.ensure_mutation_ready()?;
-        if self.strict {
+        if self.auto_update.is_some() {
             if item.local_modification != LocalModification::Clean {
                 return Err(AppError::auto_update_ineligible(tr!(
                     "task.update.skip_local_changed",
@@ -752,6 +760,17 @@ impl MutationAction for UpdateAction {
         preflight: Option<&Preflight>,
         _reporter: &Reporter,
     ) -> FailureDisposition {
+        if error.code == ErrorCode::AutoUpdatePolicyChanged
+            && let Some(preflight) = preflight
+        {
+            return FailureDisposition::UnitFailed(self.unit_outcome(
+                item,
+                TaskSkillStatus::Skipped,
+                Some(error),
+                Vec::new(),
+                preflight,
+            ));
+        }
         super::session::unit_failure(
             &self.paths,
             &self.layout.scope,

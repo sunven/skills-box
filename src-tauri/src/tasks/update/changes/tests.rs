@@ -249,3 +249,34 @@ fn extracted_archive_matches_the_folder_fingerprint() {
     let expected = fingerprint_folder(root).unwrap().content_hash;
     assert_eq!(local_fingerprint(root).unwrap(), expected);
 }
+
+#[test]
+fn extraction_rejects_absolute_links() {
+    let temporary = tempfile::tempdir().unwrap();
+    let target = temporary.path().join("ordinary-file");
+    fs::write(&target, "outside file").unwrap();
+    let archive = SourceArchive::from_tar_gz(
+        &tar_gz(&[(
+            "skills/alpha/link.md",
+            target.as_os_str().as_encoded_bytes(),
+            0o777,
+            true,
+        )]),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(extract_folder(&archive, "skills/alpha").is_err());
+}
+
+#[test]
+fn extraction_rejects_a_link_and_file_at_the_same_path() {
+    let archive = SourceArchive::from_tar_gz(
+        &tar_gz(&[
+            ("skills/alpha/notes.md", b"regular file", 0o644, false),
+            ("skills/alpha/notes.md", b"SKILL.md", 0o777, true),
+        ]),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(extract_folder(&archive, "skills/alpha").is_err());
+}

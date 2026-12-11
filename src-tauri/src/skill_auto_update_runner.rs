@@ -19,7 +19,7 @@ use crate::error::ErrorCode;
 use crate::read_model::ReadModel;
 use crate::scope::ScopeId;
 use crate::skill_auto_update::{
-    RunEntry, RunSummary, RunTarget, Service,
+    Authorization, RunEntry, RunSummary, RunTarget, Service,
 };
 use crate::tasks::{
     EventSink, TaskEvent, TaskManager, TaskPhase, TaskSkillStatus,
@@ -161,6 +161,10 @@ pub async fn run(
                 target.skill_id.clone(),
                 changes.command_preview.id,
                 changes.id,
+                Authorization {
+                    service: Arc::clone(&policies),
+                    identity: crate::skill_auto_update::identity_of(&target.policy),
+                },
                 sink,
             )
             .await;
@@ -313,7 +317,10 @@ fn entry_from_event(
             state: "skipped".to_string(),
             reason: skill
                 .and_then(|skill| skill.error.as_ref())
-                .map(|error| error.code.as_str().to_string())
+                .map(|error| match error.code {
+                    ErrorCode::AutoUpdatePolicyChanged => "policy_disabled".to_string(),
+                    code => code.as_str().to_string(),
+                })
                 .or_else(|| Some("skipped".to_string())),
             target: Some(target),
             command,

@@ -58,7 +58,7 @@ pub(super) struct BatchExecution {
     layout: ScopeLayout,
     ctx: session::SessionContext,
     install_timeout: Duration,
-    plan: BatchPlan,
+    plan: Arc<BatchPlan>,
     copied: HashSet<String>,
     copy_failed: HashSet<String>,
 }
@@ -78,7 +78,7 @@ impl BatchExecution {
             layout,
             ctx,
             install_timeout,
-            plan,
+            plan: Arc::new(plan),
             copied: HashSet::new(),
             copy_failed: HashSet::new(),
         }
@@ -409,7 +409,7 @@ impl TargetExecutor for BatchExecution {
                 observed,
             ) {
                 Ok(bytes) => {
-                    if let Some(stale) = self.plan.stale.as_mut() {
+                    if let Some(stale) = Arc::make_mut(&mut self.plan).stale.as_mut() {
                         stale.expected = bytes;
                     }
                 }
@@ -485,7 +485,7 @@ struct CheckedAction<A> {
     inner: A,
     paths: crate::paths::AppPaths,
     layout: ScopeLayout,
-    plan: BatchPlan,
+    plan: Arc<BatchPlan>,
     target: PlannedTarget,
 }
 impl<A: MutationAction> MutationAction for CheckedAction<A> {

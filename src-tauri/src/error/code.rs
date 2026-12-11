@@ -73,6 +73,7 @@ pub enum ErrorCode {
     AutoUpdateReadFailed,
     AutoUpdateWriteFailed,
     AutoUpdateIneligible,
+    AutoUpdatePolicyChanged,
     DiscoveryReadFailed,
     DiscoveryWriteFailed,
     CliFailed,
@@ -190,6 +191,7 @@ impl ErrorCode {
         Self::AutoUpdateReadFailed,
         Self::AutoUpdateWriteFailed,
         Self::AutoUpdateIneligible,
+        Self::AutoUpdatePolicyChanged,
         Self::DiscoveryReadFailed,
         Self::DiscoveryWriteFailed,
         Self::CliFailed,
@@ -307,6 +309,7 @@ impl ErrorCode {
             Self::AutoUpdateReadFailed => "auto_update.read_failed",
             Self::AutoUpdateWriteFailed => "auto_update.write_failed",
             Self::AutoUpdateIneligible => "auto_update.ineligible",
+            Self::AutoUpdatePolicyChanged => "auto_update.policy_changed",
             Self::DiscoveryReadFailed => "discovery.read_failed",
             Self::DiscoveryWriteFailed => "discovery.write_failed",
             Self::CliFailed => "cli.failed",
@@ -386,7 +389,7 @@ mod tests {
 
     #[test]
     fn all_codes_are_unique_and_stable() {
-        assert_eq!(ErrorCode::ALL.len(), 113);
+        assert_eq!(ErrorCode::ALL.len(), 114);
         let values: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
         let unique: HashSet<&str> = values.iter().copied().collect();
         assert_eq!(unique.len(), values.len());
@@ -461,6 +464,7 @@ mod tests {
                 "auto_update.read_failed",
                 "auto_update.write_failed",
                 "auto_update.ineligible",
+                "auto_update.policy_changed",
                 "discovery.read_failed",
                 "discovery.write_failed",
                 "cli.failed",

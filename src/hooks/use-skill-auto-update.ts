@@ -5,6 +5,7 @@ import {
   getSkillAutoUpdateState,
   startSkillAutoUpdate,
 } from "../lib/api";
+import { refreshUpdatedSkillContent } from "../lib/mutation-refresh";
 import { GLOBAL_SCOPE, type AppError, type ScopeId, type UpdateCheckReport } from "../lib/types";
 import { updateCheckLifecycle } from "../lib/update-check-lifecycle";
 import { inventoryQueryKey } from "./use-inventory";
@@ -60,6 +61,9 @@ export function useSkillAutoUpdate({
       void queryClient.invalidateQueries({
         queryKey: skillAutoUpdateStateQueryKey(GLOBAL_SCOPE),
       });
+      for (const skillId of updatedSkillIds) {
+        refreshUpdatedSkillContent(queryClient, GLOBAL_SCOPE, skillId);
+      }
       if (updatedSkillIds.length > 0) {
         // Scoped checks merge fresh states into the report without advancing
         // the full-check anchor or triggering another unattended pass.

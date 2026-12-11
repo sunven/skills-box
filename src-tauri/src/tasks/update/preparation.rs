@@ -849,16 +849,20 @@ impl PreparedUpdate {
                 verify_change_binding(change, item, layout)?;
             }
             if item.is_git() {
-                if let Some(change) = &self.change {
-                    // The pinned item carries the reserved commit and binding;
-                    // local state was just verified against the preview.
+                let expected = if let Some(change) = &self.change {
+                    // Keep the fresh local assessment and use the reserved target.
                     let previous = self
                         .pinned
                         .as_ref()
                         .and_then(|(_, plan)| plan.items.iter().find(|i| i.name == change.skill))
                         .ok_or_else(AppError::cli_command_changed)?;
-                    *item = previous.clone();
-                }
+                    item.source.clone_from(&previous.source);
+                    item.binding.clone_from(&previous.binding);
+                    change.local_fingerprint.clone()
+                } else {
+                    changes::local_fingerprint(&item.canonical)?
+                };
+                item.expected_local_fingerprint = Some(expected);
                 continue;
             }
             let previous = self

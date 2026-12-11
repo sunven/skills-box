@@ -5,6 +5,7 @@ use crate::update::archive::{ArchiveClient, SourceArchive};
 use crate::update::github::GitHubFetchError;
 use std::io::Write;
 use std::sync::Mutex;
+use tokio::sync::Notify;
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const LOCAL_SKILL: &str = "---\nname: alpha\n---\nlocal\n";
@@ -13,6 +14,7 @@ const TARGET_SKILL: &str = "---\nname: alpha\n---\ntarget\n";
 struct FakeArchive {
     raw: Vec<u8>,
     commits: Mutex<Vec<(String, Option<String>)>>,
+    commit_pause: Mutex<Option<Arc<(Notify, Notify)>>>,
 }
 
 #[async_trait::async_trait]
@@ -29,6 +31,11 @@ impl ArchiveClient for FakeArchive {
             .lock()
             .unwrap()
             .push((source.to_string(), reference.map(str::to_string)));
+        let pause = self.commit_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            pause.0.notify_one();
+            pause.1.notified().await;
+        }
         Ok(COMMIT.to_string())
     }
     async fn download_archive(
@@ -77,6 +84,18 @@ struct Fixture {
     archive: Arc<FakeArchive>,
     executor: Arc<InstallExecutor>,
     manager: TaskManager,
+}
+
+impl Fixture {
+    fn enable_auto_update(&self) -> crate::skill_auto_update::Authorization {
+        let service = Arc::new(crate::skill_auto_update::Service::new(self.paths.clone()));
+        service.set_enabled(&ScopeId::Global, "alpha", true).unwrap();
+        let selected = service.matched_policies(&ScopeId::Global).unwrap();
+        crate::skill_auto_update::Authorization {
+            service,
+            identity: crate::skill_auto_update::identity_of(&selected[0].policy),
+        }
+    }
 }
 
 fn fixture(post: impl FnOnce(PathBuf, PathBuf) + Send + 'static) -> Fixture {
@@ -134,6 +153,7 @@ fn fixture(post: impl FnOnce(PathBuf, PathBuf) + Send + 'static) -> Fixture {
     let archive = Arc::new(FakeArchive {
         raw: target_tar(),
         commits: Mutex::new(Vec::new()),
+        commit_pause: Mutex::new(None),
     });
     let manager = TaskManager::with_projects_and_archive(
         Arc::new(FakeRuntime::ok()),
@@ -300,6 +320,54 @@ async fn local_changes_after_the_preview_block_the_pinned_start() {
 }
 
 #[tokio::test]
+async fn local_changes_during_backup_block_git_updates() {
+    for with_change_preview in [false, true] {
+        let fixture = fixture(|_, _| panic!("the installer must not run"));
+        let base = base_preview(&fixture).await;
+        let (preview_id, changes_id) = if with_change_preview {
+            let changes = fixture
+                .manager
+                .preview_update_changes(ScopeId::Global, "alpha".into(), base.id)
+                .await
+                .unwrap();
+            (changes.command_preview.id, Some(changes.id))
+        } else {
+            (base.id, None)
+        };
+        let (sink, mut receiver) = sink();
+        let skill_file = fixture.canonical.join("SKILL.md");
+        let edit_during_backup = Arc::new(move |event: TaskEvent| {
+            if event.phase == TaskPhase::Backup {
+                fs::write(&skill_file, "edit during backup\n").unwrap();
+            }
+            sink(event);
+        });
+        fixture
+            .manager
+            .start_update_with_changes(
+                ScopeId::Global,
+                vec!["alpha".into()],
+                Some(preview_id),
+                changes_id,
+                edit_during_backup,
+            )
+            .await
+            .unwrap();
+        let result = final_event(&mut receiver).await.result.unwrap();
+        assert_eq!(result.skills[0].status, TaskSkillStatus::Failed);
+        assert_eq!(
+            result.skills[0].error.as_ref().unwrap().code,
+            ErrorCode::CliCommandChanged
+        );
+        assert_eq!(
+            fs::read_to_string(fixture.canonical.join("SKILL.md")).unwrap(),
+            "edit during backup\n"
+        );
+        assert!(fixture.executor.calls().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn written_content_that_differs_from_the_preview_is_not_reported_as_success() {
     let fixture = fixture(|canonical, lock| {
         fs::write(canonical.join("SKILL.md"), "unexpected upstream content").unwrap();
@@ -368,6 +436,7 @@ async fn strict_auto_update_runs_a_clean_pinned_target() {
             "alpha".into(),
             changes.command_preview.id.clone(),
             changes.id.clone(),
+            fixture.enable_auto_update(),
             sink,
         )
         .await
@@ -387,8 +456,8 @@ async fn strict_auto_update_rejects_local_modification_before_writing() {
         write_target(&canonical);
         set_commit_ref(&lock, COMMIT);
     });
-    fs::write(fixture.canonical.join("SKILL.md"), "edited locally\n").unwrap();
     let base = base_preview(&fixture).await;
+    fs::write(fixture.canonical.join("SKILL.md"), "edited locally\n").unwrap();
     let changes = fixture
         .manager
         .preview_update_changes(ScopeId::Global, "alpha".into(), base.id)
@@ -402,6 +471,7 @@ async fn strict_auto_update_rejects_local_modification_before_writing() {
             "alpha".into(),
             changes.command_preview.id.clone(),
             changes.id.clone(),
+            fixture.enable_auto_update(),
             sink,
         )
         .await
@@ -438,6 +508,7 @@ async fn strict_auto_update_rejects_copy_attachments_before_writing() {
             "alpha".into(),
             changes.command_preview.id.clone(),
             changes.id.clone(),
+            fixture.enable_auto_update(),
             sink,
         )
         .await
@@ -484,6 +555,37 @@ async fn auto_update_runner_executes_a_clean_policy_and_records_the_summary() {
     assert_eq!(
         state.last_run.as_ref().unwrap().entries[0].state,
         "updated"
+    );
+}
+
+#[tokio::test]
+async fn auto_update_runner_skips_when_disabled_during_the_preview() {
+    let fixture = fixture(|_, _| panic!("the installer must not run"));
+    let policies = fixture.enable_auto_update().service;
+    let pause = Arc::new((Notify::new(), Notify::new()));
+    *fixture.archive.commit_pause.lock().unwrap() = Some(Arc::clone(&pause));
+    let run = tokio::spawn(crate::skill_auto_update_runner::run(
+        fixture.manager.clone(),
+        Arc::new(crate::read_model::ReadModel::new(fixture.paths.clone())),
+        Arc::clone(&policies),
+        ScopeId::Global,
+        vec!["alpha".into()],
+    ));
+    tokio::time::timeout(Duration::from_secs(5), pause.0.notified())
+        .await
+        .unwrap();
+    policies.set_enabled(&ScopeId::Global, "alpha", false).unwrap();
+    pause.1.notify_one();
+    let result = run.await.unwrap().unwrap().unwrap();
+    assert_eq!(result.summary.entries[0].state, "skipped");
+    assert_eq!(
+        result.summary.entries[0].reason.as_deref(),
+        Some("policy_disabled")
+    );
+    assert!(fixture.executor.calls().is_empty());
+    assert_eq!(
+        fs::read_to_string(fixture.canonical.join("SKILL.md")).unwrap(),
+        LOCAL_SKILL
     );
 }
 

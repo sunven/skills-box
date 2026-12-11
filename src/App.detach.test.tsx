@@ -17,10 +17,6 @@ import {
   makeSnapshot,
 } from "./test/inventory-fixtures";
 
-vi.mock("@tauri-apps/plugin-opener", () => ({
-  openUrl: vi.fn(() => Promise.resolve()),
-}));
-
 function renderApp() {
   const queryClient = createQueryClient();
   return render(

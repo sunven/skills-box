@@ -642,7 +642,7 @@ pub(crate) struct RestoreAction {
     pub inner: install::InstallAction,
     pub paths: AppPaths,
     pub layout: ScopeLayout,
-    pub plan: BatchPlan,
+    pub plan: std::sync::Arc<BatchPlan>,
     pub target: PlannedTarget,
     pub observed: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
 }

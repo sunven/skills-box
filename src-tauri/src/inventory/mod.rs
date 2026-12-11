@@ -382,7 +382,7 @@ pub(crate) fn build_catalog(paths: &AppPaths, agents: &[AgentDir]) -> Result<Cat
     // Strict lock read happens first: corruption must never degrade into an
     // empty list or partial scan.
     let lock = ScopedLock::global(&paths.lock_path())?;
-    build_catalog_from(lock, &paths.canonical_skills_dir(), agents, None)
+    build_catalog_from(lock, &paths.canonical_skills_dir(), agents, None, &[])
 }
 
 /// Project catalog: strict v1 lock plus the project agent dirs from the scope
@@ -395,18 +395,28 @@ pub(crate) fn build_project_catalog(
     agents: &[AgentDir],
 ) -> Result<Catalog, AppError> {
     let lock = ScopedLock::project(lock_path)?;
-    build_catalog_from(lock, canonical_dir, agents, Some(project_root))
+    build_catalog_from(lock, canonical_dir, agents, Some(project_root), &[])
 }
 
-fn build_catalog_from(
+pub(crate) fn build_catalog_from(
     lock: ScopedLock,
     canonical_dir: &Path,
     agents: &[AgentDir],
     project_root: Option<&Path>,
+    requested_names: &[&str],
 ) -> Result<Catalog, AppError> {
     let mut warnings = Vec::new();
     let mut escapes = Vec::new();
-    let folders = scan_canonical(canonical_dir, project_root, &mut warnings, &mut escapes);
+    let included = |directory: &str| {
+        requested_names.is_empty() || requested_names.contains(&lock.name_for_directory(directory))
+    };
+    let folders = scan_canonical(
+        canonical_dir,
+        project_root,
+        &included,
+        &mut warnings,
+        &mut escapes,
+    );
     let mut canonical = BTreeMap::new();
     for (directory, path) in folders {
         let name = lock.name_for_directory(&directory).to_string();
@@ -423,6 +433,7 @@ fn build_catalog_from(
         &canonical,
         &lock,
         project_root,
+        &included,
         &mut warnings,
         &mut escapes,
     );
@@ -472,7 +483,12 @@ fn build_catalog_from(
     let mut names: BTreeSet<String> = BTreeSet::new();
     names.extend(canonical.keys().cloned());
     names.extend(aggregates.keys().cloned());
-    names.extend(lock.entries().keys().cloned());
+    names.extend(
+        lock.entries()
+            .keys()
+            .filter(|name| requested_names.is_empty() || requested_names.contains(&name.as_str()))
+            .cloned(),
+    );
 
     Ok(Catalog {
         lock,
@@ -509,6 +525,7 @@ struct ScannedEntry {
 fn scan_canonical(
     canonical_dir: &Path,
     project_root: Option<&Path>,
+    included: &impl Fn(&str) -> bool,
     warnings: &mut Vec<String>,
     escapes: &mut Vec<String>,
 ) -> BTreeMap<String, PathBuf> {
@@ -543,7 +560,7 @@ fn scan_canonical(
         }
     }
 
-    let entries = match read_entries(canonical_dir) {
+    let entries = match read_entries(canonical_dir, included) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return canonical,
         Err(error) => {
@@ -576,6 +593,7 @@ fn scan_agents<'a>(
     canonical: &BTreeMap<String, PathBuf>,
     lock: &ScopedLock,
     project_root: Option<&Path>,
+    included: &impl Fn(&str) -> bool,
     warnings: &mut Vec<String>,
     escapes: &mut Vec<String>,
 ) -> Vec<ScannedAgent<'a>> {
@@ -640,7 +658,7 @@ fn scan_agents<'a>(
                     };
                 }
             }
-            match read_entries(&agent.skills_dir) {
+            match read_entries(&agent.skills_dir, included) {
                 Ok(found) => {
                     for (name, path) in found {
                         let name = lock.name_for_directory(&name).to_string();
@@ -685,15 +703,19 @@ fn scan_agents<'a>(
         .collect()
 }
 
-fn read_entries(dir: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
+fn read_entries(
+    dir: &Path,
+    included: &impl Fn(&str) -> bool,
+) -> std::io::Result<Vec<(String, PathBuf)>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        let file_name = entry.file_name();
+        let name = file_name.to_string_lossy();
+        if name.starts_with('.') || !included(&name) {
             continue;
         }
-        entries.push((name, entry.path()));
+        entries.push((name.into_owned(), entry.path()));
     }
     Ok(entries)
 }

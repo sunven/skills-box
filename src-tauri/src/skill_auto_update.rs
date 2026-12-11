@@ -9,7 +9,7 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ use crate::baseline::LocalModification;
 use crate::error::AppError;
 use crate::tr;
 use crate::inventory::{AttachmentMode, ManagementState};
-use crate::lock::{LockEntry, LockFile};
+use crate::lock::{LockEntry, ScopedLock};
 use crate::paths::AppPaths;
 use crate::scope::ScopeId;
 use crate::update::github::normalize_tree_path;
@@ -32,6 +32,11 @@ pub struct PolicyIdentity {
     pub source_type: String,
     pub source_coordinate: String,
     pub item_coordinate: String,
+}
+
+pub(crate) struct Authorization {
+    pub service: Arc<Service>,
+    pub identity: PolicyIdentity,
 }
 
 impl PolicyIdentity {
@@ -208,7 +213,7 @@ impl Service {
 
     pub fn state(&self, scope: &ScopeId) -> Result<StateView, AppError> {
         self.require_global(scope)?;
-        let lock = LockFile::read(&self.paths.lock_path())?;
+        let lock = ScopedLock::global(&self.paths.lock_path())?;
         let inner = self.inner.lock().expect("auto-update state lock");
         Ok(view(&inner, &lock))
     }
@@ -220,12 +225,12 @@ impl Service {
         enabled: bool,
     ) -> Result<StateView, AppError> {
         self.require_global(scope)?;
-        let lock = LockFile::read(&self.paths.lock_path())?;
         let mut inner = self.inner.lock().expect("auto-update state lock");
         if let Some(suspended) = &inner.suspended {
             return Err(AppError::auto_update_read_failed(suspended.error.clone()));
         }
 
+        let lock = ScopedLock::global(&self.paths.lock_path())?;
         let mut next = inner.file.clone();
         if enabled {
             self.enable(&lock, &mut next, skill_id)?;
@@ -247,13 +252,14 @@ impl Service {
     /// unresolved policies are intentionally excluded from unattended runs.
     pub fn matched_policies(&self, scope: &ScopeId) -> Result<Vec<MatchedPolicy>, AppError> {
         self.require_global(scope)?;
-        let lock = LockFile::read(&self.paths.lock_path())?;
+        let lock = ScopedLock::global(&self.paths.lock_path())?;
         let inner = self.inner.lock().expect("auto-update state lock");
         if let Some(suspended) = &inner.suspended {
             return Err(AppError::auto_update_read_failed(suspended.error.clone()));
         }
         let identities: Vec<(PolicyIdentity, &LockEntry)> = lock
-            .iter()
+            .entries()
+            .values()
             .filter_map(|entry| {
                 policy_identity(entry)
                     .ok()
@@ -292,6 +298,30 @@ impl Service {
                 && current.source_coordinate == policy.source_coordinate
                 && current.item_coordinate == policy.item_coordinate
         })
+    }
+
+    pub(crate) fn authorize_write(
+        &self,
+        scope: &ScopeId,
+        skill_id: &str,
+        expected: &PolicyIdentity,
+    ) -> Result<(), AppError> {
+        self.require_global(scope)?;
+        // A saved disable and the start of a write are ordered by this mutex.
+        let inner = self.inner.lock().expect("auto-update state lock");
+        if !inner.file.policies.iter().any(|policy| expected.matches(policy)) {
+            return Err(AppError::auto_update_policy_changed());
+        }
+        let lock = ScopedLock::global(&self.paths.lock_path())?;
+        let mut matches = lock
+            .entries()
+            .values()
+            .filter(|entry| policy_identity(entry).is_ok_and(|identity| &identity == expected));
+        if matches.next().is_some_and(|entry| entry.name == skill_id) && matches.next().is_none() {
+            Ok(())
+        } else {
+            Err(AppError::auto_update_policy_changed())
+        }
     }
 
     pub fn record_run(
@@ -359,7 +389,7 @@ impl Service {
         skill_id: &str,
     ) -> Result<SkillEligibility, AppError> {
         self.require_global(scope)?;
-        let lock = LockFile::read(&self.paths.lock_path())?;
+        let lock = ScopedLock::global(&self.paths.lock_path())?;
         let inner = self.inner.lock().expect("auto-update state lock");
         if let Some(suspended) = &inner.suspended {
             return Err(AppError::auto_update_read_failed(suspended.error.clone()));
@@ -402,7 +432,7 @@ impl Service {
 
     fn enable(
         &self,
-        lock: &LockFile,
+        lock: &ScopedLock,
         file: &mut StateFile,
         skill_id: &str,
     ) -> Result<(), AppError> {
@@ -448,7 +478,7 @@ impl Service {
     }
 }
 
-fn disable(lock: &LockFile, file: &mut StateFile, skill_id: &str) -> Result<(), AppError> {
+fn disable(lock: &ScopedLock, file: &mut StateFile, skill_id: &str) -> Result<(), AppError> {
     let mut removed = false;
     if let Some(entry) = lock.get(skill_id)
         && let Ok(identity) = policy_identity(entry)
@@ -573,7 +603,7 @@ pub(crate) fn runtime_blockers(detail: &crate::detail::SkillDetail) -> Vec<&'sta
     blockers
 }
 
-fn view(inner: &Inner, lock: &LockFile) -> StateView {
+fn view(inner: &Inner, lock: &ScopedLock) -> StateView {
     if let Some(suspended) = &inner.suspended {
         return StateView {
             policies: Vec::new(),
@@ -585,7 +615,8 @@ fn view(inner: &Inner, lock: &LockFile) -> StateView {
     }
 
     let identities: Vec<(PolicyIdentity, &LockEntry)> = lock
-        .iter()
+        .entries()
+        .values()
         .filter_map(|entry| {
             policy_identity(entry)
                 .ok()
@@ -771,6 +802,43 @@ mod tests {
         let state = restarted.state(&ScopeId::global()).unwrap();
         assert_eq!(state.policies.len(), 1);
         assert_eq!(state.policies[0].skill_name, "alpha");
+    }
+
+    #[test]
+    fn authorizes_marketplace_skills_using_their_installation_record() {
+        use crate::marketplace::{
+            Coordinate,
+            records::{Installation, Records},
+        };
+
+        let (_tmp, paths) = fixture();
+        let scope = ScopeId::Global;
+        let mut records = Records::default();
+        records.skills.insert(
+            "alpha".into(),
+            Installation::fixture(
+                "alpha",
+                Coordinate::from_canonical("@owner/alpha").unwrap(),
+                "1.0.0",
+            ),
+        );
+        records.save(&paths.lock_path()).unwrap();
+        canonical(&paths, "alpha");
+        let service = enabled_service(&paths, "alpha");
+        let matched = service.matched_policies(&scope).unwrap();
+        let identity = identity_of(&matched[0].policy);
+        service.authorize_write(&scope, "alpha", &identity).unwrap();
+
+        let record = records.skills.get_mut("alpha").unwrap();
+        record.coordinate = Coordinate::from_canonical("@other/alpha").unwrap();
+        records.save(&paths.lock_path()).unwrap();
+        assert_eq!(
+            service
+                .authorize_write(&scope, "alpha", &identity)
+                .unwrap_err()
+                .code,
+            ErrorCode::AutoUpdatePolicyChanged
+        );
     }
 
     #[test]

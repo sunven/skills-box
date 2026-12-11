@@ -23,10 +23,6 @@ import {
   makeSnapshot,
 } from "./test/inventory-fixtures";
 
-vi.mock("@tauri-apps/plugin-opener", () => ({
-  openUrl: vi.fn(() => Promise.resolve()),
-}));
-
 const workbuddyAgent: InventoryAgent = {
   id: "workbuddy",
   displayName: "WorkBuddy",

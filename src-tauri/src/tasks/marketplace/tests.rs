@@ -125,6 +125,42 @@ impl Fixture {
         plan
     }
 }
+#[test]
+fn update_restores_the_previous_folder_when_record_save_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let f = Fixture::new(false);
+    publish(&f.paths, &f.plan, &f.downloaded(&f.plan))
+        .result
+        .unwrap();
+    let update = f.update();
+    let output = f.downloaded(&update);
+    let canonical = update.publication.layout.canonical_dir.join(update.name());
+    let record_path = crate::marketplace::records::path(&update.publication.layout.lock_path);
+    let record_dir = record_path.parent().unwrap();
+    let permissions = fs::metadata(record_dir).unwrap().permissions();
+    fs::set_permissions(record_dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let probe = record_dir.join("permission-probe");
+    if fs::write(&probe, "probe").is_ok() {
+        fs::remove_file(probe).unwrap();
+        fs::set_permissions(record_dir, permissions).unwrap();
+        return; // A privileged process bypasses directory permissions.
+    }
+    let outcome = publish(&f.paths, &update, &output);
+    fs::set_permissions(record_dir, permissions).unwrap();
+    assert_eq!(
+        outcome.result.unwrap_err().code,
+        crate::error::ErrorCode::LockReadFailed
+    );
+    assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
+    assert_eq!(
+        fs::read_to_string(canonical.join("SKILL.md")).unwrap(),
+        f.plan.detail.markdown
+    );
+    let records = Records::read(&update.publication.layout.lock_path).unwrap();
+    assert_eq!(records.skills[update.name()].version, "1.0.0");
+}
+
 struct NoGitRuntime;
 #[async_trait::async_trait]
 impl CliRuntimeProvider for NoGitRuntime {

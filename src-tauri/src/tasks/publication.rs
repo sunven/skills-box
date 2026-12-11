@@ -10,7 +10,7 @@ use crate::{
     paths::AppPaths,
     scope_layout::ScopeLayout,
 };
-use std::{fs, path::Path};
+use std::{fs, io, os::unix::fs::MetadataExt, path::Path};
 
 /// Confirmed local facts shared by marketplace installation and update.
 #[derive(Debug, Clone)]
@@ -227,46 +227,84 @@ fn publish_inner(
     .map_err(|e| AppError::verify_failed(e.to_string()))?;
 
     let canonical = layout.canonical_dir.join(name);
-    match publication {
+    let previous = stage.path().join("previous");
+    let replacement = match publication {
         Publication::Marketplace { plan, .. } => {
+            let replacement = if plan.publication().previous.is_some() {
+                let metadata = fs::symlink_metadata(&candidate)
+                    .map_err(|e| AppError::verify_failed(e.to_string()))?;
+                let fingerprint = fingerprint_folder(&candidate)
+                    .map_err(AppError::skill_fingerprint_failed)?;
+                Some((metadata, fingerprint.content_hash))
+            } else {
+                None
+            };
             check(paths, &layout, *plan)?;
-            if plan.publication().previous.is_some() {
-                crate::fsutil::rename_directory_new(&canonical, &stage.path().join("previous"))
+            if replacement.is_some() {
+                crate::fsutil::rename_directory_new(&canonical, &previous)
                     .map_err(|e| AppError::verify_failed(e.to_string()))?;
             }
+            replacement
         }
-        Publication::Workflow { plan, unit } => plan.check_unit(paths, &layout, unit)?,
-    }
-    crate::fsutil::rename_directory_new(&candidate, &canonical)
-        .map_err(|e| AppError::verify_failed(e.to_string()))?;
-    let fingerprint = fingerprint_folder(&canonical).map_err(AppError::skill_fingerprint_failed)?;
-    let installed = match publication {
-        Publication::Marketplace { plan, .. } => {
-            let installed = plan.installation(fingerprint.content_hash.clone());
-            let mut records = MarketplaceRecords::read(&layout.lock_path)?;
-            if records.skills.get(name) != plan.publication().previous.as_ref() {
-                return Err(AppError::verify_failed(
-                    tr!("task.publish.record_changed"),
-                ));
-            }
-            records.skills.insert(name.into(), installed.clone());
-            records.save(&layout.lock_path)?;
-            Some(installed)
-        }
-        Publication::Workflow { plan, .. } => {
-            let mut records = PackRecords::read(&layout.lock_path)?;
-            records.workflows.insert(
-                name.into(),
-                WorkflowInstallation {
-                    name: name.into(),
-                    slug: plan.snapshot.slug.clone(),
-                    markdown: plan.snapshot.installed_workflow.clone(),
-                    content_hash: fingerprint.content_hash.clone(),
-                    installed_at: httpdate::fmt_http_date(std::time::SystemTime::now()),
-                },
-            );
-            records.save(&layout.lock_path)?;
+        Publication::Workflow { plan, unit } => {
+            plan.check_unit(paths, &layout, unit)?;
             None
+        }
+    };
+    let mut promoted = false;
+    let committed = (|| {
+        crate::fsutil::rename_directory_new(&candidate, &canonical)
+            .map_err(|e| AppError::verify_failed(e.to_string()))?;
+        promoted = true;
+        let fingerprint = fingerprint_folder(&canonical).map_err(AppError::skill_fingerprint_failed)?;
+        let installed = match publication {
+            Publication::Marketplace { plan, .. } => {
+                let installed = plan.installation(fingerprint.content_hash.clone());
+                let mut records = MarketplaceRecords::read(&layout.lock_path)?;
+                if records.skills.get(name) != plan.publication().previous.as_ref() {
+                    return Err(AppError::verify_failed(tr!("task.publish.record_changed")));
+                }
+                records.skills.insert(name.into(), installed.clone());
+                records.save(&layout.lock_path)?;
+                Some(installed)
+            }
+            Publication::Workflow { plan, .. } => {
+                let mut records = PackRecords::read(&layout.lock_path)?;
+                records.workflows.insert(
+                    name.into(),
+                    WorkflowInstallation {
+                        name: name.into(),
+                        slug: plan.snapshot.slug.clone(),
+                        markdown: plan.snapshot.installed_workflow.clone(),
+                        content_hash: fingerprint.content_hash.clone(),
+                        installed_at: httpdate::fmt_http_date(std::time::SystemTime::now()),
+                    },
+                );
+                records.save(&layout.lock_path)?;
+                None
+            }
+        };
+        Ok((fingerprint, installed))
+    })();
+    let (fingerprint, installed) = match committed {
+        Ok(result) => result,
+        Err(error) => {
+            if let Some((metadata, hash)) = &replacement
+                && let Err(restore_error) = restore_previous(
+                    &canonical,
+                    &candidate,
+                    &previous,
+                    promoted.then_some((metadata, hash.as_str())),
+                )
+            {
+                let recovery = stage.keep().join("previous");
+                warnings.push(AppError::verify_failed(tr!(
+                    "task.publish.restore_failed",
+                    path = recovery.display(),
+                    error = restore_error
+                )));
+            }
+            return Err(error);
         }
     };
     // Baselines describe the published content even if attachments later fail.
@@ -306,6 +344,25 @@ fn publish_inner(
         return Err(AppError::verify_failed(tr!("task.publish.verify_failed")));
     }
     Ok(())
+}
+
+fn restore_previous(
+    canonical: &Path,
+    candidate: &Path,
+    previous: &Path,
+    promoted: Option<(&fs::Metadata, &str)>,
+) -> io::Result<()> {
+    if let Some((expected, hash)) = promoted {
+        let current = fs::symlink_metadata(canonical)?;
+        if !current.is_dir()
+            || (current.dev(), current.ino()) != (expected.dev(), expected.ino())
+            || fingerprint_folder(canonical)?.content_hash != hash
+        {
+            return Err(io::Error::other(tr!("task.publish.promoted_changed")));
+        }
+        crate::fsutil::rename_directory_new(canonical, candidate)?;
+    }
+    crate::fsutil::rename_directory_new(previous, canonical)
 }
 
 pub(super) fn attach(

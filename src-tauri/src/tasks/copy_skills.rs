@@ -12,7 +12,7 @@ use super::batch::{
 use crate::attachment_target::{self, TargetContext};
 use crate::baseline::{BaselineStore, LocalModification};
 use crate::error::AppError;
-use crate::inventory::{self, AttachmentMode, LocatedSkill, ManagementState};
+use crate::inventory::{self, AgentDir, AttachmentMode, LocatedSkill, ManagementState};
 use crate::lock::LockEntry;
 use crate::paths::AppPaths;
 use crate::project_path::{self, Existence};
@@ -249,7 +249,26 @@ pub fn plan(
                     if entry.is_none() {
                         target.reason = Some(tr!("task.copy.unmanaged_attach_blocked"));
                     } else {
-                        match attachment(paths, source, &layout, name, skill, agent_id, false) {
+                        let located = if skill.existed {
+                            inventory::locate_in_catalog(&destination_catalog, name)
+                        } else {
+                            Some(LocatedSkill {
+                                name: name.into(),
+                                management: ManagementState::Managed,
+                                lock_entry: skill.entry.clone(),
+                                canonical_path: Some(skill.destination.clone()),
+                                primary_path: Some(skill.destination.clone()),
+                                attachments: Vec::new(),
+                            })
+                        };
+                        let resolution = located
+                            .ok_or_else(|| {
+                                AppError::batch_target_changed(tr!("task.copy.copy_missing"))
+                            })
+                            .and_then(|located| {
+                                attachment(source, &layout, &located, &agents, agent_id)
+                            });
+                        match resolution {
                             Ok(resolved) => {
                                 target.paths = vec![paths.display(&resolved.target)];
                                 fingerprint = attachment_identity(&resolved);
@@ -664,33 +683,16 @@ fn link_resolves_in_copy(root: &Path, destination: &Path, parent: &Path, link: &
 }
 
 fn attachment(
-    paths: &AppPaths,
     source: &ScopeLayout,
     layout: &ScopeLayout,
-    name: &str,
-    skill: &CopySkill,
+    located: &LocatedSkill,
+    agents: &[AgentDir],
     agent: &str,
-    published: bool,
 ) -> Result<attachment_target::ResolvedAttachment, AppError> {
-    let agents = layout.install_targets(&inventory::detected_agent_dirs(paths));
-    let located = if skill.existed || published {
-        layout
-            .locate(paths, name)?
-            .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.copy_missing")))?
-    } else {
-        LocatedSkill {
-            name: name.into(),
-            management: ManagementState::Managed,
-            lock_entry: skill.entry.clone(),
-            canonical_path: Some(skill.destination.clone()),
-            primary_path: Some(skill.destination.clone()),
-            attachments: Vec::new(),
-        }
-    };
     let resolved = attachment_target::resolve_copy_attach(
         &layout.canonical_dir,
-        &located,
-        &agents,
+        located,
+        agents,
         agent,
         TargetContext::for_layout(layout),
     )?;
@@ -709,15 +711,16 @@ fn attachment_identity(resolved: &attachment_target::ResolvedAttachment) -> Stri
     )
 }
 
-pub fn verify(
+fn verify(
     paths: &AppPaths,
     plan: &BatchPlan,
     target: &PlannedTarget,
     published: bool,
-) -> Result<ScopeLayout, AppError> {
+) -> Result<(ScopeLayout, Option<attachment_target::ResolvedAttachment>), AppError> {
     let copy = plan.copy.as_ref().expect("copy plan");
     let registry = ProjectRegistry::new(paths.clone());
-    let current = ScopeLayout::resolve_detected(paths, &registry, &copy.layout.scope)?;
+    let detected = inventory::detected_agent_dirs(paths);
+    let current = ScopeLayout::resolve(paths, &registry, &copy.layout.scope, &detected)?;
     if current.root != copy.layout.root
         || !identity(&current.root).is_ok_and(|identity| identity == copy.root_identity)
         || current.project.as_ref().map(|p| &p.check_revision)
@@ -730,7 +733,7 @@ pub fn verify(
         .skills
         .get(name)
         .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.source_unavailable")))?;
-    let source = ScopeLayout::resolve_detected(paths, &registry, &plan.preview.scope)?;
+    let source = ScopeLayout::resolve(paths, &registry, &plan.preview.scope, &detected)?;
     if source.root != plan.root
         || !identity(&source.root).is_ok_and(|identity| identity == copy.source_root_identity)
         || source.project.as_ref().map(|p| &p.check_revision) != plan.project_revision.as_ref()
@@ -753,8 +756,14 @@ pub fn verify(
             "task.copy.lock_version_changed"
         )));
     }
-    let located = source
-        .locate(paths, name)?
+    let source_catalog = inventory::build_catalog_from(
+        source.lock()?,
+        &source.canonical_dir,
+        &source.agents,
+        source.project_root(),
+        &[name],
+    )?;
+    let located = inventory::locate_in_catalog(&source_catalog, name)
         .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.skill_missing")))?;
     let (source_path, content) = source_content(&source, &located, &skill.physical_destination)?;
     if located.lock_entry != target.lock_entry
@@ -773,6 +782,7 @@ pub fn verify(
         )));
     }
     let lock = current.lock()?;
+    let directory = located.directory_name();
     let expected_entry = if published && !skill.existed {
         skill.entry.as_ref()
     } else {
@@ -799,8 +809,16 @@ pub fn verify(
             )));
         }
     } else {
-        let catalog = current.catalog(paths)?;
-        let directory = located.directory_name();
+        if target.target.agent_id.is_some() {
+            return Err(AppError::batch_target_changed(tr!("task.copy.copy_missing")));
+        }
+        let catalog = inventory::build_catalog_from(
+            lock,
+            &current.canonical_dir,
+            &current.agents,
+            current.project_root(),
+            &[name, &directory],
+        )?;
         if fs::symlink_metadata(destination).is_ok()
             || directory_is_reserved(&catalog.lock, name, &directory)
             || inventory::locate_in_catalog(&catalog, name).is_some()
@@ -810,20 +828,32 @@ pub fn verify(
                 "task.copy.target_appeared"
             )));
         }
+        return Ok((current, None));
     }
-    if let Some(agent) = target.target.agent_id.as_deref() {
-        let resolved = attachment(paths, &source, &current, name, skill, agent, published)
-            .map_err(|error| AppError::batch_target_changed(reason(&error)))?;
-        if !target
-            .fingerprint
-            .starts_with(&attachment_identity(&resolved))
-        {
-            return Err(AppError::batch_target_changed(tr!(
-                "task.copy.agent_target_changed"
-            )));
-        }
+    let Some(agent) = target.target.agent_id.as_deref() else {
+        return Ok((current, None));
+    };
+    let catalog = inventory::build_catalog_from(
+        lock,
+        &current.canonical_dir,
+        &current.agents,
+        current.project_root(),
+        &[name],
+    )?;
+    let located = inventory::locate_in_catalog(&catalog, name)
+        .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.copy_missing")))?;
+    let resolved = attachment(
+        &source,
+        &current,
+        &located,
+        &current.install_targets(&detected),
+        agent,
+    )
+    .map_err(|error| AppError::batch_target_changed(reason(&error)))?;
+    if !target.fingerprint.starts_with(&attachment_identity(&resolved)) {
+        return Err(AppError::batch_target_changed(tr!("task.copy.agent_target_changed")));
     }
-    Ok(current)
+    Ok((current, Some(resolved)))
 }
 
 fn destination_changed(layout: &ScopeLayout, action: BatchAction) -> AppError {
@@ -841,13 +871,13 @@ pub fn execute(
     published: bool,
     record: &dyn Fn(&Path),
 ) -> Result<(), AppError> {
-    let layout = verify(paths, plan, target, published)?;
-    if let Some(agent) = target.target.agent_id.as_deref() {
-        crate::attach::attach_agent_checked(
+    let (layout, attachment) = verify(paths, plan, target, published)?;
+    if let Some(attachment) = attachment {
+        crate::attach::write_attachment(
             paths,
             &layout,
             &layout.scope.skill_id(&target.target.name),
-            agent,
+            &attachment,
             &|| verify(paths, plan, target, published).map(|_| ()),
         )?;
         return Ok(());

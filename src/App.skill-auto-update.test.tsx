@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import App from "./App";
+import { skillDirQueryKey, skillFileQueryKey } from "./hooks/use-skill-content";
+import { skillQueryKey } from "./hooks/use-skill-detail";
 import { API_COMMANDS } from "./lib/api";
 import { createQueryClient } from "./lib/query-client";
 import type {
   ProjectEntry,
   ProjectList,
   ScopeId,
+  SkillAutoUpdateRunResult,
   SkillAutoUpdateState,
   UpdateSkillResult,
 } from "./lib/types";
@@ -55,7 +58,10 @@ function autoUpdateState(enabled: boolean): SkillAutoUpdateState {
   };
 }
 
-function backendWith(policiesEnabled: boolean) {
+function backendWith(
+  policiesEnabled: boolean,
+  result: SkillAutoUpdateRunResult | null = null,
+) {
   return createFakeBackend({
     data: {
       environment: healthyReport(),
@@ -75,13 +81,12 @@ function backendWith(policiesEnabled: boolean) {
     },
     commands: {
       get_skill_auto_update_state: () => autoUpdateState(policiesEnabled),
-      start_skill_auto_update: () => null,
+      start_skill_auto_update: () => result,
     },
   }).install();
 }
 
-function renderApp() {
-  const queryClient = createQueryClient();
+function renderApp(queryClient = createQueryClient()) {
   return render(
     <QueryClientProvider client={queryClient}>
       <App />
@@ -100,6 +105,37 @@ describe("skill auto-update scheduling", () => {
     expect(
       backend.callsOf(API_COMMANDS.startSkillAutoUpdate)[0].payload.skillIds,
     ).toEqual(["alpha"]);
+  });
+
+  it("refreshes cached details, directories and files for updated Skills", async () => {
+    backendWith(true, {
+      summary: {
+        startedAtEpochMs: 1,
+        finishedAtEpochMs: 2,
+        outcome: "ok",
+        entries: [{ skillId: "alpha", skillName: "alpha", state: "updated" }],
+      },
+      warnings: [],
+    });
+    const client = createQueryClient();
+    const keys = (name: string) => [
+      skillQueryKey(GLOBAL_SCOPE, name),
+      skillDirQueryKey(GLOBAL_SCOPE, name, ""),
+      skillFileQueryKey(GLOBAL_SCOPE, name, "SKILL.md"),
+    ];
+    for (const name of ["alpha", "beta"]) {
+      for (const key of keys(name)) client.setQueryData(key, {});
+    }
+    renderApp(client);
+
+    await waitFor(() => {
+      for (const key of keys("alpha")) {
+        expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      }
+    });
+    for (const key of keys("beta")) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    }
   });
 
   it("does not trigger the pass from a manual check", async () => {

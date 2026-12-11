@@ -105,6 +105,16 @@ fn attach_checked(
             TargetContext::for_layout(layout),
         )?
     };
+    write_attachment(paths, layout, skill_id, &resolved, before_write)
+}
+
+pub(crate) fn write_attachment(
+    paths: &AppPaths,
+    layout: &ScopeLayout,
+    skill_id: &str,
+    resolved: &attachment_target::ResolvedAttachment,
+    before_write: &dyn Fn() -> Result<(), AppError>,
+) -> Result<AttachResult, AppError> {
     let agent = &resolved.agent;
     let canonical = &resolved.canonical;
     let target = &resolved.target;
@@ -150,14 +160,14 @@ fn attach_checked(
     let _ = log.append(&OperationEntry::new(
         ATTACH_ACTION,
         skill_id,
-        vec![agent_id.to_string()],
+        vec![agent.id.clone()],
         "attached",
         None,
         None,
     ));
     Ok(AttachResult {
         skill_id: skill_id.to_string(),
-        agent_id: agent_id.to_string(),
+        agent_id: agent.id.clone(),
         agent_name: agent.display_name.clone(),
         attachment_path: paths.display(target),
         canonical_path: paths.display(canonical),

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,7 @@ use crate::cli::preview::CliCommandPreview;
 use crate::error::AppError;
 use crate::tr;
 use crate::marketplace::records::Installation;
+use crate::project_path::{self, Existence};
 use crate::scope::ScopeId;
 use crate::tasks::install::InstallTarget;
 use crate::update::archive::SourceArchive;
@@ -61,6 +62,7 @@ pub(crate) struct ChangesRecord {
 pub(crate) struct ItemIdentity {
     source: String,
     source_skill_name: String,
+    canonical: PathBuf,
     lock_hash: String,
     targets: Vec<InstallTarget>,
     attachments: Vec<BackupAttachment>,
@@ -72,6 +74,7 @@ impl ItemIdentity {
         Self {
             source: item.source.clone(),
             source_skill_name: item.source_skill_name.clone(),
+            canonical: item.canonical.clone(),
             lock_hash: item.lock_hash.clone(),
             targets: item.targets.clone(),
             attachments: item.attachments.clone(),
@@ -722,33 +725,61 @@ pub(crate) fn extract_folder(
         .prefix("skills-box-update-target-")
         .tempdir()
         .map_err(|error| AppError::update_preview_failed(error.to_string()))?;
+    let root = directory.path();
+    let mut directories = BTreeSet::new();
+    let mut links = Vec::new();
+    let invalid_path = |path: &Path| {
+        AppError::update_preview_failed(tr!(
+            "update.changes.invalid_target_path",
+            path = path.display()
+        ))
+    };
+    let failed = |error: std::io::Error| AppError::update_preview_failed(error.to_string());
+    // No extraction write can traverse an archive link. Create each distinct
+    // directory once so the filesystem can also detect aliases on disk.
     for entry in archive.folder_entries(folder) {
-        let relative = entry.relative;
+        let relative = &entry.relative;
         if relative.is_empty()
             || relative.starts_with('/')
             || relative
                 .split('/')
                 .any(|part| part.is_empty() || part == "." || part == "..")
         {
-            return Err(AppError::update_preview_failed(tr!(
-                "update.changes.invalid_target_path",
-                path = &relative
-            )));
+            return Err(invalid_path(Path::new(relative)));
         }
-        let path = directory.path().join(&relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|error| AppError::update_preview_failed(error.to_string()))?;
+        let relative = Path::new(relative);
+        let mut parent = root.to_path_buf();
+        for part in relative.parent().into_iter().flat_map(Path::components) {
+            parent.push(part);
+            if directories.insert(parent.clone()) {
+                fs::create_dir(&parent).map_err(failed)?;
+            }
         }
+        let path = root.join(relative);
         if let Some(target) = entry.symlink {
-            std::os::unix::fs::symlink(target, &path)
-                .map_err(|error| AppError::update_preview_failed(error.to_string()))?;
+            if Path::new(&target).is_absolute()
+                || project_path::lexical(root, &parent.join(&target)).is_err()
+            {
+                return Err(invalid_path(relative));
+            }
+            links.push((path, target));
         } else if let Some(content) = entry.content {
-            fs::write(&path, content)
-                .map_err(|error| AppError::update_preview_failed(error.to_string()))?;
+            let mut file = fs::File::create_new(&path).map_err(failed)?;
+            file.write_all(content).map_err(failed)?;
             let mode = if entry.executable { 0o755 } else { 0o644 };
-            fs::set_permissions(&path, fs::Permissions::from_mode(mode))
-                .map_err(|error| AppError::update_preview_failed(error.to_string()))?;
+            file.set_permissions(fs::Permissions::from_mode(mode))
+                .map_err(failed)?;
+        }
+    }
+    if !links.is_empty() {
+        for (path, target) in &links {
+            std::os::unix::fs::symlink(target, path).map_err(failed)?;
+        }
+        let physical_root = root.canonicalize().map_err(failed)?;
+        for (path, target) in links {
+            let destination = path.with_file_name(target);
+            project_path::resolve(&destination, &physical_root, Existence::AllowMissing)
+                .map_err(|_| invalid_path(path.strip_prefix(root).unwrap_or(&path)))?;
         }
     }
     Ok(directory)

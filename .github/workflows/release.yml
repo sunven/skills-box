@@ -29,6 +29,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
+      - name: Validate release version
+        run: node scripts/release-version.mjs "$GITHUB_REF_NAME"
+
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
