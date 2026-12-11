@@ -100,6 +100,12 @@ export const mutation = {
       failed: "复制到项目失败",
       cancelled: "复制到项目已停止",
     },
+    copy_to_global: {
+      success: "复制到全局完成",
+      partial: "复制与挂载部分完成",
+      failed: "复制到全局失败",
+      cancelled: "复制到全局已停止",
+    },
     manage_add: {
       success: "已添加 agent",
       partial: "添加部分失败",
@@ -151,6 +157,7 @@ export const mutation = {
     cleaned: "已清理记录",
     restored: "已恢复",
     copied_to_project: "已复制到项目",
+    copied_to_global: "已复制到全局",
     skipped: "跳过",
     failed: "失败",
     not_executed: "未执行",

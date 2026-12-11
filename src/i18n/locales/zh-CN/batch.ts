@@ -8,6 +8,7 @@ export const batch = {
     attach: "挂载到 Agent",
     detach: "解除 Agent 挂载",
     copy_to_project: "复制到项目",
+    copy_to_global: "复制到全局",
   },
   target: {
     copyTag: "复制到项目",
@@ -23,6 +24,7 @@ export const batch = {
   unavailable: "（不可用）",
   sub: {
     copyToProject: "全局 → 项目",
+    copyToGlobal: "{{project}} → 全局",
     selected: "已选 {{num}} {{unit}}",
     records: "条记录",
     skills: "个 skill",
@@ -53,8 +55,9 @@ export const batch = {
     chooseDir: "选择目录",
     note: "复制当前内容，项目独立管理。Codex 等共享 Agent 直接读取项目共享目录，无需单独挂载；也可仅复制到项目。",
     noProject: "请先选择项目或项目目录。",
-    copyModified: "将复制当前本地改动。项目之后可能提示与上游内容不同。",
-    copyUnknown: "无法确认本地改动，将复制当前内容。项目之后可能提示与上游内容不同。",
+    globalNote: "Codex 等共享 Agent 可直接读取全局副本。受管副本可选挂载到独立 Agent。",
+    copyModified: "将复制当前本地改动。更新检查可能提示与上游内容不同。",
+    copyUnknown: "将复制当前内容。来源的本地改动状态未知。",
   },
   agents: {
     legend: "选择 Agent",
@@ -115,6 +118,7 @@ export const batch = {
     previewFirst: "先预览，再确认",
   },
   viewProject: "查看项目",
+  viewGlobal: "查看全局",
   retryFailed: "重试失败及未执行项",
   done: "完成",
   cancelling: "等待当前目标完成…",

@@ -716,11 +716,42 @@ impl Fixture {
     async fn execute_preview(&self, preview: &BatchPreview) -> TaskResult {
         let (on_event, mut rx) = sink();
         self.manager
-            .start_batch(ScopeId::Global, Self::confirmation(preview), on_event)
+            .start_batch(preview.scope.clone(), Self::confirmation(preview), on_event)
             .await
             .unwrap();
         finished(&mut rx).await
     }
+}
+
+mod copy_to_global;
+
+#[tokio::test]
+async fn copy_to_global_publishes_an_unmanaged_project_agent_skill() {
+    let f = Fixture::new();
+    let root = f.project_root();
+    let source = root.join(".claude/skills/review");
+    fs::create_dir_all(source.join("references")).unwrap();
+    fs::write(source.join("SKILL.md"), "# Project review\n").unwrap();
+    fs::write(source.join("references/checklist.md"), "Project checklist\n").unwrap();
+    std::os::unix::fs::symlink("checklist.md", source.join("references/latest.md")).unwrap();
+    let scope = f.manager.inner.projects.add(root.to_str().unwrap()).unwrap().project.scope();
+    let original_lock = fs::read(f.paths.lock_path()).unwrap();
+    let request = serde_json::from_value(serde_json::json!({
+        "action": "copy_to_global",
+        "skillIds": [scope.skill_id("review")],
+        "agentIds": []
+    })).unwrap();
+    let preview = f.manager.preview_batch(scope.clone(), request, HashMap::new()).await.unwrap();
+    let destination = f.paths.canonical_skills_dir().join("review");
+    assert!(preview.targets[0].eligible, "{:?}", preview.targets[0]);
+    assert!(!destination.exists(), "preview is read-only");
+    let result = f.execute_preview(&preview).await;
+    assert_eq!(statuses(&result), [BatchStatus::Success]);
+    assert_eq!(result.scope, ScopeId::Global);
+    fs::remove_dir_all(&source).unwrap();
+    assert!(destination.join("references/latest.md").is_symlink());
+    assert_eq!(fs::read_to_string(destination.join("references/latest.md")).unwrap(), "Project checklist\n");
+    assert_eq!(fs::read(f.paths.lock_path()).unwrap(), original_lock);
 }
 
 #[tokio::test]

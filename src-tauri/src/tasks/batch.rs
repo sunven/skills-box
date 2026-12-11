@@ -27,6 +27,7 @@ pub enum BatchAction {
     Attach,
     Detach,
     CopyToProject,
+    CopyToGlobal,
     CleanRecords,
     Restore,
 }
@@ -39,6 +40,7 @@ impl BatchAction {
             Self::Attach => tr!("batch.action.attach"),
             Self::Detach => tr!("batch.action.detach"),
             Self::CopyToProject => tr!("batch.action.copy_to_project"),
+            Self::CopyToGlobal => tr!("batch.action.copy_to_global"),
             Self::CleanRecords => tr!("batch.action.clean_records"),
             Self::Restore => tr!("batch.action.restore"),
         }
@@ -46,7 +48,7 @@ impl BatchAction {
     pub fn has_agents(self) -> bool {
         matches!(
             self,
-            Self::Attach | Self::Detach | Self::CopyToProject | Self::UninstallAgents
+            Self::Attach | Self::Detach | Self::CopyToProject | Self::CopyToGlobal | Self::UninstallAgents
         )
     }
 }
@@ -170,7 +172,7 @@ pub struct BatchPlan {
     pub targets: Vec<PlannedTarget>,
     pub updates: HashMap<String, UpdateSkillResult>,
     pub created_at: u64,
-    pub copy: Option<super::copy_to_project::CopyPlan>,
+    pub copy: Option<super::copy_skills::CopyPlan>,
     pub stale: Option<super::stale_records::StalePlan>,
 }
 
@@ -190,8 +192,8 @@ pub fn plan(
     id: String,
     updates: HashMap<String, UpdateSkillResult>,
 ) -> Result<BatchPlan, AppError> {
-    if request.action == BatchAction::CopyToProject {
-        return super::copy_to_project::plan(paths, layout, request, id, None);
+    if matches!(request.action, BatchAction::CopyToProject | BatchAction::CopyToGlobal) {
+        return super::copy_skills::plan(paths, layout, request, id, None);
     }
     if request.project_root.is_some() {
         return Err(AppError::path_invalid(tr!("task.batch.target_dir_only")));
@@ -544,7 +546,7 @@ pub fn inspect(
         BatchAction::CleanRecords | BatchAction::Restore => {
             unreachable!("stale records have their own inspection")
         }
-        BatchAction::CopyToProject => unreachable!("copy has its own plan"),
+        BatchAction::CopyToProject | BatchAction::CopyToGlobal => unreachable!("copy has its own plan"),
         BatchAction::UninstallAgents => unreachable!("agent removal has its own inspection"),
     };
     match eligibility {

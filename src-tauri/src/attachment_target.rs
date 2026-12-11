@@ -145,7 +145,7 @@ pub fn resolve_attach(
     )
 }
 
-/// Copy to project previews an attachment before its canonical folder is
+/// A copy previews a destination attachment before its canonical folder is
 /// published. All other native Attach gates remain the same.
 pub(crate) fn resolve_copy_attach(
     canonical_dir: &Path,

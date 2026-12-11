@@ -3,7 +3,7 @@
 pub mod batch;
 mod batch_execution;
 pub mod conflicts;
-pub(crate) mod copy_to_project;
+pub(crate) mod copy_skills;
 pub mod expert_packs;
 pub mod install;
 pub mod manager;

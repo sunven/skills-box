@@ -106,6 +106,12 @@ export const mutation = {
       failed: "Copy to project failed",
       cancelled: "Copy to project stopped",
     },
+    copy_to_global: {
+      success: "Copy to global complete",
+      partial: "Copy and attach partially complete",
+      failed: "Copy to global failed",
+      cancelled: "Copy to global stopped",
+    },
     manage_add: {
       success: "Agent added",
       partial: "Add partially failed",
@@ -158,6 +164,7 @@ export const mutation = {
     cleaned: "Stale records cleaned",
     restored: "Restored",
     copied_to_project: "Copied to project",
+    copied_to_global: "Copied to global",
     skipped: "Skipped",
     failed: "Failed",
     not_executed: "Not executed",

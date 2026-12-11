@@ -3,7 +3,7 @@ import type { batch } from "../i18n/locales/zh-CN/batch";
 import type { mutation } from "../i18n/locales/zh-CN/mutation";
 import type { AppError, InventoryAgent, LocalModification, ProjectEntry, ScopeId } from "./types";
 
-export type BatchAction = "update" | "uninstall" | "uninstall_agents" | "attach" | "detach" | "copy_to_project" | "clean_records" | "restore";
+export type BatchAction = "update" | "uninstall" | "uninstall_agents" | "attach" | "detach" | "copy_to_project" | "copy_to_global" | "clean_records" | "restore";
 export const BATCH_ACTION_KEYS = {
   clean_records: "action.clean_records",
   restore: "action.restore",
@@ -13,6 +13,7 @@ export const BATCH_ACTION_KEYS = {
   attach: "action.attach",
   detach: "action.detach",
   copy_to_project: "action.copy_to_project",
+  copy_to_global: "action.copy_to_global",
 } as const satisfies Record<BatchAction, LeafKeys<typeof batch>>;
 export const BATCH_SUCCESS_KEYS = {
   clean_records: "row.cleaned",
@@ -23,6 +24,7 @@ export const BATCH_SUCCESS_KEYS = {
   attach: "row.attached",
   detach: "row.batch_detached",
   copy_to_project: "row.copied_to_project",
+  copy_to_global: "row.copied_to_global",
 } as const satisfies Record<BatchAction, LeafKeys<typeof mutation>>;
 export interface BatchRequest {
   action: BatchAction;

@@ -92,20 +92,21 @@ function mergeBatchRows(
  */
 export function useBatchOperation(options: BatchOperationOptions) {
   const { scope, action, skillIds, selectedAgents, sourceAgents, projectRoot } = options;
-  const isCopy = action === "copy_to_project";
+  const copyToProject = action === "copy_to_project";
+  const isCopy = copyToProject || action === "copy_to_global";
   const isRestore = action === "restore";
   const isAgentRemoval = action === "uninstall_agents";
   const hasAgents =
     action === "attach" || action === "detach" || isCopy || isRestore || isAgentRemoval;
   const needsDelete = action === "uninstall" || isAgentRemoval;
-  const destinationKey = JSON.stringify([scope, isCopy ? projectRoot : null]);
-  const [projectAgents, setProjectAgents] = useState({
+  const destinationKey = JSON.stringify([scope, action, copyToProject ? projectRoot : null]);
+  const [destinationAgents, setDestinationAgents] = useState({
     key: destinationKey,
     agents: NO_AGENTS,
   });
   const agents = isCopy
-    ? projectAgents.key === destinationKey
-      ? projectAgents.agents
+    ? destinationAgents.key === destinationKey
+      ? destinationAgents.agents
       : NO_AGENTS
     : sourceAgents;
   const agentIds = [
@@ -121,10 +122,10 @@ export function useBatchOperation(options: BatchOperationOptions) {
     skillIds,
     agentIds,
     targetKeys: retryKeys,
-    projectRoot: isCopy ? projectRoot : undefined,
+    projectRoot: copyToProject ? projectRoot : undefined,
   };
   const requestKey = JSON.stringify([scope, request]);
-  const ready = !isCopy || !!projectRoot;
+  const ready = !copyToProject || !!projectRoot;
   const countRequest: BatchRequest = {
     ...request,
     agentIds: agents
@@ -168,7 +169,7 @@ export function useBatchOperation(options: BatchOperationOptions) {
       };
     });
     if (next.agents) {
-      setProjectAgents({ key: latest.current.destinationKey, agents: next.agents });
+      setDestinationAgents({ key: latest.current.destinationKey, agents: next.agents });
     }
   }, [updatePreview]);
   const applyCounts = useCallback((next: BatchPreview) => {
@@ -224,7 +225,7 @@ export function useBatchOperation(options: BatchOperationOptions) {
   }, []);
 
   useEffect(() => {
-    setProjectAgents({ key: destinationKey, agents: NO_AGENTS });
+    setDestinationAgents({ key: destinationKey, agents: NO_AGENTS });
     setCounts({ key: destinationKey, values: NO_COUNTS });
   }, [destinationKey]);
 

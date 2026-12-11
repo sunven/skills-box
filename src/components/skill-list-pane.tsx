@@ -394,7 +394,9 @@ export function SkillListPane({
         <div className="batch-toolbar" role="toolbar" aria-label={tApp("list.batchToolbarAria")}>
           <strong aria-live="polite">{tApp("list.selectedCount", { num: checkedSkills.length })}</strong>
           <div className="batch-toolbar-actions">
-            {(["update", "uninstall", "attach", "detach"] as const).map(
+            {(scope === "global"
+              ? (["update", "uninstall", "attach", "detach"] as const)
+              : (["update", "uninstall", "attach", "detach", "copy_to_global"] as const)).map(
               (action) => (
                 <Button
                   key={action}

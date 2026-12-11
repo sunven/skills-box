@@ -485,6 +485,17 @@ function App() {
     setDetailEntry(null);
   }, []);
 
+  const handleOpenBatch = useCallback((selection: BatchSelection) => {
+    if (!batchRunningRef.current) {
+      setBatchSucceededIds(new Set());
+      setBatchSelection({ ...selection, scope });
+    }
+  }, [scope]);
+
+  const handleCopyToGlobal = useCallback((id: string) => {
+    handleOpenBatch({ action: "copy_to_global", skills: [{ id }] });
+  }, [handleOpenBatch]);
+
   const handleOpenSkillDetail = useCallback(
     (name: string, destination: "content" | "attachments") => {
     setSelectedName(name);
@@ -586,7 +597,7 @@ function App() {
         }
       />
       {agentsOpen ? (
-        <AgentsPage scope={scope} project={activeProject ?? undefined} projects={projects?.projects ?? []} disabled={appUpdate.critical || batchRunning} />
+        <AgentsPage scope={scope} project={activeProject ?? undefined} projects={projects?.projects ?? []} disabled={appUpdate.critical || batchRunning} onCopyToGlobal={handleCopyToGlobal} />
       ) : pluginsOpen ? (
         <NativePluginsPage scope={scope} project={activeProject ?? undefined} disabled={appUpdate.critical || batchRunning} />
       ) : settingsOpen ? (
@@ -682,12 +693,7 @@ function App() {
                   batchRunning={batchRunning}
                   batchMutationsEnabled={mutationsEnabled}
                   batchSucceededIds={batchSucceededIds}
-                  onBatch={(selection) => {
-                    if (!batchRunningRef.current) {
-                      setBatchSucceededIds(new Set());
-                      setBatchSelection({ ...selection, scope });
-                    }
-                  }}
+                  onBatch={handleOpenBatch}
                   checkingUpdates={checkUpdates.isPending}
                   installTargets={
                     snapshot?.installTargets ?? EMPTY_INVENTORY_AGENTS
@@ -751,6 +757,7 @@ function App() {
                     onClose={handleCloseDetail}
                     onUpdate={handleUpdateSkill}
                     onUninstall={handleUninstallSkill}
+                    onCopyToGlobal={handleCopyToGlobal}
                   />
                 ) : null}
               </main>
@@ -807,7 +814,7 @@ function App() {
           }
           disabled={scopeBlocked || appUpdate.critical}
           projects={projects?.projects ?? EMPTY_PROJECTS}
-          onViewProject={(target) => handleSelectScope(target)}
+          onViewScope={handleSelectScope}
           onRunningChange={handleBatchRunningChange}
           onCompleted={setBatchSucceededIds}
           onClose={() => {

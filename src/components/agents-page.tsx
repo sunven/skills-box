@@ -75,11 +75,13 @@ export function AgentsPage({
   project,
   projects,
   disabled,
+  onCopyToGlobal,
 }: {
   scope: ScopeId;
   project?: ProjectEntry;
   projects: ProjectEntry[];
   disabled: boolean;
+  onCopyToGlobal: (skillId: string) => void;
 }) {
   const { t } = useTranslation("app");
   const client = useQueryClient();
@@ -155,6 +157,7 @@ export function AgentsPage({
           project={project}
           projects={projects}
           disabled={disabled || (scope !== "global" && !project?.available)}
+          onCopyToGlobal={onCopyToGlobal}
         />
       )}
     </main>
@@ -167,12 +170,14 @@ function AgentResources({
   project,
   projects,
   disabled,
+  onCopyToGlobal,
 }: {
   agent: AgentView;
   scope: ScopeId;
   project?: ProjectEntry;
   projects: ProjectEntry[];
   disabled: boolean;
+  onCopyToGlobal: (skillId: string) => void;
 }) {
   const { t } = useTranslation("app");
   const [tab, setTab] = useState("Skills");
@@ -242,6 +247,7 @@ function AgentResources({
               project={project}
               projects={projects}
               disabled={disabled}
+              onCopyToGlobal={onCopyToGlobal}
             />
             <PluginComponentRows
               components={components.data ?? []}

@@ -1,4 +1,5 @@
 export const detail = {
+  copyToGlobal: "复制到全局",
   title: "详情",
   close: "关闭详情",
   tabsLabel: "详情分区",

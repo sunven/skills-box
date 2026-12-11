@@ -112,6 +112,15 @@ export function refreshMutationQueries(
         updateCheckStatesQueryKey,
       );
       break;
+    case "copy_to_global":
+      invalidate(
+        inventoryQueryKey("global"),
+        skillQueryPrefix("global"),
+        updateReportQueryKey("global"),
+        updateCheckStatesQueryKey,
+        discoveryQueryKey,
+      );
+      break;
     case "install":
       invalidate(inventoryQueryKey(scope), skillQueryPrefix(scope), discoveryQueryKey);
       break;

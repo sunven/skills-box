@@ -1387,20 +1387,26 @@ export function createFakeBackend(
       }).filter((t) => !request.targetKeys || request.targetKeys.includes(t.key));
       return { id, scope, action: request.action, targets, revision: JSON.stringify({ targets, records: recordsFor(scope), agents: request.agentIds }) };
     }
-    if (request.action === "copy_to_project") {
-      if (scope !== GLOBAL_SCOPE || !request.projectRoot?.startsWith("/")) throw { code: "project.invalid_root", message: "请选择有效的项目目录。", retryable: false } satisfies AppError;
-      const root = request.projectRoot.replace(/\/+$/, "");
-      let project = projectList.projects.find((p) => p.root === root) ?? pendingCopyProjects.get(root);
-      if (!project) {
-        project = fakeProject(root);
-        pendingCopyProjects.set(root, project);
+    if (request.action === "copy_to_project" || request.action === "copy_to_global") {
+      let project: ProjectEntry | undefined;
+      if (request.action === "copy_to_project") {
+        if (scope !== GLOBAL_SCOPE || !request.projectRoot?.startsWith("/")) throw { code: "project.invalid_root", message: "请选择有效的项目目录。", retryable: false } satisfies AppError;
+        const root = request.projectRoot.replace(/\/+$/, "");
+        project = projectList.projects.find((p) => p.root === root) ?? pendingCopyProjects.get(root);
+        if (!project) {
+          project = fakeProject(root);
+          pendingCopyProjects.set(root, project);
+        }
+        if (!project.available) throw { code: "project.root_unavailable", message: "项目目录不可用。", retryable: false } satisfies AppError;
+      } else if (!projectList.projects.some((p) => projectScope(p.id) === scope && p.available)) {
+        throw { code: "project.root_unavailable", message: "来源项目不可用。", retryable: false } satisfies AppError;
       }
-      if (!project.available) throw { code: "project.root_unavailable", message: "项目目录不可用。", retryable: false } satisfies AppError;
-      const destination = snapshotFor(projectScope(project.id));
-      const projectAgents = snapshot.installTargets.filter((a) => !a.universal && !a.shared && a.detected &&
+      const root = project?.root;
+      const destination = snapshotFor(project ? projectScope(project.id) : GLOBAL_SCOPE);
+      const destinationAgents = root ? snapshot.installTargets.filter((a) => !a.universal && !a.shared && a.detected &&
         (a.origin === "catalog" || !!a.projectSkillsDir)).map((a) => ({
           ...a, globalSkillsDir: `${root}/${a.projectSkillsDir ?? (a.id === "claude-code" ? ".claude/skills" : `.${a.id}/skills`)}`,
-        }));
+        })) : destination.installTargets;
       const targets: BatchTarget[] = [];
       for (const skillId of request.skillIds) {
         const skill = snapshot.skills.find((s) => s.id === skillId);
@@ -1409,24 +1415,24 @@ export function createFakeBackend(
         for (const agentId of [null, ...request.agentIds]) {
           const key = JSON.stringify([skillId, agentId]);
           if (request.targetKeys && !request.targetKeys.includes(key)) continue;
-          const agent = projectAgents.find((a) => a.id === agentId);
+          const agent = destinationAgents.find((a) => a.id === agentId && !a.shared && !a.universal && a.detected);
           const reason = !skill ? "技能已不存在。"
             : isNativeSkillSource(skill.sourceType) ? "市场技能请从技能市场选择项目进行独立安装。"
-            : skill.management !== "managed" || !skill.canonicalPath ? "仅受管且有共享目录的技能可复制。"
+            : project && (skill.management !== "managed" || !skill.canonicalPath) ? "仅受管且有共享目录的技能可复制。"
             : conflict ? "项目已有同名技能，内容不同，不覆盖。"
             : !agentId ? existing ? "项目已有相同内容，复用，不重复复制。" : null
-            : existing?.management === "unmanaged" ? "项目已有未受管技能，无法新增独立挂载。"
-            : !agent ? "Agent 不支持此项目。"
+            : (existing ?? skill).management === "unmanaged" ? "独立 Agent 挂载需要目标副本处于受管状态。"
+            : !agent ? "Agent 不支持此目标作用域。"
             : existing?.attachments.some((a) => a.agentId === agentId) ? "已有挂载，不覆盖。" : null;
           targets.push({
             key, skillId, name: skill?.name ?? skillId, agentId, agentName: agentId ? agent?.displayName ?? agentId : null,
             operation: agentId ? "attach" : "copy", eligible: reason === null, reason,
             localModification: skill?.localModification ?? "unknown", deletesCopy: false,
-            paths: [agentId ? `${agent?.globalSkillsDir}/${skill?.name}` : `${root}/.agents/skills/${skill?.name}`],
+            paths: [agentId ? `${agent?.globalSkillsDir}/${skill?.name}` : `${root ?? "~"}/.agents/skills/${skill?.name}`],
           });
         }
       }
-      return { id, scope, action: request.action, project, agents: projectAgents, targets,
+      return { id, scope, action: request.action, project, agents: destinationAgents, targets,
         revision: JSON.stringify({ project, targets, source: request.skillIds.map((id) => snapshot.skills.find((s) => s.id === id)), destination: destination.skills }) };
     }
     const targets: BatchTarget[] = [];
@@ -1536,6 +1542,8 @@ export function createFakeBackend(
 
   const scheduleBatch = (task: FakeTask, preview: BatchPreview) => {
     if (!autoTasks) return;
+    const destinationScope = preview.project ? projectScope(preview.project.id)
+      : preview.action === "copy_to_global" ? GLOBAL_SCOPE : preview.scope;
     const rows: BatchRow[] = [];
     let index = 0;
     let processed = 0;
@@ -1585,17 +1593,18 @@ export function createFakeBackend(
             setSnapshot({ ...snapshot, skills: snapshot.skills.filter((skill) =>
               skill.id !== target.skillId || skill.canonicalPath || skill.attachments.some((a) => a.mode !== "broken")) }, preview.scope);
           }
-          else if (preview.action === "copy_to_project" && preview.project) {
-            const destinationScope = projectScope(preview.project.id);
+          else if (preview.action === "copy_to_project" || preview.action === "copy_to_global") {
+            const destinationId = destinationScope === GLOBAL_SCOPE ? target.name : `${destinationScope}/${target.name}`;
             if (target.operation === "copy") {
-              const source = findSkill(target.skillId, GLOBAL_SCOPE);
+              const source = findSkill(target.skillId, preview.scope);
               const destination = snapshotFor(destinationScope);
               setSnapshot({ ...destination, skills: [...destination.skills, {
-                ...source, id: `${destinationScope}/${source.name}`,
-                canonicalPath: `${preview.project.root}/.agents/skills/${source.name}`,
+                ...source, id: destinationId,
+                management: source.management === "copy_only" ? "managed" : source.management,
+                canonicalPath: target.paths[0],
                 attachments: [], localModification: "clean",
               }] }, destinationScope);
-            } else nativeAttach(`${destinationScope}/${target.name}`, target.agentId!, destinationScope);
+            } else nativeAttach(destinationId, target.agentId!, destinationScope);
           } else nativeDetach(target.skillId, target.agentId!, preview.scope);
         } catch (cause) {
           failure = cause as AppError;
@@ -1628,7 +1637,7 @@ export function createFakeBackend(
         message: "批量操作已结束。",
         result: {
           action: "batch",
-          scope: preview.project ? projectScope(preview.project.id) : preview.scope,
+          scope: destinationScope,
           overall: run.stop
             ? "cancelled"
             : success.length === rows.length
@@ -1644,7 +1653,7 @@ export function createFakeBackend(
                 row.status === "success"
                   ? preview.action === "update"
                     ? "updated"
-                    : preview.action === "restore" || preview.action === "attach" || preview.action === "copy_to_project"
+                    : preview.action === "restore" || preview.action === "attach" || row.operation === "copy" || row.operation === "attach"
                       ? "installed"
                       : "removed"
                   : row.status === "skipped"

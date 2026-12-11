@@ -42,7 +42,7 @@ interface BatchDialogProps {
   initialAgentIds?: string[];
   initialProjectRoot?: string;
   projects?: ProjectEntry[];
-  onViewProject?: (scope: ScopeId) => void;
+  onViewScope?: (scope: ScopeId) => void;
   disabled: boolean;
   onRunningChange: (running: boolean) => void;
   onCompleted: (ids: Set<string>) => void;
@@ -57,7 +57,7 @@ export function BatchDialog({
   initialAgentIds = [],
   initialProjectRoot = "",
   projects = [],
-  onViewProject,
+  onViewScope,
   disabled,
   onRunningChange,
   onCompleted,
@@ -74,7 +74,10 @@ export function BatchDialog({
     : canChooseTarget && targetScope === "project" ? "copy_to_project" : selection.action;
   const isAgentRemoval = action === "uninstall_agents";
   const actionLabel = action === "uninstall" ? t("actionLabelFull") : t(BATCH_ACTION_KEYS[action]);
-  const isCopy = action === "copy_to_project";
+  const copyToProject = action === "copy_to_project";
+  const copyToGlobal = action === "copy_to_global";
+  const isCopy = copyToProject || copyToGlobal;
+  const copyTag = copyToGlobal ? t("action.copy_to_global") : t("target.copyTag");
   const isRestore = action === "restore";
   const isClean = action === "clean_records";
   const hasAgents = action === "attach" || action === "detach" || isCopy || isAgentRemoval || isRestore;
@@ -165,16 +168,18 @@ export function BatchDialog({
               })}
             </h2>
             <p className="modal-sub">
-              {isCopy
+              {copyToProject
                 ? t("sub.copyToProject")
-                : scopeLabel ?? (scope === "global" ? t("global") : t("project"))}{" "}
+                : copyToGlobal
+                  ? t("sub.copyToGlobal", { project: scopeLabel ?? t("project") })
+                  : scopeLabel ?? (scope === "global" ? t("global") : t("project"))}{" "}
               · {t("sub.selected", {
                 num: selection.skills.length,
                 unit: isClean ? t("sub.records") : t("sub.skills"),
               })}
               {hasAgents ? t("sub.agents", { count: agentIds.length }) : ""}
             </p>
-            {isCopy && projectRoot ? <p className="mono break-all mt-1 text-xs text-muted-foreground">{preview?.project?.displayName} · {preview?.project?.root ?? projectRoot}</p> : null}
+            {copyToProject && projectRoot ? <p className="mono break-all mt-1 text-xs text-muted-foreground">{preview?.project?.displayName} · {preview?.project?.root ?? projectRoot}</p> : null}
           </div>
           <Button
             ref={closeRef}
@@ -228,7 +233,7 @@ export function BatchDialog({
                       </label>
                     ))}
                   </div>
-                  {isCopy ? (
+                  {copyToProject ? (
                     <div className="mt-3">
                       <div className="flex flex-wrap items-center gap-2">
                         <select className="batch-project-select flex-1 min-w-0" aria-label={t("copy.selectProjectAria")}
@@ -257,6 +262,7 @@ export function BatchDialog({
                   ) : null}
                 </fieldset>
               ) : null}
+              {copyToGlobal ? <p className="notice mb-3">{t("copy.globalNote")}</p> : null}
               {hasAgents ? (
                 <fieldset className="batch-agents">
                   <legend className="field-label">{t("agents.legend")}</legend>
@@ -335,7 +341,7 @@ export function BatchDialog({
                       attaches: candidates.filter((c) => c.operation === "attach").length,
                     })}
                   </p> : null}
-                  {isCopy && !projectRoot ? <p className="notice">{t("copy.noProject")}</p> : null}
+                  {copyToProject && !projectRoot ? <p className="notice">{t("copy.noProject")}</p> : null}
                   {hasAgents && !isCopy && !isRestore && agentIds.length === 0 ? (
                     <p className="notice">{t("agents.noneSelected")}</p>
                   ) : null}
@@ -348,7 +354,7 @@ export function BatchDialog({
                           data-eligible={target.eligible}
                         >
                           <div className="flex items-center justify-between gap-3">
-                            <strong>{batchTargetLabel(target, t("target.copyTag"))}</strong>
+                            <strong>{batchTargetLabel(target, copyTag)}</strong>
                             <span className="shrink-0 text-xs text-muted-foreground">
                               {target.eligible ? t("status.executable") : t("status.skipped")}
                             </span>
@@ -519,8 +525,10 @@ export function BatchDialog({
           <div className="flex flex-wrap items-center gap-2">
             {viewingResult ? (
               <>
-                {isCopy && result?.scope && result.scope !== "global" && onViewProject ? (
-                  <Button variant="outline" size="sm" onClick={() => onViewProject(result.scope!)}>{t("viewProject")}</Button>
+                {isCopy && result?.scope && onViewScope ? (
+                  <Button variant="outline" size="sm" onClick={() => onViewScope(result.scope!)}>
+                    {t(copyToGlobal ? "viewGlobal" : "viewProject")}
+                  </Button>
                 ) : null}
                 {canRetry ? (
                   <Button
@@ -568,7 +576,7 @@ export function BatchDialog({
                     previewError ? <p className="text-xs text-muted-foreground">{previewError.message}</p> :
                     !preview ? <p className="text-xs text-muted-foreground">{t("noTargetSelected")}</p> :
                     <CliCommandPreviewList entries={candidates.map((target) => ({
-                      name: batchTargetLabel(target, t("target.copyTag")), command: target.command ?? null,
+                      name: batchTargetLabel(target, copyTag), command: target.command ?? null,
                       reason: target.command ? null : t("noCliReason"),
                     }))} />}
                 </CommandHelp>

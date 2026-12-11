@@ -50,6 +50,7 @@ export type MutationAction =
   | "clean_records"
   | "restore"
   | "copy_to_project"
+  | "copy_to_global"
   | "manage_add"
   | "manage_remove"
   | "project_add"
@@ -123,6 +124,7 @@ const HEADING_KEYS = {
   attach: heading("attach"),
   detach: heading("detach"),
   copy_to_project: heading("copy_to_project"),
+  copy_to_global: heading("copy_to_global"),
   manage_add: heading("manage_add"),
   manage_remove: heading("manage_remove"),
   project_add: heading("project_add"),

@@ -204,7 +204,7 @@ async fn original_names_survive_install_update_attachments_backup_and_project_co
         assert!(crate::tasks::stale_records::absence(&paths, &layout, "My Skill").is_err());
 
         if !project_scope {
-            let copy = crate::tasks::copy_to_project::plan(
+            let copy = crate::tasks::copy_skills::plan(
                 &paths,
                 &layout,
                 BatchRequest {
@@ -219,7 +219,7 @@ async fn original_names_survive_install_update_attachments_backup_and_project_co
             )
             .unwrap();
             assert!(copy.targets[0].target.eligible, "{:?}", copy.targets[0]);
-            crate::tasks::copy_to_project::execute(&paths, &copy, &copy.targets[0], false, &|_| {})
+            crate::tasks::copy_skills::execute(&paths, &copy, &copy.targets[0], false, &|_| {})
                 .unwrap();
             assert!(
                 project_root

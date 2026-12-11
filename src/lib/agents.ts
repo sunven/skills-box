@@ -19,7 +19,8 @@ export function hidesLegacyMountTargets(action: BatchAction): boolean {
   return (
     action === "attach" ||
     action === "restore" ||
-    action === "copy_to_project"
+    action === "copy_to_project" ||
+    action === "copy_to_global"
   );
 }
 

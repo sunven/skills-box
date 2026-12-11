@@ -2,6 +2,7 @@ import type { Catalog } from "../../catalog";
 import type { zhCN } from "../zh-CN";
 
 export const detail = {
+  copyToGlobal: "Copy to global",
   title: "Details",
   close: "Close details",
   tabsLabel: "Detail sections",

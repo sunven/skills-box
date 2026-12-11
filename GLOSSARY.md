@@ -316,6 +316,11 @@ Create an independent project skill from a global skill's current content while 
 _UI_: en "Copy to project" · zh「复制到项目」
 _Avoid_: cross-scope attach, global link
 
+**Copy to global**:
+Create an independent **Global skill** from the current content of a **Project**'s **Skill**.
+_UI_: en "Copy to global" · zh「复制到全局」
+_Avoid_: cross-scope attach
+
 **Detach**:
 Remove a skill from one agent while keeping the canonical store and the skill's lock entry intact.
 _UI_: en "Detach" · zh「解除 Agent 挂载」（另有「断开 agent 挂载」；后端作「解除挂载」）

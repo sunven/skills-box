@@ -14,6 +14,7 @@ import {
 } from "react";
 import {
   ArrowUpCircle,
+  Copy,
   Link2,
   Loader2,
   RefreshCw,
@@ -79,6 +80,7 @@ interface DetailPaneProps {
   onCheckUpdates?: (skillIds: string[]) => void;
   onUpdate?: (skillName: string) => void;
   onUninstall?: (skillName: string) => void;
+  onCopyToGlobal?: (skillId: string) => void;
   onClose: () => void;
 }
 
@@ -268,6 +270,7 @@ export const DetailPane = memo(function DetailPane({
   onCheckUpdates,
   onUpdate,
   onUninstall,
+  onCopyToGlobal,
   onClose,
 }: DetailPaneProps) {
   const { t } = useTranslation("detail");
@@ -545,6 +548,12 @@ export const DetailPane = memo(function DetailPane({
                       }
                       aria-hidden="true"
                     />
+                  </Button>
+                ) : null}
+                {scope !== "global" && onCopyToGlobal ? (
+                  <Button size="sm" variant="outline" disabled={actionsDisabled} onClick={() => onCopyToGlobal(skillId)}>
+                    <Copy aria-hidden="true" />
+                    {t("copyToGlobal")}
                   </Button>
                 ) : null}
                 {onUninstall ? (

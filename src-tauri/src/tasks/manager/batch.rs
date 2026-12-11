@@ -203,7 +203,7 @@ impl TaskManager {
                 return crate::tasks::stale_records::replan(&paths, &layout, &original);
             }
             if original.copy.is_some() {
-                return crate::tasks::copy_to_project::replan(&paths, &layout, &original);
+                return crate::tasks::copy_skills::replan(&paths, &layout, &original);
             }
             let mut updates = original.updates;
             if original.preview.action == BatchAction::Update {
@@ -276,7 +276,7 @@ impl TaskManager {
                 let fresh = if original.stale.is_some() {
                     crate::tasks::stale_records::replan(paths, layout, &original)?
                 } else if original.copy.is_some() {
-                    crate::tasks::copy_to_project::replan(paths, layout, &original)?
+                    crate::tasks::copy_skills::replan(paths, layout, &original)?
                 } else {
                     batch::plan(
                         paths,
@@ -292,9 +292,9 @@ impl TaskManager {
                 if !fresh.targets.iter().any(|t| t.target.eligible) {
                     return Err(AppError::batch_confirmation_needed());
                 }
-                if let Some(copy) = &fresh.copy {
+                if let Some(project) = fresh.copy.as_ref().and_then(|copy| copy.layout.project.as_ref()) {
                     crate::projects::ProjectRegistry::new(paths.clone())
-                        .register_preview(copy.layout.project.as_ref().expect("project"))?;
+                        .register_preview(project)?;
                 }
                 Ok(fresh)
             })

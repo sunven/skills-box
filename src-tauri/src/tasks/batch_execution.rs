@@ -351,12 +351,13 @@ impl TargetExecutor for BatchExecution {
                         &mut warnings,
                     )
                 }
-                BatchAction::CopyToProject => {
+                BatchAction::CopyToProject | BatchAction::CopyToGlobal => {
+                    let action = plan.preview.action;
                     let plan = plan.clone();
                     let target = target.clone();
                     let published = self.copied.contains(&target.target.name);
                     tokio::task::spawn_blocking(move || {
-                        crate::tasks::copy_to_project::execute(
+                        crate::tasks::copy_skills::execute(
                             &paths,
                             &plan,
                             &target,
@@ -365,7 +366,7 @@ impl TargetExecutor for BatchExecution {
                         )
                     })
                     .await
-                    .map_err(|e| AppError::task_internal(&tr!("batch.action.copy_to_project"), e))
+                    .map_err(|e| AppError::task_internal(&action.label(), e))
                     .and_then(|r| r)
                 }
             },
@@ -433,7 +434,7 @@ impl TargetExecutor for BatchExecution {
                 | BatchAction::Uninstall
                 | BatchAction::UninstallAgents
                 | BatchAction::Detach => TaskSkillStatus::Removed,
-                BatchAction::Restore | BatchAction::Attach | BatchAction::CopyToProject => {
+                BatchAction::Restore | BatchAction::Attach | BatchAction::CopyToProject | BatchAction::CopyToGlobal => {
                     TaskSkillStatus::Installed
                 }
             }

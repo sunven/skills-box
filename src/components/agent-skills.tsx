@@ -27,6 +27,7 @@ interface Props {
   project?: ProjectEntry;
   projects: ProjectEntry[];
   disabled: boolean;
+  onCopyToGlobal: (skillId: string) => void;
 }
 export function AgentSkills(props: Props) {
   return (
@@ -48,6 +49,7 @@ function SkillScope({
   project,
   projects,
   disabled,
+  onCopyToGlobal,
   inherited = false,
 }: Props & { inherited?: boolean }) {
   const { t } = useTranslation("app");
@@ -267,6 +269,7 @@ function SkillScope({
             checkingUpdates={check.isPending}
             onUpdate={() => setUpdateId(detail.name)}
             onUninstall={() => remove(detail)}
+            onCopyToGlobal={onCopyToGlobal}
           />
         </div>
       )}

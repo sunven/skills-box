@@ -11,6 +11,7 @@ export const batch = {
     attach: "Attach to Agent",
     detach: "Detach from Agent",
     copy_to_project: "Copy to project",
+    copy_to_global: "Copy to global",
   },
   target: {
     copyTag: "Copy to project",
@@ -26,6 +27,7 @@ export const batch = {
   unavailable: " (unavailable)",
   sub: {
     copyToProject: "Global → Project",
+    copyToGlobal: "{{project}} → Global",
     selected: "{{num}} {{unit}} selected",
     records: "records",
     skills: "skills",
@@ -63,10 +65,11 @@ export const batch = {
     note:
       "Copies the current content; the project is managed independently. Shared Agents such as Codex read the project's shared directory directly and need no separate attachment; copying to the project alone is also possible.",
     noProject: "Choose a project or project directory first.",
+    globalNote: "Shared agents such as Codex read the global copy directly. Separate agent attachments are optional for managed copies.",
     copyModified:
-      "Current local modifications will be copied. The project may later report that its content differs from upstream.",
+      "Current local modifications will be copied. Update checks may show content differences from upstream.",
     copyUnknown:
-      "Local modifications could not be confirmed; the current content will be copied. The project may later report that its content differs from upstream.",
+      "The current content will be copied. The source's local modification state is unknown.",
   },
   agents: {
     legend: "Select agents",
@@ -132,6 +135,7 @@ export const batch = {
     previewFirst: "Preview first, then confirm",
   },
   viewProject: "View project",
+  viewGlobal: "View global",
   retryFailed: "Retry failed and unexecuted items",
   done: "Done",
   cancelling: "Waiting for the current target to finish…",
