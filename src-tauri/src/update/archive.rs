@@ -251,7 +251,7 @@ impl SourceArchive {
         folder: &str,
         version: super::content_hash::HashVersion,
     ) -> Result<Vec<(String, Vec<u8>)>, super::content_hash::FolderHashError> {
-        if version == super::content_hash::HashVersion::Legacy {
+        if version != super::content_hash::HashVersion::Portable {
             return Ok(self.files_under(folder));
         }
         let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();

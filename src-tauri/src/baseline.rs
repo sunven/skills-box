@@ -361,31 +361,38 @@ fn executable_marker(metadata: &fs::Metadata) -> u8 {
 /// installed copy and skipping installer-excluded entries. Used only as a
 /// first-scan heuristic against a 40-char lock hash.
 pub fn git_tree_hash(root: &Path) -> io::Result<String> {
-    let hash = hash_git_tree(root)?.unwrap_or_else(|| git_tree::object_sha(b"tree", &[]));
+    folder_git_tree_hash(root, ignored_entry)
+}
+
+/// GitHub compares a copied version with the complete upstream tree.
+pub(crate) fn full_git_tree_hash(root: &Path) -> io::Result<String> {
+    folder_git_tree_hash(root, |_, _| false)
+}
+
+fn folder_git_tree_hash(root: &Path, ignore: fn(&str, bool) -> bool) -> io::Result<String> {
+    let hash = hash_git_tree(root, ignore)?.unwrap_or_else(|| git_tree::object_sha(b"tree", &[]));
     Ok(git_tree::hex(&hash))
 }
 
-fn hash_git_tree(dir: &Path) -> io::Result<Option<[u8; 20]>> {
+fn hash_git_tree(dir: &Path, ignore: fn(&str, bool) -> bool) -> io::Result<Option<[u8; 20]>> {
     let mut entries: Vec<GitTreeEntry> = Vec::new();
     for entry in read_sorted(dir)? {
         let name_os = entry.file_name();
-        let name = name_os.to_string_lossy().into_owned();
         let file_type = entry.file_type()?;
-        if ignored_entry(&name, file_type.is_dir()) {
+        if ignore(&name_os.to_string_lossy(), file_type.is_dir()) {
             continue;
         }
         let child = entry.path();
-        let name_bytes = name.as_bytes().to_vec();
+        let name_bytes = name_os.as_encoded_bytes().to_vec();
         if file_type.is_symlink() {
             let target = fs::read_link(&child)?;
-            let target = target.to_string_lossy();
             entries.push(GitTreeEntry::new(
                 name_bytes,
                 GitMode::Symlink,
-                git_tree::object_sha(b"blob", target.as_bytes()),
+                git_tree::object_sha(b"blob", target.as_os_str().as_encoded_bytes()),
             ));
         } else if file_type.is_dir() {
-            if let Some(hash) = hash_git_tree(&child)? {
+            if let Some(hash) = hash_git_tree(&child, ignore)? {
                 entries.push(GitTreeEntry::new(name_bytes, GitMode::Tree, hash));
             }
         } else if file_type.is_file() {

@@ -6,10 +6,9 @@
 //! `a.relativePath.localeCompare(b.relativePath)`), then update SHA-256 with
 //! the path bytes followed by the content bytes.
 //!
-//! `localeCompare` uses ICU collation, not byte order. This module implements
-//! the subset that covers ASCII paths (punctuation < digits < letters, case as
-//! a tie-break) and refuses non-ASCII paths: hashing them with a different
-//! order would produce a false "update available".
+//! V1 retains the ASCII subset of the CLI's ICU collation. Global content
+//! hashes use the same framing and exclusions, with ICU English collation
+//! for paths outside that subset.
 //!
 //! V2 uses UTF-8 byte order, `path NUL length NUL content` framing, normalized
 //! text line endings and the installer's exclusions (skills@1.8.1 skill-hash.ts).
@@ -18,6 +17,8 @@ use std::cmp::Ordering;
 use std::fs;
 use std::path::Path;
 
+use icu_collator::{Collator, CollatorPreferences, options::CollatorOptions};
+use icu_locale_core::locale;
 use sha2::{Digest, Sha256};
 
 use crate::git_tree::hex;
@@ -27,6 +28,7 @@ use crate::tr;
 pub enum HashVersion {
     Legacy,
     Portable,
+    GlobalContent,
 }
 
 impl HashVersion {
@@ -39,8 +41,8 @@ impl HashVersion {
     }
 
     pub fn folder_hash(self, root: &Path) -> Result<String, FolderHashError> {
-        if self == Self::Legacy {
-            return folder_hash(root);
+        if self != Self::Portable {
+            return legacy_folder_hash(root, self);
         }
         let root = fs::canonicalize(root).map_err(|e| FolderHashError::Io(e.to_string()))?;
         let mut files = Vec::new();
@@ -57,8 +59,8 @@ impl HashVersion {
     }
 
     pub fn hash_entries(self, entries: Vec<(String, Vec<u8>)>) -> Result<String, FolderHashError> {
-        if self == Self::Legacy {
-            return hash_entries(entries);
+        if self != Self::Portable {
+            return legacy_hash_entries(entries, self);
         }
         let mut entries: Vec<_> = entries
             .into_iter()
@@ -84,7 +86,9 @@ impl HashVersion {
         while let Some(part) = parts.next() {
             let directory = parts.peek().is_some();
             if match self {
-                Self::Legacy => directory && matches!(part, ".git" | "node_modules"),
+                Self::Legacy | Self::GlobalContent => {
+                    directory && matches!(part, ".git" | "node_modules")
+                }
                 Self::Portable => {
                     part == "metadata.json"
                         || directory && matches!(part, ".git" | "__pycache__" | "__pypackages__")
@@ -184,6 +188,10 @@ impl FolderHashError {
 /// SHA-256 of a skill folder on disk. `root` is the skill directory itself;
 /// relative paths never include it.
 pub fn folder_hash(root: &Path) -> Result<String, FolderHashError> {
+    HashVersion::Legacy.folder_hash(root)
+}
+
+fn legacy_folder_hash(root: &Path, version: HashVersion) -> Result<String, FolderHashError> {
     let mut files = Vec::new();
     collect_files(root, root, &mut files)?;
     let mut entries = Vec::with_capacity(files.len());
@@ -193,22 +201,38 @@ pub fn folder_hash(root: &Path) -> Result<String, FolderHashError> {
         })?;
         entries.push((relative_path, content));
     }
-    hash_entries(entries)
+    version.hash_entries(entries)
 }
 
 /// SHA-256 over already-extracted files. Paths are relative to the skill
 /// folder and use `/` separators.
-pub fn hash_entries(mut entries: Vec<(String, Vec<u8>)>) -> Result<String, FolderHashError> {
-    entries.retain(|(path, _)| !HashVersion::Legacy.excludes_path(path));
-    for (path, _) in &entries {
-        if !is_orderable_ascii(path) {
+pub fn hash_entries(entries: Vec<(String, Vec<u8>)>) -> Result<String, FolderHashError> {
+    HashVersion::Legacy.hash_entries(entries)
+}
+
+fn legacy_hash_entries(
+    mut entries: Vec<(String, Vec<u8>)>,
+    version: HashVersion,
+) -> Result<String, FolderHashError> {
+    entries.retain(|(path, _)| !version.excludes_path(path));
+    if let Some((path, _)) = entries.iter().find(|(path, _)| !is_orderable_ascii(path)) {
+        if version == HashVersion::Legacy {
             return Err(FolderHashError::UnsupportedPath(tr!(
                 "update.hash.non_ascii_path",
                 path = format!("{path:?}")
             )));
         }
+        let collator = Collator::try_new(
+            CollatorPreferences::from(locale!("en-US")),
+            CollatorOptions::default(),
+        )
+        .map_err(|error| FolderHashError::Io(error.to_string()))?;
+        entries.sort_by(|(left, _), (right, _)| {
+            collator.compare(left, right).then_with(|| left.cmp(right))
+        });
+    } else {
+        entries.sort_by(|(left, _), (right, _)| collate_cmp(left, right));
     }
-    entries.sort_by(|left, right| collate_cmp(&left.0, &right.0));
     let mut hasher = Sha256::new();
     for (path, content) in entries {
         hasher.update(path.as_bytes());

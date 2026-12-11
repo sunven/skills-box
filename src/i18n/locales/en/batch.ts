@@ -65,7 +65,7 @@ export const batch = {
     note:
       "Copies the current content; the project is managed independently. Shared Agents such as Codex read the project's shared directory directly and need no separate attachment; copying to the project alone is also possible.",
     noProject: "Choose a project or project directory first.",
-    globalNote: "Shared agents such as Codex read the global copy directly. Separate agent attachments are optional for managed copies.",
+    globalNote: "Universal agents such as Codex read the global copy directly. Separate Agent attachments are optional for Managed copies.",
     copyModified:
       "Current local modifications will be copied. Update checks may show content differences from upstream.",
     copyUnknown:

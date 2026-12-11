@@ -1,5 +1,5 @@
 //! Copy a Skill's current content into its destination Scope.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -24,11 +24,18 @@ use crate::update::content_hash::HashVersion;
 #[derive(Debug, Clone)]
 pub struct CopyPlan {
     pub layout: ScopeLayout,
+    destination_paths: DestinationPaths,
     root_identity: String,
     source_root_identity: String,
     project_hash_version: Option<HashVersion>,
     timestamp: Option<String>,
     skills: BTreeMap<String, CopySkill>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DestinationPaths {
+    canonical_dir: PathBuf,
+    lock_path: PathBuf,
 }
 
 #[derive(Debug, Clone)]
@@ -37,6 +44,7 @@ struct CopySkill {
     source_identity: String,
     content: String,
     destination: PathBuf,
+    physical_destination: PathBuf,
     entry: Option<LockEntry>,
     destination_entry: Option<LockEntry>,
     destination_identity: Option<String>,
@@ -81,14 +89,17 @@ pub fn plan(
             "task.copy.agents_invalid"
         )));
     }
-    ensure_destination_paths(&layout)?;
+    let destination_paths = destination_paths(&layout, source)?;
     let source_catalog = source.catalog(paths)?;
     let destination_catalog = layout.catalog(paths)?;
     let project_hash_version = project_hash_version(&layout)?;
     let timestamp = layout.is_global().then(|| {
         original
             .and_then(|copy| copy.timestamp.clone())
-            .unwrap_or_else(|| httpdate::fmt_http_date(std::time::SystemTime::now()))
+            .unwrap_or_else(|| {
+                chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+            })
     });
     let agents = layout.install_targets(&detected);
     let mut skills = BTreeMap::new();
@@ -106,24 +117,9 @@ pub fn plan(
         let inspected: Result<CopySkill, AppError> = (|| {
             let located = inventory::locate_in_catalog(&source_catalog, name)
                 .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.skill_missing")))?;
-            let (source_path, content) = source_content(source, &located)?;
-            let fingerprint = crate::baseline::fingerprint_folder(&source_path)
-                .map_err(AppError::skill_fingerprint_failed)?;
-            if let Some(baseline) = BaselineStore::for_scope(paths, &source.scope).load(name)
-                && baseline.path == source_path.to_string_lossy()
-            {
-                local = if baseline.content_hash != fingerprint.content_hash {
-                    LocalModification::Modified
-                } else if baseline.verified {
-                    LocalModification::Clean
-                } else {
-                    LocalModification::Unknown
-                };
-            }
             let directory_name = located.directory_name();
             let destination_entry = destination_catalog.lock.get(name).cloned();
-            let directory_owner = destination_catalog.lock.name_for_directory(&directory_name);
-            if directory_owner != name && destination_catalog.lock.contains(directory_owner) {
+            if directory_is_reserved(&destination_catalog.lock, name, &directory_name) {
                 return Err(AppError::batch_target_changed(tr!(
                     "task.copy.name_conflict"
                 )));
@@ -158,9 +154,23 @@ pub fn plan(
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
                 Err(error) => return Err(AppError::path_invalid(error.to_string())),
             };
-            ensure_inside(&layout, &destination)?;
+            let physical_destination = ensure_inside(&layout, &destination)?;
+            let (source_path, content) = source_content(source, &located, &physical_destination)?;
+            let fingerprint = crate::baseline::fingerprint_folder(&source_path)
+                .map_err(AppError::skill_fingerprint_failed)?;
+            if let Some(baseline) = BaselineStore::for_scope(paths, &source.scope).load(name)
+                && baseline.path == source_path.to_string_lossy()
+            {
+                local = if baseline.content_hash != fingerprint.content_hash {
+                    LocalModification::Modified
+                } else if baseline.verified {
+                    LocalModification::Clean
+                } else {
+                    LocalModification::Unknown
+                };
+            }
             if existed {
-                if tree_fingerprint(&destination)? != content {
+                if tree_fingerprint(&destination, TreeCheck::Existing)? != content {
                     return Err(AppError::batch_target_changed(tr!(
                         "task.copy.name_conflict"
                     )));
@@ -170,7 +180,8 @@ pub fn plan(
                     "task.copy.record_conflict"
                 )));
             } else if destination_skill.is_some()
-                || (layout.is_global() && destination_catalog.aggregates.contains_key(name))
+                || (layout.is_global()
+                    && agent_copy_exists(&destination_catalog, name, &directory_name))
             {
                 return Err(AppError::batch_target_changed(tr!(
                     "task.copy.agent_conflict"
@@ -193,6 +204,7 @@ pub fn plan(
                 entry,
                 destination_identity: existed.then(|| identity(&destination)).transpose()?,
                 destination,
+                physical_destination,
                 destination_entry,
                 existed,
             })
@@ -284,7 +296,7 @@ pub fn plan(
         "{:x}",
         Sha256::digest(
             format!(
-                "{:?}|{:?}|{:?}|{:?}|{root_identity}|{source_root_identity}|{project_hash_version:?}",
+                "{:?}|{:?}|{:?}|{:?}|{destination_paths:?}|{root_identity}|{source_root_identity}|{project_hash_version:?}",
                 source.project, layout.project, targets, skills
             )
             .as_bytes()
@@ -313,6 +325,7 @@ pub fn plan(
         stale: None,
         copy: Some(CopyPlan {
             layout,
+            destination_paths,
             root_identity,
             source_root_identity,
             project_hash_version,
@@ -346,6 +359,7 @@ fn reason(error: &AppError) -> String {
 fn source_content(
     source: &ScopeLayout,
     skill: &LocatedSkill,
+    destination: &Path,
 ) -> Result<(PathBuf, String), AppError> {
     if source.is_global() {
         match skill.management {
@@ -372,7 +386,10 @@ fn source_content(
         if !source.is_global() {
             ensure_inside(source, path)?;
         }
-        return Ok((path.clone(), tree_fingerprint(path)?));
+        return Ok((
+            path.clone(),
+            tree_fingerprint(path, TreeCheck::Relocated(destination))?,
+        ));
     }
     let mut content = None;
     for attachment in &skill.attachments {
@@ -380,7 +397,7 @@ fn source_content(
             continue;
         }
         ensure_inside(source, &attachment.path)?;
-        let fingerprint = tree_fingerprint(&attachment.path)?;
+        let fingerprint = tree_fingerprint(&attachment.path, TreeCheck::Relocated(destination))?;
         if let Some((_, expected)) = &content {
             if expected != &fingerprint {
                 return Err(AppError::batch_target_changed(tr!(
@@ -411,10 +428,10 @@ fn comparable_hash(
     entry: &LockEntry,
 ) -> Result<String, AppError> {
     if version.is_none() && entry.source_type.eq_ignore_ascii_case("github") {
-        return crate::baseline::git_tree_hash(root)
+        return crate::baseline::full_git_tree_hash(root)
             .map_err(|error| AppError::batch_target_changed(error.to_string()));
     }
-    let version = version.unwrap_or(HashVersion::Legacy);
+    let version = version.unwrap_or(HashVersion::GlobalContent);
     match version.folder_hash(root) {
         Ok(hash) => Ok(hash),
         // The existing Project checker refuses paths it cannot sort like the
@@ -424,10 +441,19 @@ fn comparable_hash(
     }
 }
 
-fn ensure_inside(layout: &ScopeLayout, path: &Path) -> Result<(), AppError> {
+fn directory_is_reserved(lock: &crate::lock::ScopedLock, name: &str, directory: &str) -> bool {
+    let owner = lock.name_for_directory(directory);
+    owner != name && lock.contains(owner)
+}
+
+fn agent_copy_exists(catalog: &inventory::Catalog, name: &str, directory: &str) -> bool {
+    catalog.aggregates.contains_key(name) || catalog.aggregates.contains_key(directory)
+}
+
+fn ensure_inside(layout: &ScopeLayout, path: &Path) -> Result<PathBuf, AppError> {
     let physical_root = fs::canonicalize(&layout.root)
         .map_err(|error| AppError::path_invalid(error.to_string()))?;
-    project_path::lexical(&layout.root, path)
+    let facts = project_path::lexical(&layout.root, path)
         .and_then(|_| project_path::resolve(path, &physical_root, Existence::AllowMissing))
         .map_err(|error| {
             AppError::path_invalid(if layout.is_global() {
@@ -444,30 +470,36 @@ fn ensure_inside(layout: &ScopeLayout, path: &Path) -> Result<(), AppError> {
                 )
             })
         })?;
-    Ok(())
+    Ok(facts.into_target())
 }
 
-fn ensure_destination_paths(layout: &ScopeLayout) -> Result<(), AppError> {
-    ensure_inside(layout, &layout.canonical_dir)?;
-    ensure_lock_path(layout)?;
-    if layout.is_global()
-        && [&layout.canonical_dir, &layout.root.join(".agents")]
+fn destination_paths(
+    layout: &ScopeLayout,
+    source: &ScopeLayout,
+) -> Result<DestinationPaths, AppError> {
+    let canonical_dir = ensure_inside(layout, &layout.canonical_dir)?;
+    let lock_path = ensure_lock_path(layout)?;
+    if let Some(root) = source.project_root()
+        && [canonical_dir.as_path(), lock_path.as_path()]
             .iter()
-            .any(|dir| {
-                fs::symlink_metadata(dir).is_ok_and(|metadata| metadata.file_type().is_symlink())
-            })
+            .any(|path| path.starts_with(root))
     {
-        return Err(AppError::path_invalid(tr!("task.copy.global_store_link")));
+        return Err(AppError::path_invalid(tr!(
+            "task.copy.global_store_inside_source"
+        )));
     }
-    Ok(())
+    Ok(DestinationPaths {
+        canonical_dir,
+        lock_path,
+    })
 }
 
-fn ensure_lock_path(layout: &ScopeLayout) -> Result<(), AppError> {
-    ensure_inside(layout, &layout.lock_path)?;
+fn ensure_lock_path(layout: &ScopeLayout) -> Result<PathBuf, AppError> {
+    let physical = ensure_inside(layout, &layout.lock_path)?;
     if fs::symlink_metadata(&layout.lock_path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(AppError::path_invalid(tr!("task.copy.record_is_symlink")));
     }
-    Ok(())
+    Ok(physical)
 }
 
 fn identity(path: &Path) -> Result<String, AppError> {
@@ -488,7 +520,13 @@ fn identity(path: &Path) -> Result<String, AppError> {
     ))
 }
 
-fn tree_fingerprint(root: &Path) -> Result<String, AppError> {
+enum TreeCheck<'a> {
+    Existing,
+    Relocated(&'a Path),
+    Staged,
+}
+
+fn tree_fingerprint(root: &Path, check: TreeCheck<'_>) -> Result<String, AppError> {
     let physical =
         fs::canonicalize(root).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
     if !physical.is_dir() {
@@ -496,47 +534,68 @@ fn tree_fingerprint(root: &Path) -> Result<String, AppError> {
             "task.copy.skill_not_directory"
         )));
     }
+    let link_destination = match check {
+        TreeCheck::Existing => Some(physical.as_path()),
+        TreeCheck::Relocated(destination) => Some(destination),
+        // The bytes and link text must match the source. The final location
+        // is checked after promotion, where parent-relative links resolve.
+        TreeCheck::Staged => None,
+    };
     let mut hash = Sha256::new();
-    visit(&physical, &physical, &mut hash)
+    visit(&physical, &physical, link_destination, &mut hash)
         .map_err(|error| AppError::batch_target_changed(error.to_string()))?;
-    let entry = fs::read_to_string(physical.join("SKILL.md")).map_err(|e| {
-        AppError::batch_target_changed(tr!("task.copy.skill_md_read_failed", error = e))
-    })?;
-    if entry.trim().is_empty() {
-        return Err(AppError::batch_target_changed(tr!(
-            "task.copy.skill_md_empty"
-        )));
+    if link_destination.is_some() {
+        let entry = fs::read_to_string(physical.join("SKILL.md")).map_err(|e| {
+            AppError::batch_target_changed(tr!("task.copy.skill_md_read_failed", error = e))
+        })?;
+        if entry.trim().is_empty() {
+            return Err(AppError::batch_target_changed(tr!(
+                "task.copy.skill_md_empty"
+            )));
+        }
     }
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn visit(root: &Path, path: &Path, hash: &mut Sha256) -> std::io::Result<()> {
+fn visit(
+    root: &Path,
+    path: &Path,
+    link_destination: Option<&Path>,
+    hash: &mut Sha256,
+) -> std::io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
+    let relative = path.strip_prefix(root).unwrap();
     hash.update(format!(
         "{:?}|{:?}|{:?}",
-        path.strip_prefix(root).unwrap(),
+        relative,
         metadata.file_type(),
         metadata.permissions()
     ));
     if metadata.file_type().is_symlink() {
         let link = fs::read_link(path)?;
-        let resolved = fs::canonicalize(path);
-        let lexical = crate::security::normalize_absolute(&path.parent().unwrap().join(&link));
-        if link.is_absolute()
-            || !resolved.is_ok_and(|resolved| resolved.starts_with(root))
-            || lexical.is_none_or(|p| !p.starts_with(root))
-        {
-            return Err(std::io::Error::other(tr!(
-                "task.copy.link_invalid",
-                target = path.display()
-            )));
+        if let Some(destination) = link_destination {
+            let parent = relative.parent().unwrap();
+            let stays_inside = |base: &Path| {
+                crate::security::normalize_absolute(&base.join(parent).join(&link))
+                    .is_some_and(|target| target.starts_with(base))
+            };
+            if link.is_absolute()
+                || !fs::canonicalize(path).is_ok_and(|resolved| resolved.starts_with(root))
+                || !stays_inside(root)
+                || (destination != root && !link_resolves_in_copy(root, destination, parent, &link))
+            {
+                return Err(std::io::Error::other(tr!(
+                    "task.copy.link_invalid",
+                    target = path.display()
+                )));
+            }
         }
         hash.update(format!("{link:?}"));
     } else if metadata.is_dir() {
         let mut entries = fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
         entries.sort_by_key(|e| e.file_name());
         for entry in entries {
-            visit(root, &entry.path(), hash)?;
+            visit(root, &entry.path(), link_destination, hash)?;
         }
     } else if metadata.is_file() {
         hash.update(metadata.len().to_le_bytes());
@@ -555,6 +614,53 @@ fn visit(root: &Path, path: &Path, hash: &mut Sha256) -> std::io::Result<()> {
         )));
     }
     Ok(())
+}
+
+fn link_resolves_in_copy(root: &Path, destination: &Path, parent: &Path, link: &Path) -> bool {
+    // Resolve against the confirmed tree while the destination is still
+    // absent. A link may climb to an ancestor and re-enter the copy.
+    let mut current = destination.join(parent);
+    let mut pending: VecDeque<_> = link
+        .components()
+        .map(|part| part.as_os_str().to_owned())
+        .collect();
+    let mut links_followed = 0;
+    while let Some(part) = pending.pop_front() {
+        if part == "." {
+            continue;
+        }
+        if part == ".." {
+            current.pop();
+            continue;
+        }
+        current.push(part);
+        if destination.starts_with(&current) {
+            continue;
+        }
+        let Ok(relative) = current.strip_prefix(destination) else {
+            return false;
+        };
+        let backing = root.join(relative);
+        let Ok(metadata) = fs::symlink_metadata(&backing) else {
+            return false;
+        };
+        if metadata.file_type().is_symlink() {
+            let Ok(target) = fs::read_link(backing) else {
+                return false;
+            };
+            if target.is_absolute() || links_followed == 40 {
+                return false;
+            }
+            links_followed += 1;
+            current.pop();
+            for part in target.components().rev() {
+                pending.push_front(part.as_os_str().to_owned());
+            }
+        } else if !metadata.is_dir() && !pending.is_empty() {
+            return false;
+        }
+    }
+    current.starts_with(destination)
 }
 
 fn attachment(
@@ -613,20 +719,11 @@ pub fn verify(
     let registry = ProjectRegistry::new(paths.clone());
     let current = ScopeLayout::resolve_detected(paths, &registry, &copy.layout.scope)?;
     if current.root != copy.layout.root
-        || identity(&current.root)? != copy.root_identity
+        || !identity(&current.root).is_ok_and(|identity| identity == copy.root_identity)
         || current.project.as_ref().map(|p| &p.check_revision)
             != copy.layout.project.as_ref().map(|p| &p.check_revision)
     {
-        return Err(AppError::project_root_unavailable(
-            &tr!("task.copy.scope_project_label"),
-            &tr!("task.project_root_changed"),
-        ));
-    }
-    ensure_destination_paths(&current)?;
-    if project_hash_version(&current)? != copy.project_hash_version {
-        return Err(AppError::batch_target_changed(tr!(
-            "task.copy.lock_version_changed"
-        )));
+        return Err(destination_changed(&current, plan.preview.action));
     }
     let name = &target.target.name;
     let skill = copy
@@ -635,17 +732,31 @@ pub fn verify(
         .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.source_unavailable")))?;
     let source = ScopeLayout::resolve_detected(paths, &registry, &plan.preview.scope)?;
     if source.root != plan.root
-        || identity(&source.root)? != copy.source_root_identity
+        || !identity(&source.root).is_ok_and(|identity| identity == copy.source_root_identity)
         || source.project.as_ref().map(|p| &p.check_revision) != plan.project_revision.as_ref()
     {
+        if let Some(project) = &source.project {
+            return Err(AppError::project_root_unavailable(
+                &project.display_name,
+                tr!("task.project_root_changed"),
+            ));
+        }
         return Err(AppError::batch_target_changed(tr!(
             "task.copy.source_changed"
+        )));
+    }
+    if !destination_paths(&current, &source).is_ok_and(|paths| paths == copy.destination_paths) {
+        return Err(destination_changed(&current, plan.preview.action));
+    }
+    if project_hash_version(&current)? != copy.project_hash_version {
+        return Err(AppError::batch_target_changed(tr!(
+            "task.copy.lock_version_changed"
         )));
     }
     let located = source
         .locate(paths, name)?
         .ok_or_else(|| AppError::batch_target_changed(tr!("task.copy.skill_missing")))?;
-    let (source_path, content) = source_content(&source, &located)?;
+    let (source_path, content) = source_content(&source, &located, &skill.physical_destination)?;
     if located.lock_entry != target.lock_entry
         || source_path != skill.source
         || identity(&skill.source)? != skill.source_identity
@@ -656,7 +767,11 @@ pub fn verify(
         )));
     }
     let destination = &skill.destination;
-    ensure_inside(&current, destination)?;
+    if ensure_inside(&current, destination)? != skill.physical_destination {
+        return Err(AppError::batch_target_changed(tr!(
+            "task.copy.location_changed"
+        )));
+    }
     let lock = current.lock()?;
     let expected_entry = if published && !skill.existed {
         skill.entry.as_ref()
@@ -678,16 +793,18 @@ pub fn verify(
                 "task.copy.location_changed"
             )));
         }
-        if tree_fingerprint(destination)? != skill.content {
+        if tree_fingerprint(destination, TreeCheck::Existing)? != skill.content {
             return Err(AppError::batch_target_changed(tr!(
                 "task.copy.content_changed"
             )));
         }
     } else {
         let catalog = current.catalog(paths)?;
+        let directory = located.directory_name();
         if fs::symlink_metadata(destination).is_ok()
+            || directory_is_reserved(&catalog.lock, name, &directory)
             || inventory::locate_in_catalog(&catalog, name).is_some()
-            || (current.is_global() && catalog.aggregates.contains_key(name))
+            || (current.is_global() && agent_copy_exists(&catalog, name, &directory))
         {
             return Err(AppError::batch_target_changed(tr!(
                 "task.copy.target_appeared"
@@ -707,6 +824,14 @@ pub fn verify(
         }
     }
     Ok(current)
+}
+
+fn destination_changed(layout: &ScopeLayout, action: BatchAction) -> AppError {
+    let detail = tr!("task.copy.destination_store_changed");
+    match &layout.project {
+        Some(project) => AppError::project_root_unavailable(&project.display_name, detail),
+        None => AppError::task_internal(&action.label(), detail),
+    }
 }
 
 pub fn execute(
@@ -739,33 +864,23 @@ pub fn execute(
     )?;
     record(&snapshot.path);
     verify(paths, plan, target, false)?;
-    fs::create_dir_all(&layout.canonical_dir)
+    let destination_dir = &copy.destination_paths.canonical_dir;
+    let lock_path = &copy.destination_paths.lock_path;
+    fs::create_dir_all(destination_dir)
         .map_err(|e| AppError::agent_attach_failed(e.to_string()))?;
     let staged = tempfile::Builder::new()
         .prefix(".copy-")
-        .tempdir_in(&layout.canonical_dir)
+        .tempdir_in(destination_dir)
         .map_err(|e| AppError::agent_attach_failed(e.to_string()))?;
     copy_tree(&skill.source, staged.path())
         .map_err(|e| AppError::agent_attach_failed(e.to_string()))?;
-    if tree_fingerprint(staged.path())? != skill.content {
+    if tree_fingerprint(staged.path(), TreeCheck::Staged)? != skill.content {
         return Err(AppError::batch_target_changed(tr!(
             "task.copy.source_changed_during_copy"
         )));
     }
-    if let Some(entry) = &skill.entry {
-        let hash = comparable_hash(staged.path(), copy.project_hash_version, entry)?;
-        if hash != entry.skill_folder_hash {
-            return Err(AppError::batch_target_changed(tr!(
-                "task.copy.version_changed"
-            )));
-        }
-    }
+    let original_lock = read_lock_bytes(&layout, lock_path)?;
     verify(paths, plan, target, false)?;
-    let original_lock = match fs::read(&layout.lock_path) {
-        Ok(raw) => Some(raw),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(lock_read_error(&layout, error)),
-    };
     let bytes = skill
         .entry
         .as_ref()
@@ -775,19 +890,32 @@ pub fn execute(
     let baseline_path = baselines.baseline_path(name);
     let previous_baseline = fs::read(&baseline_path).ok();
     let destination = &skill.destination;
-    crate::fsutil::rename_directory_new(staged.path(), destination)
+    crate::fsutil::rename_directory_new(staged.path(), &skill.physical_destination)
         .map_err(|e| AppError::agent_attach_failed(e.to_string()))?;
     let mut lock_written = false;
     let mut baseline_written = false;
     let result = (|| {
-        ensure_lock_path(&layout)?;
-        if fs::read(&layout.lock_path).ok() != original_lock {
+        if let Some(entry) = &skill.entry {
+            let hash = comparable_hash(
+                &skill.physical_destination,
+                copy.project_hash_version,
+                entry,
+            )?;
+            if hash != entry.skill_folder_hash {
+                return Err(AppError::batch_target_changed(tr!(
+                    "task.copy.version_changed"
+                )));
+            }
+        }
+        if &ensure_lock_path(&layout)? != lock_path
+            || read_lock_bytes(&layout, lock_path)? != original_lock
+        {
             return Err(AppError::batch_target_changed(tr!(
                 "task.copy.record_changed_before_write"
             )));
         }
         if let Some(bytes) = &bytes {
-            crate::fsutil::write_atomic(&layout.lock_path, bytes)
+            crate::fsutil::write_atomic(lock_path, bytes)
                 .map_err(|error| lock_read_error(&layout, error))?;
             lock_written = true;
             baselines.record_from_dir(name, destination, true)?;
@@ -803,17 +931,20 @@ pub fn execute(
                     "task.copy.project_dir_changed"
                 )));
             }
-            ensure_lock_path(&layout)?;
-            ensure_inside(&layout, destination)?;
+            if &ensure_lock_path(&layout)? != lock_path
+                || ensure_inside(&layout, destination)? != skill.physical_destination
+            {
+                return Err(destination_changed(&layout, plan.preview.action));
+            }
             if lock_written {
-                if fs::read(&layout.lock_path).ok() != bytes {
+                if read_lock_bytes(&layout, lock_path)? != bytes {
                     return Err(AppError::batch_target_changed(tr!(
                         "task.copy.record_changed_keep"
                     )));
                 }
                 match &original_lock {
-                    Some(raw) => crate::fsutil::write_atomic(&layout.lock_path, raw),
-                    None => fs::remove_file(&layout.lock_path),
+                    Some(raw) => crate::fsutil::write_atomic(lock_path, raw),
+                    None => fs::remove_file(lock_path),
                 }
                 .map_err(|error| lock_read_error(&layout, error))?;
             }
@@ -826,7 +957,7 @@ pub fn execute(
                     AppError::task_internal(&tr!("task.copy.context_restore_baseline"), e)
                 })?;
             }
-            if tree_fingerprint(destination)? != skill.content {
+            if tree_fingerprint(destination, TreeCheck::Staged)? != skill.content {
                 return Err(AppError::batch_target_changed(tr!(
                     "task.copy.new_copy_changed"
                 )));
@@ -866,18 +997,27 @@ fn lock_with_copy(
     original: Option<&[u8]>,
     entry: &LockEntry,
 ) -> Result<Vec<u8>, AppError> {
-    let invalid = |error: serde_json::Error| {
+    let invalid = |detail: String| {
         if layout.is_global() {
-            AppError::lock_corrupt(error.to_string())
+            AppError::lock_corrupt(detail)
         } else {
-            AppError::project_lock_corrupt(error.to_string())
+            AppError::project_lock_corrupt(detail)
         }
     };
     let version = if layout.is_global() { 3 } else { 1 };
     let mut lock: serde_json::Value = match original {
-        Some(raw) => serde_json::from_slice(raw).map_err(invalid)?,
+        Some(raw) => serde_json::from_slice(raw).map_err(|error| invalid(error.to_string()))?,
         None => serde_json::json!({"version": version, "skills": {}}),
     };
+    let skills = lock
+        .get_mut("skills")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| invalid(tr!("lock.format.skills_not_object")))?;
+    if skills.contains_key(&entry.name) {
+        return Err(AppError::batch_target_changed(tr!(
+            "task.copy.record_changed"
+        )));
+    }
     let mut record = serde_json::json!({
         "source": entry.source, "sourceType": entry.source_type, "sourceUrl": entry.source_url,
         "ref": entry.reference, "skillPath": entry.skill_path,
@@ -892,8 +1032,16 @@ fn lock_with_copy(
     } else {
         record["computedHash"] = serde_json::json!(entry.skill_folder_hash);
     }
-    lock["skills"][&entry.name] = record;
-    serde_json::to_vec_pretty(&lock).map_err(invalid)
+    skills.insert(entry.name.clone(), record);
+    serde_json::to_vec_pretty(&lock).map_err(|error| invalid(error.to_string()))
+}
+
+fn read_lock_bytes(layout: &ScopeLayout, path: &Path) -> Result<Option<Vec<u8>>, AppError> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(lock_read_error(layout, error)),
+    }
 }
 
 fn lock_read_error(layout: &ScopeLayout, error: std::io::Error) -> AppError {
@@ -923,7 +1071,6 @@ fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
             )));
         }
     }
-    fs::set_permissions(destination, fs::metadata(source)?.permissions())?;
     fs::set_permissions(destination, fs::metadata(source)?.permissions())
 }
 

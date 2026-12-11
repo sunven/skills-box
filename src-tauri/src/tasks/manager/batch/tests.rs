@@ -733,7 +733,7 @@ async fn copy_to_global_publishes_an_unmanaged_project_agent_skill() {
     fs::create_dir_all(source.join("references")).unwrap();
     fs::write(source.join("SKILL.md"), "# Project review\n").unwrap();
     fs::write(source.join("references/checklist.md"), "Project checklist\n").unwrap();
-    std::os::unix::fs::symlink("checklist.md", source.join("references/latest.md")).unwrap();
+    std::os::unix::fs::symlink("../../review/references/checklist.md", source.join("references/latest.md")).unwrap();
     let scope = f.manager.inner.projects.add(root.to_str().unwrap()).unwrap().project.scope();
     let original_lock = fs::read(f.paths.lock_path()).unwrap();
     let request = serde_json::from_value(serde_json::json!({

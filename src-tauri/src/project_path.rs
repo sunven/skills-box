@@ -32,10 +32,19 @@ pub(crate) enum Existence {
 
 pub(crate) struct PathFacts {
     resolved: PathBuf,
+    missing: PathBuf,
     metadata: fs::Metadata,
 }
 
 impl PathFacts {
+    pub(crate) fn into_target(self) -> PathBuf {
+        if self.missing.as_os_str().is_empty() {
+            self.resolved
+        } else {
+            self.resolved.join(self.missing)
+        }
+    }
+
     pub fn is_dir(&self) -> bool {
         if self.metadata.file_type().is_symlink() {
             self.resolved.is_dir()
@@ -91,7 +100,15 @@ pub(crate) fn resolve(
     if !resolved.starts_with(physical_root) {
         return Err(PathError::PhysicalEscape(resolved));
     }
-    Ok(PathFacts { resolved, metadata })
+    let missing = path
+        .strip_prefix(ancestor)
+        .expect("resolved path ancestor")
+        .to_path_buf();
+    Ok(PathFacts {
+        resolved,
+        missing,
+        metadata,
+    })
 }
 
 /// Existing read paths require both lexical and physical containment. The

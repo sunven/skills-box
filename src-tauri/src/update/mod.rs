@@ -355,7 +355,7 @@ impl UpdateService {
                         name: target.name.clone(),
                         skill_path: target.skill_path.clone(),
                         lock_hash: target.lock_hash.clone(),
-                        hash_version: content_hash::HashVersion::Legacy,
+                        hash_version: content_hash::HashVersion::GlobalContent,
                     },
                     &acquired.archive,
                 );
@@ -1079,6 +1079,7 @@ mod tests {
             ));
             for (path, content) in [
                 ("root/current/SKILL.md", b"current".as_slice()),
+                ("root/current/references/清单.md", "你好\n".as_bytes()),
                 ("root/changed/SKILL.md", b"changed".as_slice()),
             ] {
                 let mut header = tar::Header::new_gnu();
@@ -1099,13 +1100,13 @@ mod tests {
     async fn mixed_github_and_git_sources_check_cache_and_isolate_failures() {
         let fixture = Fixture::new();
         let source = "https://cnb.cool/cnb/skills/cnb-skill.git";
-        let current_hash =
-            content_hash::hash_entries(vec![("SKILL.md".into(), b"current".to_vec())]).unwrap();
+        // The CLI's localeCompare order places references before SKILL.md.
+        let current_hash = "88e09d9639e8f330cef46ddb6c1d078bd17f4e999d2fa49985e37417ca202d0f";
         std::fs::write(fixture.paths.lock_path(), serde_json::json!({"version": 3, "skills": {
             "github": LockSpec::github("github", "acme/skills", None, "skills/alpha/SKILL.md", ALPHA_TREE).to_json(),
-            "current": git_entry(source, "current/SKILL.md", &current_hash),
-            "changed": git_entry(source, "changed/SKILL.md", &current_hash),
-            "missing": git_entry(source, "missing/SKILL.md", &current_hash),
+            "current": git_entry(source, "current/SKILL.md", current_hash),
+            "changed": git_entry(source, "changed/SKILL.md", current_hash),
+            "missing": git_entry(source, "missing/SKILL.md", current_hash),
         }}).to_string()).unwrap();
         let github = Arc::new(FakeGitHub::default().with_tree("acme/skills", None, fixture_tree()));
         let archive = Arc::new(ContentClient::default());
