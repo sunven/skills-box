@@ -437,6 +437,7 @@ describe("anomaly banner and modal", () => {
     expect(banner).toHaveTextContent("1 条 stale lock");
     expect(banner).toHaveTextContent("1 个未受管");
     expect(banner).toHaveTextContent("1 个断链");
+    expect(banner).not.toHaveTextContent("路径逃逸");
     expect(screen.queryByText("ghost")).not.toBeInTheDocument();
 
     banner.focus();

@@ -49,6 +49,10 @@ const CATEGORIES: readonly CategoryKey[] = [
   "checkFailed",
 ];
 
+function categoriesWithFindings(anomalies: AnomalyView) {
+  return CATEGORIES.filter((category) => anomalies[category].count > 0);
+}
+
 interface AnomalyBannerProps {
   anomalies: AnomalyView;
   onOpen: () => void;
@@ -62,7 +66,7 @@ export function AnomalyBanner({ anomalies, onOpen }: AnomalyBannerProps) {
       type="button"
       onClick={onOpen}
       className="anomaly-strip"
-      aria-label={t("anomaly.bannerAria", { num: anomalies.total })}
+      aria-label={t("anomaly.bannerAria", { count: anomalies.total })}
     >
       <AlertTriangle
         className="size-4 shrink-0 self-start"
@@ -70,18 +74,15 @@ export function AnomalyBanner({ anomalies, onOpen }: AnomalyBannerProps) {
       />
       <span className="min-w-0 flex-1">
         <strong className="font-medium">
-          {t("anomaly.bannerTitle", { num: anomalies.total })}
+          {t("anomaly.bannerTitle", { count: anomalies.total })}
         </strong>
         <span className="text-warning/90">
-          {t("anomaly.bannerDetail", {
-            stale: anomalies.stale.count,
-            unmanaged: anomalies.unmanaged.count,
-            broken: anomalies.broken.count,
-            modified: anomalies.modified.count,
-            escape: anomalies.escape.count,
-            pathMissing: anomalies.pathMissing.count,
-            checkFailed: anomalies.checkFailed.count,
-          })}
+          {categoriesWithFindings(anomalies).map((category) => (
+            <Fragment key={category}>
+              {" · "}
+              {t(`anomaly.${category}.count`, { count: anomalies[category].count })}
+            </Fragment>
+          ))}
         </span>
       </span>
       <span className="link">{t("anomaly.viewLink")}</span>
@@ -156,9 +157,7 @@ export function AnomalyDialog({ anomalies, open, onClose, onProcessStale, onProc
 
   if (!open) return null;
 
-  const active = CATEGORIES.filter(
-    (category) => anomalies[category].count > 0,
-  );
+  const active = categoriesWithFindings(anomalies);
   const clean = CATEGORIES.filter(
     (category) => anomalies[category].count === 0,
   );

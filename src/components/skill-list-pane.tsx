@@ -288,7 +288,7 @@ export function SkillListPane({
         </div>
         <div className="view-switch" role="group" aria-label={tApp("list.viewGroup")}>
           <Button
-            variant={viewMode === "list" ? "default" : "ghost"}
+            variant="ghost"
             size="sm"
             aria-pressed={viewMode === "list"}
             data-testid="skill-view-list"
@@ -299,7 +299,7 @@ export function SkillListPane({
             {tApp("list.viewList")}
           </Button>
           <Button
-            variant={viewMode === "matrix" ? "default" : "ghost"}
+            variant="ghost"
             size="sm"
             aria-pressed={viewMode === "matrix"}
             data-testid="skill-view-matrix"
@@ -362,6 +362,7 @@ export function SkillListPane({
           ))}
         </select>
         <div className="toolbar-summary">
+          <CanvasSummary {...summary} />
           {availableDiscoveryCount > 0 ? (
             <Button
               variant="outline"
@@ -373,10 +374,9 @@ export function SkillListPane({
               {tApp("list.availableCount", { num: availableDiscoveryCount })}
             </Button>
           ) : null}
-          <CanvasSummary {...summary} />
           <Button
             type="button"
-            variant={updateCandidateCount ? "default" : "outline"}
+            variant="outline"
             size="sm"
             disabled={actionsDisabled || updateCandidateCount === null}
             onClick={onUpdateAll}
