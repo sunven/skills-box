@@ -75,8 +75,6 @@ export const app = {
     source: "来源",
     allSources: "全部来源",
     noSources: "暂无来源",
-    envTitle: "运行环境",
-    envRecheck: "重新检测环境",
   },
   projectHeader: {
     overviewAria: "项目概览",

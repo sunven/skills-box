@@ -79,7 +79,9 @@ describe("exit protection", () => {
   it("shows the risk dialog when Rust vetoes a close during a mutation", async () => {
     mockCommands(healthyReport());
     renderApp();
-    expect(await screen.findByText("环境正常")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+    );
 
     act(() => lifecycle.handler?.(activeMutation));
 
@@ -97,7 +99,9 @@ describe("exit protection", () => {
   it("confirms the exit through the quit_app command", async () => {
     const backend = mockCommands(healthyReport());
     renderApp();
-    expect(await screen.findByText("环境正常")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+    );
     act(() => lifecycle.handler?.(activeMutation));
 
     fireEvent.click(await screen.findByRole("button", { name: "确认退出" }));
@@ -109,7 +113,9 @@ describe("exit protection", () => {
   it("continue waiting closes the dialog without invoking quit_app", async () => {
     const backend = mockCommands(healthyReport());
     renderApp();
-    expect(await screen.findByText("环境正常")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+    );
     act(() => lifecycle.handler?.(activeMutation));
 
     fireEvent.click(
@@ -152,7 +158,9 @@ describe("interrupted mutation warning", () => {
       }),
     );
     renderApp();
-    expect(await screen.findByText("环境正常")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+    );
     expect(screen.queryByTestId("interrupted-banner")).toBeNull();
   });
 

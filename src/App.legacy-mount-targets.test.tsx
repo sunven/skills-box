@@ -155,7 +155,9 @@ describe("legacy Codex directory is not a new mount target", () => {
         environment: healthyReport({ agents: [...healthyReport().agents, legacyDetected] }),
       },
     });
-    await screen.findByText("环境正常");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+    );
     fireEvent.click(screen.getByRole("button", { name: "安装 skill" }));
     const dialog = await screen.findByTestId("install-wizard");
     fireEvent.change(within(dialog).getByLabelText("仓库来源"), {

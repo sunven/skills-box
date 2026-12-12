@@ -74,7 +74,9 @@ function setup(snapshot: InventorySnapshot): ExecState {
 }
 
 async function openWizard(): Promise<HTMLElement> {
-  await screen.findByText("环境正常");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+  );
   fireEvent.click(screen.getByRole("button", { name: "安装 skill" }));
   return screen.findByTestId("install-wizard");
 }

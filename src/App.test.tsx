@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import App from "./App";
@@ -34,17 +34,8 @@ describe("app shell", () => {
     mockEnvironment(healthyReport());
     renderApp();
 
-    expect(await screen.findByText("环境正常")).toBeInTheDocument();
-    expect(screen.getByText("PATH · nvm")).toBeInTheDocument();
-    expect(screen.getByText("Node v24.15.0")).toBeInTheDocument();
-    expect(screen.getByText("npx 11.12.1")).toBeInTheDocument();
-    expect(screen.getByText("git 2.54.0")).toBeInTheDocument();
-    expect(screen.getByText("skills 1.7.4")).toBeInTheDocument();
-    expect(screen.getByText("Agents 2")).toBeInTheDocument();
-    expect(screen.getByText("Lock v3 · 61 条")).toBeInTheDocument();
-
-    expect(screen.getByRole("heading", { name: "筛选" })).toBeInTheDocument();
     expect(await screen.findByText("暂无 skill")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "筛选" })).toBeInTheDocument();
     // The detail drawer stays closed until a skill is selected.
     expect(
       screen.queryByRole("complementary", { name: "详情" }),
@@ -52,9 +43,11 @@ describe("app shell", () => {
     expect(screen.getByRole("combobox", { name: "Agent 筛选" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: /Claude Code/ })).toBeInTheDocument();
 
-    expect(
-      screen.getByRole("button", { name: "安装 skill" }),
-    ).toBeEnabled();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "安装 skill" }),
+      ).toBeEnabled(),
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText(/Welcome to Tauri/)).not.toBeInTheDocument();
   });
@@ -169,7 +162,11 @@ describe("app shell", () => {
       within(banner).getByRole("button", { name: "重新检测" }),
     );
 
-    expect(await screen.findByText("环境正常")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "安装 skill" }),
+      ).toBeEnabled(),
+    );
     const payloads = backend.callsOf(API_COMMANDS.getEnvironment);
     expect(payloads).toHaveLength(2);
     expect(payloads[0]?.payload.refresh).toBe(false);

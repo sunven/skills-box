@@ -42,7 +42,9 @@ function setup(options: SetupOptions = {}): MockState {
 }
 
 async function openWizard(): Promise<HTMLElement> {
-  await screen.findByText("环境正常");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "安装 skill" })).toBeEnabled(),
+  );
   const opener = screen.getByRole("button", { name: "安装 skill" });
   opener.focus();
   fireEvent.click(opener);

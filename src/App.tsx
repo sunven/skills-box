@@ -677,11 +677,6 @@ function App() {
                 totalSkills={view.totalSkills}
                 activeSource={source}
                 onSourceChange={handleSourceChange}
-                report={report}
-                envLoading={environment.isPending}
-                envError={environment.isError}
-                rechecking={recheck.isPending}
-                onRecheck={handleRecheck}
                 onClose={() => setFiltersOpen(false)}
               />
             </div>

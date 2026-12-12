@@ -1,22 +1,13 @@
-import { RotateCcw, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./ui/button";
-import { EnvironmentBadge } from "./environment-badge";
-import { EnvironmentMetrics } from "./environment-metrics";
-import { cn } from "../lib/utils";
 import type { SourceOption } from "../lib/inventory-view";
-import type { EnvReport } from "../lib/types";
 
 interface FilterSidebarProps {
   sources: SourceOption[];
   totalSkills: number;
   activeSource: string;
   onSourceChange: (value: string) => void;
-  report?: EnvReport;
-  envLoading: boolean;
-  envError: boolean;
-  rechecking: boolean;
-  onRecheck: () => void;
   onClose?: () => void;
 }
 
@@ -54,11 +45,6 @@ export function FilterSidebar({
   totalSkills,
   activeSource,
   onSourceChange,
-  report,
-  envLoading,
-  envError,
-  rechecking,
-  onRecheck,
   onClose,
 }: FilterSidebarProps) {
   const { t } = useTranslation("app");
@@ -106,34 +92,6 @@ export function FilterSidebar({
             })
           )}
         </section>
-      </div>
-
-      <div className="rail-foot">
-        <div className="rail-foot-head">
-          <span className="rail-foot-title">{t("filter.envTitle")}</span>
-          <div className="flex items-center gap-1">
-            <EnvironmentBadge
-              report={report}
-              isLoading={envLoading}
-              isError={envError}
-            />
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-6"
-              onClick={onRecheck}
-              disabled={rechecking}
-              aria-label={t("filter.envRecheck")}
-              title={t("filter.envRecheck")}
-            >
-              <RotateCcw
-                className={cn("size-4", rechecking && "animate-spin")}
-                aria-hidden="true"
-              />
-            </Button>
-          </div>
-        </div>
-        <EnvironmentMetrics report={report} />
       </div>
     </aside>
   );

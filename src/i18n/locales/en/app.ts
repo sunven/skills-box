@@ -78,8 +78,6 @@ export const app = {
     source: "Source",
     allSources: "All sources",
     noSources: "No sources",
-    envTitle: "Runtime environment",
-    envRecheck: "Re-check the environment",
   },
   projectHeader: {
     overviewAria: "Project overview",
