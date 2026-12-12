@@ -1032,8 +1032,6 @@
   color: var(--foreground);
   text-align: left;
   transition: background-color 120ms var(--ease-out);
-  content-visibility: auto;
-  contain-intrinsic-size: 0 64px;
 }
 
 .skill-row.skill-grid {
