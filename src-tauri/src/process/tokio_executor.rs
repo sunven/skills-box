@@ -141,7 +141,13 @@ impl ProcessExecutor for TokioExecutor {
         };
 
         let (status, stdout, stderr) = match outcome {
-            WaitOutcome::Exited(status, stdout, stderr) => (status, stdout, stderr),
+            WaitOutcome::Exited(status, stdout, stderr) => {
+                // The leader is done, but a descendant that closed its pipes
+                // can still be running. Nothing may outlive the command we
+                // reported as finished, so clear the group.
+                terminate_group(pid, libc::SIGKILL);
+                (status, stdout, stderr)
+            }
             WaitOutcome::Cancelled => {
                 stop_child(&mut child, pid).await;
                 return Err(ExecError::Cancelled);

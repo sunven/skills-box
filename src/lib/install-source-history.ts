@@ -1,4 +1,5 @@
 const STORAGE_KEY = "skills-box.install-source-history";
+const MAX_ENTRIES = 20;
 
 export function readInstallSourceHistory(): string[] {
   try {
@@ -16,7 +17,7 @@ export function rememberInstallSource(source: string): string[] {
   const value = source.trim();
   const history = readInstallSourceHistory();
   if (!value) return history;
-  const next = [value, ...history.filter((entry) => entry !== value)];
+  const next = [value, ...history.filter((entry) => entry !== value)].slice(0, MAX_ENTRIES);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {

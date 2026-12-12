@@ -99,7 +99,12 @@ impl Service {
         context: ResolvedContext,
     ) -> Result<Observation, String> {
         let version = rt.version()?;
-        let key = contracts::context_key(rt, &version, context.target.layer);
+        let key = contracts::context_key(
+            rt,
+            &version,
+            context.target.layer,
+            context.project_root.as_deref(),
+        );
         let contract = self
             .0
             .contracts
@@ -260,7 +265,7 @@ impl Service {
             let output = before.execute(&rt, &preview.request);
             record.phase = "verifying".into();
             let record_error = service.write_record(&record).err();
-            let mut after = service.observe_context(&rt, context);
+            let mut after = service.observe_context(&rt, context.clone());
             let contract_changed = output.as_ref().is_ok_and(|out| {
                 out.success
                     && (!out.response_accepted
@@ -279,7 +284,12 @@ impl Service {
                     tr!("native.page.outcome_check_compat")
                 }.to_string();
                 if let Ok(mut cache) = service.0.contracts.lock() {
-                    let key = contracts::context_key(&rt, &before.snapshot.version, preview.request.context.layer);
+                    let key = contracts::context_key(
+                        &rt,
+                        &before.snapshot.version,
+                        preview.request.context.layer,
+                        context.project_root.as_deref(),
+                    );
                     let contract = cache
                         .entry(key)
                         .or_insert_with(|| rt.host.defaults());

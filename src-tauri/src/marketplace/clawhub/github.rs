@@ -188,15 +188,24 @@ fn extract_and_verify(
                 tr!("clawhub.github.uncompressed_too_large"),
             ));
         }
-        entries.insert(
-            normalized.clone(),
-            EntryPlan {
-                index,
-                path: normalized,
-                size,
-                exec_bits: file.unix_mode().unwrap_or(0) & 0o111,
-            },
-        );
+        // Two entries that normalize to the same path would silently drop one
+        // of them, and the content hash would describe the survivor only.
+        if entries
+            .insert(
+                normalized.clone(),
+                EntryPlan {
+                    index,
+                    path: normalized,
+                    size,
+                    exec_bits: file.unix_mode().unwrap_or(0) & 0o111,
+                },
+            )
+            .is_some()
+        {
+            return Err(AppError::clawhub_package_invalid(
+                tr!("clawhub.github.duplicate_path"),
+            ));
+        }
     }
     let entries = strip_common_root(entries);
     let root_prefix = if reference.path.is_empty() {

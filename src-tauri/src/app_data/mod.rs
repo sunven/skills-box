@@ -343,6 +343,13 @@ fn scan(paths: &AppPaths) -> Result<Scan, AppError> {
                     );
                 }
             }
+            // Written by every MCP configuration write and never pruned. Each
+            // token directory is one restorable snapshot, so it is a backup.
+            "mcp-backups" if real_dir(&path) => {
+                for child in children(&path, &mut scan.report.warnings) {
+                    add_entry(&mut scan, paths, child, Category::Backups, None);
+                }
+            }
             "settings.json" | "agents.json" | "projects.json" | "discovery.json"
             | "update-check.json" | "skill-auto-update.json" | "baselines" | "runtime"
             | "cli-cwd" => {

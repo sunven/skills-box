@@ -67,6 +67,32 @@ pub fn object_sha(kind: &[u8], body: &[u8]) -> [u8; 20] {
     hasher.finalize().into()
 }
 
+/// The same SHA as [`object_sha`] for one blob, without holding the file in
+/// memory. `len` must be the file's current size; a file that changes while it
+/// is read is an error rather than a wrong hash.
+pub fn blob_sha_streaming(path: &std::path::Path, len: u64) -> std::io::Result<[u8; 20]> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let mut hasher = Sha1::new();
+    hasher.update(b"blob ");
+    hasher.update(len.to_string().as_bytes());
+    hasher.update([0]);
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total = 0u64;
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        total += read as u64;
+    }
+    if total != len {
+        return Err(std::io::Error::other("file changed while hashing"));
+    }
+    Ok(hasher.finalize().into())
+}
+
 pub fn hex(bytes: &[u8]) -> String {
     let mut output = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

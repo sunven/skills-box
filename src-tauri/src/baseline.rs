@@ -397,7 +397,6 @@ fn hash_git_tree(dir: &Path, ignore: fn(&str, bool) -> bool) -> io::Result<Optio
             }
         } else if file_type.is_file() {
             let metadata = entry.metadata()?;
-            let contents = fs::read(&child)?;
             let mode = if metadata.permissions().mode() & 0o111 != 0 {
                 GitMode::Executable
             } else {
@@ -406,7 +405,7 @@ fn hash_git_tree(dir: &Path, ignore: fn(&str, bool) -> bool) -> io::Result<Optio
             entries.push(GitTreeEntry::new(
                 name_bytes,
                 mode,
-                git_tree::object_sha(b"blob", &contents),
+                git_tree::blob_sha_streaming(&child, metadata.len())?,
             ));
         }
     }

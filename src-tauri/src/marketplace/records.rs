@@ -200,7 +200,7 @@ impl Records {
             .map_err(|e| AppError::lock_read_failed(e.to_string()))?;
         let bytes =
             serde_json::to_vec_pretty(self).map_err(|e| AppError::lock_corrupt(e.to_string()))?;
-        crate::fsutil::write_atomic(&file, &bytes)
+        crate::fsutil::write_atomic_durable(&file, &bytes)
             .map_err(|e| AppError::lock_read_failed(e.to_string()))
     }
     pub fn remove(lock: &Path, name: &str) -> Result<(), AppError> {

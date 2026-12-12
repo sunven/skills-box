@@ -13,12 +13,15 @@ export interface CliCommandRecord {
   context: { origin: "task" | "environment" | "discovery" | "update-preview"; scope: ScopeId; taskId: string | null; source: string | null };
 }
 export const cliCommandsQueryKey = ["cli-commands"] as const;
+/** Session records are never dropped by the merge, so bound them here. */
+const MAX_RECORDS = 200;
 export function mergeCommandRecord(records: CliCommandRecord[], record: CliCommandRecord): CliCommandRecord[] {
   const previous = records.find((old) => old.id === record.id);
   // A snapshot or delayed event must never undo a terminal status.
   if (previous && previous.status !== "running" && record.status === "running") return records;
   if (record.context.origin !== "task" && records.some((old) =>
     JSON.stringify(old.context) === JSON.stringify(record.context) && old.startedAt > record.startedAt)) return records;
-  return [...records.filter((old) => old.id !== record.id &&
+  const next = [...records.filter((old) => old.id !== record.id &&
     (record.context.origin === "task" || JSON.stringify(old.context) !== JSON.stringify(record.context))), record];
+  return next.length > MAX_RECORDS ? next.slice(next.length - MAX_RECORDS) : next;
 }

@@ -40,6 +40,9 @@ export function useCliCommandPreview(scope: ScopeId, request: CliCommandRequest 
     queryFn: () => previewCliCommands(scope, request!),
     enabled: request !== null,
     staleTime: 0,
+    // The key contains the whole request, so every distinct source or agent
+    // selection would otherwise stay cached for the whole session.
+    gcTime: 60_000,
     retry: false,
     refetchOnWindowFocus: false,
   });

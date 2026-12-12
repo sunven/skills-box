@@ -316,18 +316,31 @@ impl TaskManager {
             .shutting_down
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.cancel_all_tasks();
-        loop {
+        // The same six-second budget as standalone shutdown. Without it a
+        // writer that cannot be cancelled keeps the process alive for the full
+        // 15-minute CLI timeout after the window has already closed.
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
+        let settled = loop {
+            if !self.has_running_mutation() {
+                break true;
+            }
             let notified = self.inner.finished_notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             if !self.has_running_mutation() {
-                break;
+                break true;
             }
-            notified.await;
-        }
+            tokio::select! {
+                _ = notified => {}
+                _ = tokio::time::sleep_until(deadline) => break false,
+            }
+        };
         // Unlike forced standalone shutdown, the current batch writer and its
         // verification have settled. Do not report a graceful stop as a crash.
-        self.inner.marker.clear();
+        // A timed-out writer may still be mid-flight, so keep the marker then.
+        if settled {
+            let _ = self.inner.marker.clear();
+        }
     }
 }
 

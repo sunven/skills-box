@@ -43,7 +43,7 @@ export function formatEpochDateTime(value: number | null): string {
  * contract split as `formatEpochDateTime`.
  */
 export function formatEpochMs(value: number | null): string {
-  if (!value) return "—";
+  if (value == null) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
   return date.toISOString().slice(0, 10);

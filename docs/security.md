@@ -93,12 +93,17 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'
 
 ## CLI process boundary
 
-- No shell is used. `TokioExecutor` spawns `Command::new(program).args(...)`
-  with `env_clear()` and a minimal allowlist, `stdin(Stdio::null())`, and a
-  dedicated process group so cancel/timeout can `SIGTERM` then `SIGKILL` the
-  whole npx → npm → git tree. The deadline and cancellation cover output
-  collection as well as the direct child, including descendants that retain
-  output pipes after that child exits.
+- No shell is used to run a product command. `TokioExecutor` spawns
+  `Command::new(program).args(...)` with `env_clear()` and a minimal allowlist,
+  `stdin(Stdio::null())`, and a dedicated process group so cancel/timeout can
+  `SIGTERM` then `SIGKILL` the whole npx → npm → git tree. The deadline and
+  cancellation cover output collection as well as the direct child, including
+  descendants that retain output pipes after that child exits. The group is
+  also cleared after a successful exit, so a descendant that closed its pipes
+  cannot outlive the command the app reported as finished.
+- The one shell the app does spawn is the **read-only PATH probe**
+  (`<shell> -ilc 'printf … "$PATH"'`, see the login-shell note below). It runs
+  no product command and interpolates no user value.
 - Sources, skill names, agent ids, `skillId` and app-data kinds are validated
   server-side. The renderer sends only semantic values (`source`, skill ids,
   agent ids, `taskId`, app-data `kind`, an https URL); **paths never cross IPC
@@ -131,7 +136,9 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'
 
 - Rust owns the shared settings service. Saved credentials take precedence
   over the application's inherited `GITHUB_TOKEN`, followed by anonymous
-  access. The startup environment is captured once without executing a shell.
+  access. The startup environment is captured with `std::env`, without a
+  shell; the login-shell PATH probe described above is the only shell the app
+  runs, and it never sees a credential.
 - Settings reads, saves and deletions return only presence flags and the
   effective credential source. Token drafts cross IPC only when saved; they
   are not retained in frontend query/mutation caches, localStorage, debug
@@ -146,8 +153,14 @@ object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'
 - Authentication is attached per request, solely to `api.github.com`, for
   Trees API, commit lookup, and `/rate_limit`. The Authorization header is
   marked sensitive, API redirects are disabled, and error bodies are redacted.
-  Codeload uses a separate uncredentialed transport; Git and CLI child
-  environments continue to exclude `GITHUB_TOKEN` and `GH_TOKEN`.
+  Codeload uses a separate uncredentialed transport that is HTTPS-only and
+  follows redirects only to `codeload.github.com` and `github.com`; Git and CLI
+  child environments continue to exclude `GITHUB_TOKEN` and `GH_TOKEN`.
+- Native plugin hosts (`claude`, `codex`) and the MCP servers they start run
+  with `env_clear()` plus a small explicit set: the discovered `PATH`, `HOME`,
+  `PWD`, the host config directory, `USER`, `LOGNAME`, `TMPDIR` and the locale
+  variables. They never inherit the app's environment, so the saved token, the
+  SSH agent socket, proxy settings and `NODE_OPTIONS` do not reach them.
 - HTTP 401 reports invalid/expired credentials without retrying another
   token. Authentication tests and settings operations require no new
   renderer permissions or remote CSP origins.
@@ -164,13 +177,19 @@ in debug builds:
   `TokioExecutor`, preserving timeout and process-group cancellation. Release
   builds compile the check out (`cfg!(debug_assertions)` is false).
 - **`/bin/sh` exception:** the fake-CLI rewrite is the only place a shell is
-  spawned (`/bin/sh -c <fixed script>`), and it exists solely in debug builds
-  and only for skills CLI invocations such as `skills@latest`. Node/git probes, every
-  production mutation and every other command are never shell-wrapped. The
-  script text is a fixed constant selected by the env value; no user, source,
-  skill name or path is interpolated into it. Release builds cannot reach
-  `apply_fake_cli` with `debug = false`, so the release binary has no shell
-  execution path.
+  spawned for a product command (`/bin/sh -c <fixed script>`), and it exists
+  solely in debug builds and only for skills CLI invocations such as
+  `skills@latest`. Node/git probes, every production mutation and every other
+  command are never shell-wrapped. The script text is a fixed constant selected
+  by the env value; no user, source, skill name or path is interpolated into it.
+  Release builds cannot reach `apply_fake_cli` with `debug = false`, so the
+  release binary has no shell execution path for a product command.
+- **Login-shell PATH probe:** `EnvResolver` and the native-plugin host
+  discovery each run `<shell> -ilc 'printf … "$PATH"'` in release builds to
+  learn the user's PATH. The shell is `SHELL` only when it is `/bin/zsh` or
+  `/bin/bash`; any other value falls back to `/bin/zsh`. Only absolute PATH
+  entries are kept, so a relative entry in a shell profile cannot make a child
+  resolve `node` or `git` inside the directory a command runs in.
 
 
 ## Source discovery

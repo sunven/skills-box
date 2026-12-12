@@ -80,9 +80,7 @@ impl SearchEnv {
                 PathBuf::from("/usr/local/bin/node"),
                 PathBuf::from("/usr/bin/node"),
             ],
-            login_shell: non_empty(vars, "SHELL")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/bin/zsh")),
+            login_shell: crate::env::login_shell_from(non_empty(vars, "SHELL")),
             git_candidates: vec![
                 PathBuf::from("/opt/homebrew/bin/git"),
                 PathBuf::from("/usr/local/bin/git"),
@@ -1031,6 +1029,21 @@ pub fn capture_process_env() -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The only shells the PATH probe may run. The probe executes the shell with
+/// `-ilc`, so an arbitrary `SHELL` value would be an arbitrary-program-execution
+/// primitive at startup. Anything else falls back to the default shell.
+///
+/// Only the two real macOS login shells are listed: `-ilc` needs an
+/// interactive login shell, which a POSIX-mode shell does not provide.
+pub fn login_shell_from(value: Option<&str>) -> PathBuf {
+    const ALLOWED: [&str; 2] = ["/bin/zsh", "/bin/bash"];
+    value
+        .map(str::trim)
+        .filter(|shell| ALLOWED.contains(shell))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/bin/zsh"))
+}
+
 /// `SKILLS_BOX_NODE` is a debug-only override, mirroring `SKILLS_BOX_ROOT`.
 pub fn node_override_from_env(vars: &BTreeMap<String, String>, debug: bool) -> Option<PathBuf> {
     if !debug {
@@ -1125,10 +1138,14 @@ fn parse_login_path(raw: &str) -> Option<Vec<PathBuf>> {
         line.split_once("__SKILLS_BOX_PATH__")
             .map(|(_, path)| path.trim())
     })?;
+    // A relative entry would resolve against whatever directory a command
+    // runs in — the registered project root for project installs — so a shell
+    // profile could make the app run a `node` or `git` from inside that repo.
     let mut dirs: Vec<PathBuf> = value
         .split(':')
         .filter(|part| !part.is_empty())
         .map(PathBuf::from)
+        .filter(|part| part.is_absolute())
         .collect();
     dedupe_paths(&mut dirs);
     Some(dirs)

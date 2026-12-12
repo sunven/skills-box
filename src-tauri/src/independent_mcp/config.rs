@@ -316,6 +316,51 @@ impl Configuration {
             )?;
             after_files.insert(path, Some(bytes));
         }
+        // A removal can strand the name in `projects.<root>.disabledMcpServers`.
+        // Claude Code then disables a later same-named server with no visible
+        // reason, so drop the entry once no layer still defines the name.
+        if self.host == Host::Claude {
+            if let Some(root) = self.project_root.clone() {
+                let project_key = root.to_string_lossy().into_owned();
+                let removed: Vec<(Layer, &str)> = changes
+                    .iter()
+                    .filter(|change| change.definition.is_none() && change.enabled.is_none())
+                    .map(|change| (change.layer, change.name.as_str()))
+                    .collect();
+                let stale: Vec<&str> = removed
+                    .iter()
+                    .map(|(_, name)| *name)
+                    .filter(|name| {
+                        !before.entries.iter().any(|entry| {
+                            entry.name == *name
+                                && !removed.contains(&(entry.layer, entry.name.as_str()))
+                        })
+                    })
+                    .collect();
+                if !stale.is_empty() {
+                    let mut user = self
+                        .parse(after_files.get(&self.user_file).and_then(Option::as_deref))?;
+                    let original = user.clone();
+                    let kept = user["projects"][project_key.as_str()]["disabledMcpServers"]
+                        .as_array_mut()
+                        .is_some_and(|disabled| {
+                            let before_len = disabled.len();
+                            disabled.retain(|name| {
+                                name.as_str().is_none_or(|name| !stale.contains(&name))
+                            });
+                            disabled.len() != before_len
+                        });
+                    if kept {
+                        let bytes = self.encode(
+                            after_files.get(&self.user_file).and_then(Option::as_deref),
+                            &original,
+                            &user,
+                        )?;
+                        after_files.insert(self.user_file.clone(), Some(bytes));
+                    }
+                }
+            }
+        }
         let after = self.snapshot(&after_files)?;
         if self.host == Host::Codex && self.project_root.is_some() {
             for change in &changes {
@@ -406,19 +451,49 @@ impl Configuration {
         if self.read()?.fingerprint != plan.before.fingerprint {
             return Err(tr!("mcp.config.changed_during_backup").into());
         }
+        let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
         for (path, old, bytes) in &plan.writes {
-            if read_bytes(path)? != *old {
-                return Err(tr!("mcp.config.changed_during_backup_reload").into());
-            }
-            write(path, bytes)
-                .map_err(|e| tr!("mcp.config.write_failed", path = path.display(), error = e))?;
-            let actual = read_bytes(path)?;
-            if self.parse(actual.as_deref())? != self.parse(Some(bytes))? {
-                return Err(tr!("mcp.config.post_write_mismatch").into());
+            let outcome = self.apply_one(path, old, bytes, &mut write);
+            match outcome {
+                Ok(()) => applied.push((path.clone(), old.clone())),
+                Err(error) => {
+                    // A half-applied config is worse than a failed operation,
+                    // so put back everything this apply already changed.
+                    for (done, previous) in applied.iter().rev() {
+                        match previous {
+                            Some(previous) => {
+                                let _ = write(done, previous);
+                            }
+                            None => {
+                                let _ = fs::remove_file(done);
+                            }
+                        }
+                    }
+                    return Err(error);
+                }
             }
         }
         let after = self.read()?;
         Ok(after)
+    }
+
+    fn apply_one(
+        &self,
+        path: &Path,
+        old: &Option<Vec<u8>>,
+        bytes: &[u8],
+        write: &mut impl FnMut(&Path, &[u8]) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if read_bytes(path)? != *old {
+            return Err(tr!("mcp.config.changed_during_backup_reload").into());
+        }
+        write(path, bytes)
+            .map_err(|e| tr!("mcp.config.write_failed", path = path.display(), error = e))?;
+        let actual = read_bytes(path)?;
+        if self.parse(actual.as_deref())? != self.parse(Some(bytes))? {
+            return Err(tr!("mcp.config.post_write_mismatch").into());
+        }
+        Ok(())
     }
 }
 
@@ -648,7 +723,7 @@ mod failure_tests {
     use super::*;
 
     #[test]
-    fn partial_write_keeps_all_original_backups_and_reports_unfinished_files() {
+    fn partial_write_rolls_back_and_keeps_all_original_backups() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path().join("project");
         fs::create_dir_all(&project).unwrap();
@@ -668,17 +743,21 @@ mod failure_tests {
             ])
             .unwrap();
         let backup = dir.path().join("backups");
-        let mut completed = 0;
+        // Fail by path, not by call count: the rollback rewrites the file that
+        // already succeeded and must be allowed to do so.
+        let failing = plan.writes[1].0.clone();
         let result = config.apply_with(&plan, &backup, |path, bytes| {
-            if completed == 1 {
+            if path == failing {
                 return Err("injected permission failure".into());
             }
             fs::write(path, bytes).unwrap();
-            completed += 1;
             Ok(())
         });
         assert!(result.unwrap_err().contains("injected permission failure"));
-        assert_eq!(config.read().unwrap().entries.len(), 1);
+        // Nothing of the plan survives: both files are back to their originals.
+        assert_eq!(config.read().unwrap().entries.len(), 0);
+        assert_eq!(fs::read(&plan.writes[0].0).unwrap(), b"{}");
+        assert_eq!(fs::read(&plan.writes[1].0).unwrap(), b"{}");
         let record = fs::read_dir(&backup)
             .unwrap()
             .next()
@@ -687,13 +766,8 @@ mod failure_tests {
             .path();
         assert_eq!(fs::read(record.join("0.backup")).unwrap(), b"{}");
         assert_eq!(fs::read(record.join("1.backup")).unwrap(), b"{}");
-        assert_eq!(fs::read(&plan.writes[1].0).unwrap(), b"{}");
-        assert!(
-            config
-                .apply(&plan, &backup)
-                .unwrap_err()
-                .contains("外部修改")
-        );
+        // The state matches the plan's `before` again, so a retry is accepted.
+        assert!(config.apply(&plan, &backup).is_ok());
     }
 
     #[test]

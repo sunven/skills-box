@@ -21,7 +21,8 @@ use crate::paths::AppPaths;
 
 pub use lock_health::{LockHealth, LockStatus};
 pub use resolver::{
-    EnvResolver, EnvResolverConfig, SearchEnv, capture_process_env, node_override_from_env,
+    EnvResolver, EnvResolverConfig, SearchEnv, capture_process_env, login_shell_from,
+    node_override_from_env,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -47,15 +47,21 @@ impl HashVersion {
         let root = fs::canonicalize(root).map_err(|e| FolderHashError::Io(e.to_string()))?;
         let mut files = Vec::new();
         collect_portable_files(&root, &root, &mut Vec::new(), &mut files)?;
-        let entries = files
+        let mut entries: Vec<(String, std::path::PathBuf)> = files
             .into_iter()
-            .map(|(path, full)| {
-                fs::read(full)
-                    .map(|content| (path, content))
-                    .map_err(|e| FolderHashError::Io(e.to_string()))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        self.hash_entries(entries)
+            .map(|(path, full)| (path.replace('\\', "/"), full))
+            .filter(|(path, _)| !self.excludes_path(path))
+            .collect();
+        entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+        // One file in memory at a time: a skill with large assets must not
+        // allocate its whole tree during a dependency check.
+        let mut hash = Sha256::new();
+        for (path, full) in entries {
+            let content =
+                fs::read(&full).map_err(|e| FolderHashError::Io(e.to_string()))?;
+            portable_entry(&mut hash, &path, &normalize_line_endings(content));
+        }
+        Ok(hex(&hash.finalize()))
     }
 
     pub fn hash_entries(self, entries: Vec<(String, Vec<u8>)>) -> Result<String, FolderHashError> {
@@ -72,11 +78,7 @@ impl HashVersion {
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let mut hash = Sha256::new();
         for (path, content) in entries {
-            hash.update(path.as_bytes());
-            hash.update(b"\0");
-            hash.update(content.len().to_string().as_bytes());
-            hash.update(b"\0");
-            hash.update(content);
+            portable_entry(&mut hash, &path, &content);
         }
         Ok(hex(&hash.finalize()))
     }
@@ -99,6 +101,14 @@ impl HashVersion {
         }
         false
     }
+}
+
+fn portable_entry(hash: &mut Sha256, path: &str, content: &[u8]) {
+    hash.update(path.as_bytes());
+    hash.update(b"\0");
+    hash.update(content.len().to_string().as_bytes());
+    hash.update(b"\0");
+    hash.update(content);
 }
 
 fn normalize_line_endings(content: Vec<u8>) -> Vec<u8> {
@@ -194,14 +204,17 @@ pub fn folder_hash(root: &Path) -> Result<String, FolderHashError> {
 fn legacy_folder_hash(root: &Path, version: HashVersion) -> Result<String, FolderHashError> {
     let mut files = Vec::new();
     collect_files(root, root, &mut files)?;
-    let mut entries = Vec::with_capacity(files.len());
-    for (relative_path, full_path) in files {
+    order_entries(&mut files, version)?;
+    // One file in memory at a time, for the same reason as the portable path.
+    let mut hasher = Sha256::new();
+    for (path, full_path) in files {
         let content = fs::read(&full_path).map_err(|error| {
             FolderHashError::Io(tr!("update.hash.read_failed", path = full_path.display(), error = error))
         })?;
-        entries.push((relative_path, content));
+        hasher.update(path.as_bytes());
+        hasher.update(&content);
     }
-    version.hash_entries(entries)
+    Ok(hex(&hasher.finalize()))
 }
 
 /// SHA-256 over already-extracted files. Paths are relative to the skill
@@ -214,6 +227,21 @@ fn legacy_hash_entries(
     mut entries: Vec<(String, Vec<u8>)>,
     version: HashVersion,
 ) -> Result<String, FolderHashError> {
+    order_entries(&mut entries, version)?;
+    let mut hasher = Sha256::new();
+    for (path, content) in entries {
+        hasher.update(path.as_bytes());
+        hasher.update(&content);
+    }
+    Ok(hex(&hasher.finalize()))
+}
+
+/// Drop excluded paths and put the rest in the CLI's order. Shared by the
+/// on-disk and already-extracted paths so the two can never disagree.
+fn order_entries<T>(
+    entries: &mut Vec<(String, T)>,
+    version: HashVersion,
+) -> Result<(), FolderHashError> {
     entries.retain(|(path, _)| !version.excludes_path(path));
     if let Some((path, _)) = entries.iter().find(|(path, _)| !is_orderable_ascii(path)) {
         if version == HashVersion::Legacy {
@@ -233,12 +261,7 @@ fn legacy_hash_entries(
     } else {
         entries.sort_by(|(left, _), (right, _)| collate_cmp(left, right));
     }
-    let mut hasher = Sha256::new();
-    for (path, content) in entries {
-        hasher.update(path.as_bytes());
-        hasher.update(&content);
-    }
-    Ok(hex(&hasher.finalize()))
+    Ok(())
 }
 
 /// The identity used by every project lock entry: exactly 64 hex characters.

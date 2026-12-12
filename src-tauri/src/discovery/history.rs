@@ -6,6 +6,11 @@ use crate::tasks::{validate_skill_name, validate_source};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Oldest observations are dropped beyond this, keeping one source's history
+/// far below the 32 MB file ceiling while retaining anything a real catalog
+/// could plausibly hold.
+const MAX_HISTORY_PER_SOURCE: usize = 2_000;
+
 pub fn name_identity(name: &str) -> String {
     name.to_lowercase()
 }
@@ -79,6 +84,24 @@ impl SourceRecord {
             }
         }
         self.catalog = catalog;
+        // Observations for names the source stopped publishing are kept, so
+        // ignore decisions survive a temporary gap. Bound the map by age
+        // anyway: it otherwise grows forever, and past 32 MB the file stops
+        // persisting and every scan silently returns early.
+        if self.history.len() > MAX_HISTORY_PER_SOURCE {
+            let mut by_age: Vec<(String, u64)> = self
+                .history
+                .iter()
+                .map(|(name, observation)| (name.clone(), observation.first_seen_at))
+                .collect();
+            by_age.sort_by_key(|(_, first_seen_at)| *first_seen_at);
+            for (name, _) in by_age
+                .into_iter()
+                .take(self.history.len() - MAX_HISTORY_PER_SOURCE)
+            {
+                self.history.remove(&name);
+            }
+        }
         self.baseline = true;
         self.contract = CATALOG_CONTRACT.into();
         self.commit = Some(commit);

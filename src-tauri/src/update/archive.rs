@@ -463,12 +463,30 @@ impl ReqwestArchiveClient {
     }
 
     pub fn with_api(api: super::api::GitHubApiClient) -> Self {
-        let client = reqwest::Client::builder()
+        let builder = reqwest::Client::builder()
+            // The archive URL is always codeload. Never let a redirect move the
+            // download to another host, or downgrade it to plain http.
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() < 5
+                    && attempt.url().host_str().is_some_and(|host| {
+                        host == "codeload.github.com" || host == "github.com"
+                    })
+                {
+                    attempt.follow()
+                } else {
+                    attempt.error(tr!("update.archive.redirect_rejected"))
+                }
+            }))
             .timeout(ARCHIVE_DOWNLOAD_TIMEOUT)
-            .user_agent(concat!("skills-box/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .unwrap_or_default();
-        Self { client, api }
+            .user_agent(concat!("skills-box/", env!("CARGO_PKG_VERSION")));
+        // Production is HTTPS-only. The test build allows the loopback contract
+        // server to serve the archive without TLS.
+        #[cfg(not(test))]
+        let builder = builder.https_only(true);
+        Self {
+            client: builder.build().unwrap_or_default(),
+            api,
+        }
     }
 
     pub fn with_client(client: reqwest::Client) -> Self {

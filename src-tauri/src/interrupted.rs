@@ -144,13 +144,14 @@ impl MarkerStore {
         let _ = self.write(mutation);
     }
 
-    /// Remove the marker after a completed, failed or cancelled task. Failure
-    /// to remove it is not fatal: the next launch shows an extra warning.
-    pub fn clear(&self) {
+    /// Remove the marker after a completed, failed or cancelled task. A marker
+    /// that cannot be removed is reported, not swallowed: it re-warns on every
+    /// launch, and the user needs to know why dismissing it did not stick.
+    pub fn clear(&self) -> Result<(), std::io::Error> {
         match fs::remove_file(&self.path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => {}
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
         }
     }
 
@@ -244,7 +245,7 @@ impl MarkerStore {
     fn write(&self, mutation: &InterruptedMutation) -> std::io::Result<()> {
         let body = serde_json::to_vec_pretty(mutation)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-        crate::fsutil::write_atomic(&self.path, &body)
+        crate::fsutil::write_atomic_durable(&self.path, &body)
     }
 }
 

@@ -346,7 +346,7 @@ pub fn save_user_entries(paths: &AppPaths, entries: &[UserExtraAgent]) -> Result
     });
     let raw = serde_json::to_string_pretty(&payload)
         .map_err(|error| AppError::extra_agent_config(error.to_string()))?;
-    crate::fsutil::write_atomic(&path, format!("{raw}\n").as_bytes())
+    crate::fsutil::write_atomic_durable(&path, format!("{raw}\n").as_bytes())
         .map_err(|error| AppError::extra_agent_config(tr!("agent.extra.config_error", path = path.display(), error = error)))
 }
 

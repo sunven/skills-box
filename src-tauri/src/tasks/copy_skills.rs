@@ -945,7 +945,7 @@ pub fn execute(
             )));
         }
         if let Some(bytes) = &bytes {
-            crate::fsutil::write_atomic(lock_path, bytes)
+            crate::fsutil::write_atomic_durable(lock_path, bytes)
                 .map_err(|error| lock_read_error(&layout, error))?;
             lock_written = true;
             baselines.record_from_dir(name, destination, true)?;
@@ -973,7 +973,7 @@ pub fn execute(
                     )));
                 }
                 match &original_lock {
-                    Some(raw) => crate::fsutil::write_atomic(lock_path, raw),
+                    Some(raw) => crate::fsutil::write_atomic_durable(lock_path, raw),
                     None => fs::remove_file(lock_path),
                 }
                 .map_err(|error| lock_read_error(&layout, error))?;

@@ -14,6 +14,13 @@ use std::{
 
 pub const INSTALL_COMMAND: &str = "curl -fsSL https://skillhub-1388575217.cos.ap-guangzhou.myqcloud.com/install/install.sh | bash -s -- --cli-only";
 pub const INSTRUCTIONS_URL: &str = "https://skillhub.cn/install/skillhub.md";
+
+/// A non-executable file must not shadow a working install: it is found first
+/// in `~/.local/bin` and then fails every spawn.
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -71,7 +78,7 @@ pub async fn detect(paths: &AppPaths, executor: &dyn ProcessExecutor) -> (Status
     let Some(program) = dirs
         .iter()
         .map(|p| p.join("skillhub"))
-        .find(|p| p.is_absolute() && p.is_file())
+        .find(|p| p.is_absolute() && p.is_file() && is_executable(p))
     else {
         status.error = Some(AppError::marketplace_cli_unavailable(
             tr!("marketplace.runtime.skillhub_missing"),

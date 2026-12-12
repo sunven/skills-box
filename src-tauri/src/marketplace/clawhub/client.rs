@@ -171,6 +171,26 @@ pub(super) async fn get_at_optional(
     if let Some(value) = cache_get(key) {
         return Ok(Some(value));
     }
+    fetch_optional(path, key, query).await
+}
+
+/// Same answer, but never from the session cache. The install-time moderation
+/// gate decides whether a flagged skill may be installed at all, so a cached
+/// "clean" copy must not outlive an upstream malware verdict. The fresh body
+/// still replaces the cached entry so later browse reads see it too.
+pub(super) async fn get_at_optional_uncached(
+    path: &str,
+    key: &str,
+    query: &[(&str, String)],
+) -> Result<Option<Value>, AppError> {
+    fetch_optional(path, key, query).await
+}
+
+async fn fetch_optional(
+    path: &str,
+    key: &str,
+    query: &[(&str, String)],
+) -> Result<Option<Value>, AppError> {
     let response = send(path, query).await?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);

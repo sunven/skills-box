@@ -31,7 +31,7 @@ pub async fn ensure_installable_at(
     coordinate.validate()?;
 
     let detail_key = format!("detail|{}", coordinate.canonical().trim_start_matches('@'));
-    let detail = client::get_at_optional(
+    let detail = client::get_at_optional_uncached(
         &format!("/api/v1/skills/{}", coordinate.slug),
         &detail_key,
         &[("ownerHandle", coordinate.namespace.clone())],
@@ -72,7 +72,7 @@ pub async fn ensure_installable_at(
         "version|{}/{}|{version}",
         coordinate.namespace, coordinate.slug
     );
-    let version_value = client::get_at_optional(
+    let version_value = client::get_at_optional_uncached(
         &format!("/api/v1/skills/{}/versions/{version}", coordinate.slug),
         &version_key,
         &[("ownerHandle", coordinate.namespace.clone())],

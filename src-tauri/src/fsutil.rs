@@ -4,26 +4,24 @@ use crate::tr;
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Write `bytes` beside `path`, then rename into place. Parent directories are
-/// created; a failed write or rename removes the temp file.
+/// created; a failed write or rename removes the temp file. No flush: use this
+/// for state the app can recompute (baselines, caches, progress records).
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
+    let parent = path.parent();
+    if let Some(parent) = parent {
         fs::create_dir_all(parent)?;
     }
-    let temp = path.with_file_name(format!(
-        ".tmp-{}-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or_default(),
-        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    if let Err(error) = fs::write(&temp, bytes) {
+    let temp = temp_path(path);
+    let written = (|| {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(bytes)
+    })();
+    if let Err(error) = written {
         let _ = fs::remove_file(&temp);
         return Err(error);
     }
@@ -32,6 +30,50 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(error);
     }
     Ok(())
+}
+
+/// Same replacement, but flushed to disk before and after the rename. Use this
+/// where a lost write blocks the user: a zero-length lock or registry reads as
+/// corrupt and refuses every mutation until it is deleted by hand.
+pub(crate) fn write_atomic_durable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let parent = path.parent();
+    if let Some(parent) = parent {
+        fs::create_dir_all(parent)?;
+    }
+    let temp = temp_path(path);
+    let written = (|| {
+        let mut file = fs::File::create(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    })();
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&temp, path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    // Best effort: not every filesystem supports flushing a directory, and the
+    // rename has already been observed by readers.
+    if let Some(parent) = parent {
+        if let Ok(directory) = fs::File::open(parent) {
+            let _ = directory.sync_all();
+        }
+    }
+    Ok(())
+}
+
+fn temp_path(path: &Path) -> PathBuf {
+    path.with_file_name(format!(
+        ".tmp-{}-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 /// Atomic replacement for private state: refuses to replace a non-regular

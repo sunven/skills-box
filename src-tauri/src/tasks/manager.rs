@@ -305,6 +305,10 @@ struct Inner {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TaskState {
     Running,
+    /// The write is done but the retention sweep and the final event are not.
+    /// Shutdown must keep waiting, or an exit can interrupt a backup delete
+    /// and leave a half-deleted snapshot that can never be selected again.
+    Finishing,
     Finished,
 }
 
@@ -528,7 +532,7 @@ impl TaskManager {
         }
         let tasks = self.lock_tasks();
         tasks.iter().find_map(|(task_id, entry)| {
-            if entry.state != TaskState::Running {
+            if entry.state == TaskState::Finished {
                 return None;
             }
             entry.mutation.as_ref().map(|mutation| ActiveMutationInfo {
@@ -649,13 +653,20 @@ impl TaskManager {
         let cancelled_tasks = self.cancel_all_tasks();
         if active.as_ref().is_none_or(|task| matches!(task.kind, MutationKind::NativePlugin | MutationKind::IndependentMcp)) {
             // Native Attach/Detach and blocking planning own the write slot
-            // without a registry entry. They cannot be cancelled safely;
+            // without a registry entry. They cannot be cancelled safely, so
             // wait for their actual worker to release it before app.exit().
-            let _permit = self.inner.mutation_slots.acquire().await;
+            // The wait is bounded: a worker stuck on a slow or network mount
+            // must not leave a closed window with a process that never exits.
+            let timed_out = tokio::time::timeout(
+                Duration::from_secs(6),
+                self.inner.mutation_slots.acquire(),
+            )
+            .await
+            .is_err();
             return ShutdownReport {
                 active,
                 cancelled_tasks,
-                timed_out: false,
+                timed_out,
             };
         }
 
@@ -695,7 +706,7 @@ impl TaskManager {
             if !self
                 .lock_tasks()
                 .values()
-                .any(|entry| entry.state == TaskState::Running)
+                .any(|entry| entry.state != TaskState::Finished)
             {
                 return Ok(());
             }
@@ -709,8 +720,11 @@ impl TaskManager {
     }
 
     /// Remove the startup interruption marker after the user acknowledges it.
-    pub fn dismiss_interrupted_marker(&self) {
-        self.inner.marker.clear();
+    pub fn dismiss_interrupted_marker(&self) -> Result<(), AppError> {
+        self.inner
+            .marker
+            .clear()
+            .map_err(|error| AppError::task_internal(&tr!("interrupted.marker_clear_failed"), error))
     }
 
     /// Read the startup interruption report for tests and diagnostics.
@@ -858,7 +872,7 @@ impl TaskManager {
         let Some(entry) = tasks.get(task_id) else {
             return Err(AppError::task_not_found());
         };
-        if entry.state == TaskState::Finished || !entry.cancellable {
+        if entry.state != TaskState::Running || !entry.cancellable {
             return Err(AppError::task_cannot_cancel());
         }
         entry.cancel.cancel();
@@ -1400,10 +1414,10 @@ impl TaskManager {
             let Some(entry) = tasks.get_mut(task_id) else {
                 return;
             };
-            if entry.state == TaskState::Finished {
+            if entry.state != TaskState::Running {
                 return;
             }
-            entry.state = TaskState::Finished;
+            entry.state = TaskState::Finishing;
             (
                 entry.cancel.is_cancelled(),
                 // A confirmed application exit keeps the marker so the next
@@ -1420,9 +1434,10 @@ impl TaskManager {
             )
         };
         if clear_marker {
-            self.inner.marker.clear();
+            // The task is already settled; a marker that cannot be removed
+            // only re-warns next launch. The dismiss path reports the failure.
+            let _ = self.inner.marker.clear();
         }
-        self.inner.finished_notify.notify_waiters();
         let outcome = if cancel_requested {
             match outcome {
                 // A cancellation that races with the final event keeps the
@@ -1528,6 +1543,15 @@ impl TaskManager {
             ),
         };
         emit(sink, event);
+        // Only now may shutdown stop waiting: the retention sweep and the final
+        // event are complete.
+        {
+            let mut tasks = self.lock_tasks();
+            if let Some(entry) = tasks.get_mut(task_id) {
+                entry.state = TaskState::Finished;
+            }
+        }
+        self.inner.finished_notify.notify_waiters();
     }
 
     fn lock_tasks(&self) -> std::sync::MutexGuard<'_, HashMap<TaskId, TaskEntry>> {

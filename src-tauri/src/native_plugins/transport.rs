@@ -71,9 +71,7 @@ impl Runtime {
             .map(|p| p.join(host.command()))
             .find(|p| executable_file(p));
         if executable.is_none() {
-            let shell = std::env::var_os("SHELL")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("/bin/zsh"));
+            let shell = crate::env::login_shell_from(std::env::var("SHELL").ok().as_deref());
             dirs.extend(read_login_shell_paths(
                 &shell,
                 crate::timeouts::PROBE_TIMEOUT,
@@ -88,6 +86,14 @@ impl Runtime {
         let executable =
             fs::canonicalize(executable).map_err(|e| tr!("transport.cli_path_resolve_failed", error = e))?;
         let mut env = BTreeMap::new();
+        // Host CLIs must never inherit the app's environment: it carries the
+        // saved GitHub token, the SSH agent socket, proxies and NODE_OPTIONS.
+        // Forward only identity and locale so they find files and render text.
+        for key in ["USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"] {
+            if let Some(value) = std::env::var(key).ok().filter(|v| !v.trim().is_empty()) {
+                env.insert(key.to_string(), value);
+            }
+        }
         env.insert(
             "PATH".into(),
             std::env::join_paths(dirs)
@@ -107,9 +113,10 @@ impl Runtime {
     }
     fn command(&self, args: &[String]) -> Command {
         let mut c = Command::new(&self.executable);
-        if self.isolated {
-            c.env_clear();
-        }
+        // Always clear. `isolated` only controls the extra hardening the
+        // compatibility probe adds; it must not decide whether the app's own
+        // environment reaches the host CLI.
+        c.env_clear();
         c.args(args)
             .current_dir(&self.cwd)
             .envs(&self.env)

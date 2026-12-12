@@ -264,6 +264,18 @@ pub(super) fn run(
     let bytes = toml_edit::ser::to_string(&without_nulls(&profile))
         .map_err(|_| tr!("mcp.codex.auth_context_failed"))?;
     fs::create_dir_all(rt.root()).map_err(|e| e.to_string())?;
+    // The profile must live in CODEX_HOME for `-p <name>` to find it, so an
+    // abort between creation and drop leaves it behind. Only this function
+    // creates these files and writes are serialized, so none can be live here.
+    if let Ok(entries) = fs::read_dir(rt.root()) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("skills-box-mcp-") && name.ends_with(".config.toml") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
     let mut file = tempfile::Builder::new()
         .prefix("skills-box-mcp-")
         .suffix(".config.toml")

@@ -275,7 +275,7 @@ pub(crate) fn restore_reference(
     }
     let bytes = serde_json::to_vec_pretty(&value)
         .map_err(|error| AppError::lock_corrupt(error.to_string()))?;
-    crate::fsutil::write_atomic(lock_path, &bytes)
+    crate::fsutil::write_atomic_durable(lock_path, &bytes)
         .map_err(|error| AppError::lock_read_failed(error.to_string()))
 }
 

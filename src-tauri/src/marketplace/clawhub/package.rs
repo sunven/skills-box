@@ -79,6 +79,10 @@ impl StagedPackage {
         let markdown = fs::read_to_string(root.join(SKILL_FILE)).map_err(|error| {
             AppError::clawhub_package_invalid(tr!("clawhub.package.skill_md_read_failed", error = error))
         })?;
+        // This is the shared adapter boundary, so it enforces the same tree
+        // shape the archive path does. Counting files alone would let a
+        // symlink or FIFO through to the publisher.
+        verify_staged_tree(&root)?;
         let name = crate::marketplace::original_name(&markdown)
             .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
         let mut file_count = 0u64;

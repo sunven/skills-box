@@ -107,7 +107,7 @@ impl Records {
         let file = path(lock);
         std::fs::create_dir_all(file.parent().unwrap())
             .map_err(|e| AppError::lock_read_failed(e.to_string()))?;
-        crate::fsutil::write_atomic(
+        crate::fsutil::write_atomic_durable(
             &file,
             &serde_json::to_vec_pretty(self).map_err(|e| AppError::lock_corrupt(e.to_string()))?,
         )

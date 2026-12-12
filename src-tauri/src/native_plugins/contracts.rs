@@ -166,11 +166,18 @@ pub fn verify(rt: &Runtime) -> Result<Contract, String> {
     Ok(contract)
 }
 
-pub fn context_key(rt: &Runtime, version: &str, layer: Layer) -> String {
+pub fn context_key(
+    rt: &Runtime,
+    version: &str,
+    layer: Layer,
+    project_root: Option<&str>,
+) -> String {
     let key = key(rt, version);
-    if layer == Layer::User {
-        key
-    } else {
-        format!("{key}:{}", layer.native())
+    // Global user scope keeps the bare key so the compatibility probe written
+    // by `verify` still applies. Every other target is per project: a failed
+    // postcondition in one project must not block the same action elsewhere.
+    match (layer, project_root) {
+        (Layer::User, None) => key,
+        (layer, root) => format!("{key}:{}:{}", layer.native(), root.unwrap_or_default()),
     }
 }

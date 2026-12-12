@@ -169,6 +169,13 @@ export function InstallWizard({
   const [seedIssue, setSeedIssue] = useState<SeedIssueKey | null>(null);
   const [step, setStep] = useState<Step>(1);
   const [sourceInput, setSourceInput] = useState("");
+  // Each distinct value would otherwise mint a preview IPC call and a cache
+  // entry that is never evicted, so the command preview waits for a pause.
+  const [debouncedSource, setDebouncedSource] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSource(sourceInput), 300);
+    return () => clearTimeout(timer);
+  }, [sourceInput]);
   const [sourceHistory, setSourceHistory] = useState(readInstallSourceHistory);
   const previewSourceRef = useRef<string | null>(null);
   const [preview, setPreview] = useState<PreviewSummary | null>(null);
@@ -406,7 +413,7 @@ export function InstallWizard({
   );
 
   const writingLocked = !installMutation.canClose();
-  const sourceCommandPreview = useCliCommandPreview(scope, open && step === 1 && sourceInput.trim() ? { action: "preview", source: sourceInput.trim() } : null);
+  const sourceCommandPreview = useCliCommandPreview(scope, open && step === 1 && debouncedSource.trim() ? { action: "preview", source: debouncedSource.trim() } : null);
   const installCommandPreview = useCliCommandPreview(scope, open && step === 4 && preview && effectiveNames.length > 0 ? {
     action: "install", request: { source: preview.source, skills: effectiveNames, agents: Array.from(selectedAgents) },
   } : null);

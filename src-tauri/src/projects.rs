@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::error::AppError;
 use crate::tr;
-use crate::fsutil::write_atomic;
+use crate::fsutil::write_atomic_durable;
 use crate::paths::AppPaths;
 use crate::scope::ScopeId;
 
@@ -415,7 +415,7 @@ impl ProjectRegistry {
         }
         let serialized = serde_json::to_string_pretty(file)
             .map_err(|error| AppError::project_registry_corrupt(error.to_string()))?;
-        write_atomic(&path, serialized.as_bytes())
+        write_atomic_durable(&path, serialized.as_bytes())
             .map_err(|error| AppError::path_app_data(tr!("path.with_error", path = path.display(), error = error)))
     }
 

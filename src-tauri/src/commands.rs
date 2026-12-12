@@ -82,6 +82,7 @@ pub fn set_locale(
     state: State<'_, AppState>,
     preference: Option<crate::i18n::Locale>,
 ) -> Result<LocaleState, AppError> {
+    let _write = state.app_updates.configuration_write()?;
     state.settings.save_locale_preference(preference)?;
     let locale = preference.unwrap_or_else(|| crate::i18n::resolve(None));
     crate::i18n::set(locale);
@@ -602,8 +603,7 @@ pub fn get_active_mutation(state: State<'_, AppState>) -> Option<ActiveMutationI
 #[tauri::command]
 pub fn dismiss_interrupted_mutation(state: State<'_, AppState>) -> Result<(), AppError> {
     let _write = state.app_updates.configuration_write()?;
-    state.tasks.dismiss_interrupted_marker();
-    Ok(())
+    state.tasks.dismiss_interrupted_marker()
 }
 
 /// Confirmed exit. Keeps the interruption marker, force-cancels even a sealed
