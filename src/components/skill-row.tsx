@@ -27,7 +27,7 @@ interface AgentAvatarsProps {
   skill: InventorySkill;
 }
 
-function AgentAvatars({ skill }: AgentAvatarsProps) {
+export function AgentAvatars({ skill }: AgentAvatarsProps) {
   const { t } = useTranslation("attachment");
   const attachments = uniqueAttachments(skill);
   if (attachments.length === 0) return null;

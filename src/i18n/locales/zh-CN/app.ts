@@ -249,6 +249,8 @@ export const app = {
     loading: "正在读取 Skills…",
     sharedNote: "共用技能目录，完整卸载影响 {{names}}。",
     multiNote: "更新共享内容会影响 {{names}}。",
+    sharedBadge: "共用目录",
+    multiBadge: "更新影响多 Agent",
     attachTo: "挂载到 {{name}}",
     copyToProject: "复制到项目",
     update: "更新",

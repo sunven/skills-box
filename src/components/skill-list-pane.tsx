@@ -92,7 +92,7 @@ interface SkillListPaneProps {
   onRetry: () => void;
 }
 
-function CanvasSummary({
+export function CanvasSummary({
   skillCount,
   sourceCount,
   updateCount,

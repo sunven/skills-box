@@ -9,8 +9,55 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { expect, it } from "vitest";
 import App from "./App";
 import { createQueryClient } from "./lib/query-client";
+import type { UpdateCheckReport, UpdateSkillResult } from "./lib/types";
 import { createFakeBackend } from "./test/fake-backend";
 import { attachment, makeSkill, makeSnapshot } from "./test/inventory-fixtures";
+
+async function findAgentRow(name: string): Promise<HTMLElement> {
+  const rows = await screen.findAllByTestId("agent-skill-row");
+  const found = rows.find(
+    (candidate) => candidate.getAttribute("data-skill-name") === name,
+  );
+  if (!found) throw new Error(`missing agent skill row ${name}`);
+  return found;
+}
+
+function rowNames(scope: HTMLElement): (string | null)[] {
+  return within(scope)
+    .queryAllByTestId("agent-skill-row")
+    .map((row) => row.getAttribute("data-skill-name"));
+}
+
+function updateResult(
+  name: string,
+  state: UpdateSkillResult["state"],
+): UpdateSkillResult {
+  return {
+    name,
+    source: "acme/skills",
+    ref: "main",
+    lockHash: "a".repeat(40),
+    remoteHash: "b".repeat(40),
+    state,
+    cached: false,
+    lastSuccessAtEpochMs: 1,
+    previousState: null,
+    error: null,
+    note: null,
+  };
+}
+
+function updateReport(skills: UpdateSkillResult[]): UpdateCheckReport {
+  return {
+    skills,
+    sources: [],
+    checkedAtEpochMs: 1,
+    lastSuccessAtEpochMs: 1,
+    skippedSourceCount: 0,
+    cachedSourceCount: 0,
+    warnings: [],
+  };
+}
 
 it("opens an Agent and presents its attached skills through the Agents entry", async () => {
   createFakeBackend({
@@ -33,9 +80,7 @@ it("opens an Agent and presents its attached skills through the Agents entry", a
   fireEvent.click(screen.getByRole("button", { name: "Agents" }));
   const navigation = await screen.findByRole("navigation", { name: "Agents" });
   fireEvent.click(within(navigation).getByRole("button", { name: /Codex/ }));
-  expect(
-    await screen.findByRole("button", { name: "codex-guide" }),
-  ).toBeInTheDocument();
+  expect(await findAgentRow("codex-guide")).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: "MCP" })).toBeInTheDocument();
 });
 
@@ -201,7 +246,15 @@ it("keeps global pack impact and navigation bound to an inherited Skill", async 
   );
   fireEvent.click(screen.getByRole("button", { name: "Agents" }));
   fireEvent.click(
-    await screen.findByRole("button", { name: "从所有 Agent 完整卸载" }),
+    await screen.findByRole("button", {
+      name: `更多操作 ${snapshot.workflowName}`,
+    }),
+  );
+  const menu = screen.getByRole("menu", {
+    name: `${snapshot.workflowName} 的操作`,
+  });
+  fireEvent.click(
+    within(menu).getByRole("menuitem", { name: "从所有 Agent 完整卸载" }),
   );
   expect(
     await screen.findByText("此操作会影响以下专家包的完整性："),
@@ -210,7 +263,7 @@ it("keeps global pack impact and navigation bound to an inherited Skill", async 
     screen.getByText(snapshot.displayName, { selector: "p" }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  fireEvent.click(screen.getByRole("button", { name: snapshot.workflowName }));
+  fireEvent.click(await findAgentRow(snapshot.workflowName));
   fireEvent.click(
     await screen.findByRole("button", {
       name: `专家包 · ${snapshot.displayName}`,
@@ -299,4 +352,58 @@ it("shows a connection result only on the source that was checked", async () => 
   expect(
     screen.getByText("/global/config").closest("article"),
   ).not.toHaveTextContent("项目端点已连接");
+});
+
+it("filters an agent's skills by search and update status", async () => {
+  createFakeBackend({
+    data: {
+      snapshot: makeSnapshot({
+        skills: [
+          makeSkill({
+            name: "alpha",
+            description: "Alpha 描述",
+            source: "acme/skills",
+            attachments: [attachment("codex", "native")],
+          }),
+          makeSkill({
+            name: "beta",
+            description: "Beta 描述",
+            source: "other/repo",
+            attachments: [attachment("codex", "native")],
+          }),
+        ],
+      }),
+      updateReport: () =>
+        updateReport([
+          updateResult("alpha", "update"),
+          updateResult("beta", "current"),
+        ]),
+    },
+  }).install();
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <App />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+  const scope = await screen.findByRole("region", { name: "全局 Skills" });
+  await within(scope).findAllByTestId("agent-skill-row");
+  expect(within(scope).getByText("2 个 skill")).toBeInTheDocument();
+
+  const search = within(scope).getByRole("textbox", {
+    name: "搜索 skill、来源或描述",
+  });
+  fireEvent.change(search, { target: { value: "other/repo" } });
+  await waitFor(() =>
+    expect(rowNames(scope)).toEqual(["beta"]),
+  );
+  expect(within(scope).getByText("1 个 skill")).toBeInTheDocument();
+
+  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.click(within(scope).getByRole("button", { name: "检查更新" }));
+  await within(scope).findByText("可更新");
+  fireEvent.change(within(scope).getByRole("combobox", { name: "状态筛选" }), {
+    target: { value: "update" },
+  });
+  await waitFor(() => expect(rowNames(scope)).toEqual(["alpha"]));
 });

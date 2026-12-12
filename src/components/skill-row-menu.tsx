@@ -8,7 +8,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
-import { FileText, Link2, RefreshCw, Trash2 } from "lucide-react";
+import {
+  FileText,
+  Link2,
+  RefreshCw,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
 import { attachableAgents } from "../lib/detail-view";
 import type { InventoryAgent, UpdateViewSkill } from "../lib/types";
 
@@ -19,77 +25,38 @@ export interface SkillMenuTarget {
   anchor: HTMLButtonElement;
 }
 
-export function SkillRowMenu({
-  skill,
+export interface RowMenuItem {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  reason?: string | null;
+  danger?: boolean;
+}
+
+export function RowMenu({
+  id = "skill-row-menu",
+  items,
+  ariaLabel,
   target,
-  agents,
-  actionsDisabled,
-  checkingUpdates,
-  onAction,
+  onSelect,
   onClose,
 }: {
-  skill: UpdateViewSkill;
+  id?: string;
+  items: RowMenuItem[];
+  ariaLabel: string;
   target: SkillMenuTarget;
-  agents: InventoryAgent[];
-  actionsDisabled: boolean;
-  checkingUpdates: boolean;
-  onAction: (skill: UpdateViewSkill, action: SkillMenuAction) => void;
+  onSelect: (id: string) => void;
   onClose: (restoreFocus?: boolean) => void;
 }) {
-  const { t } = useTranslation("update");
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{
     top: number;
     left: number;
   } | null>(null);
-  const managed = skill.management === "managed";
-  const canAttach = attachableAgents(agents, skill.attachments).length > 0;
-  const canDetach = skill.attachments.some(
-    (attachment) => attachment.detachable,
-  );
-  const scopeReason = actionsDisabled ? t("menu.scopeReason") : null;
-  const managementReason = managed
-    ? null
-    : skill.management === "copy_only"
-      ? t("menu.copyOnlyReason")
-      : t("menu.unmanagedReason");
-  const items = [
-    {
-      action: "content" as const,
-      label: t("menu.content"),
-      icon: FileText,
-      reason: null,
-    },
-    {
-      action: "check" as const,
-      label: t("menu.check"),
-      icon: RefreshCw,
-      reason:
-        scopeReason ??
-        managementReason ??
-        (skill.sourceType === "skillhub-pack" ? t("menu.packReason") : null) ??
-        (checkingUpdates ? t("menu.checkingReason") : null),
-    },
-    {
-      action: "attachments" as const,
-      label: t("menu.attachments"),
-      icon: Link2,
-      reason:
-        scopeReason ??
-        managementReason ??
-        (!skill.canonicalPath
-          ? t("skillRow.openFolderUnavailable")
-          : !canAttach && !canDetach
-            ? t("menu.noAgentsReason")
-            : null),
-    },
-    {
-      action: "uninstall" as const,
-      label: t("menu.uninstall"),
-      icon: Trash2,
-      reason: scopeReason,
-    },
-  ];
+  // Reasons change an item's height, so the menu re-measures when they do.
+  const itemsKey = items
+    .map((item) => `${item.id}:${item.label}:${item.reason ?? ""}`)
+    .join("|");
 
   const updatePosition = useCallback(() => {
     const menu = menuRef.current;
@@ -121,15 +88,7 @@ export function SkillRowMenu({
 
   useLayoutEffect(() => {
     updatePosition();
-  }, [
-    updatePosition,
-    actionsDisabled,
-    checkingUpdates,
-    skill.management,
-    skill.canonicalPath,
-    canAttach,
-    canDetach,
-  ]);
+  }, [updatePosition, itemsKey]);
 
   const positioned = position !== null;
   useLayoutEffect(() => {
@@ -201,9 +160,9 @@ export function SkillRowMenu({
   return createPortal(
     <div
       ref={menuRef}
-      id="skill-row-menu"
+      id={id}
       role="menu"
-      aria-label={t("menu.aria", { name: skill.name })}
+      aria-label={ariaLabel}
       className="skill-row-menu"
       style={{
         top: position?.top ?? 0,
@@ -212,30 +171,112 @@ export function SkillRowMenu({
       }}
       onKeyDown={handleKeys}
     >
-      {items.map(({ action, label, icon: Icon, reason }) => (
-        <button
-          key={action}
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          aria-disabled={Boolean(reason)}
-          title={reason ?? label}
-          className="skill-menu-item"
-          data-danger={action === "uninstall" || undefined}
-          onClick={() => {
-            if (reason) return;
-            onClose(true);
-            onAction(skill, action);
-          }}
-        >
-          <Icon aria-hidden="true" />
-          <span>
-            <span>{label}</span>
-            {reason ? <small>{reason}</small> : null}
-          </span>
-        </button>
-      ))}
+      {items.map((item) => {
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            aria-disabled={Boolean(item.reason)}
+            title={item.reason ?? item.label}
+            className="skill-menu-item"
+            data-danger={item.danger || undefined}
+            onClick={() => {
+              if (item.reason) return;
+              onClose(true);
+              onSelect(item.id);
+            }}
+          >
+            <Icon aria-hidden="true" />
+            <span>
+              <span>{item.label}</span>
+              {item.reason ? <small>{item.reason}</small> : null}
+            </span>
+          </button>
+        );
+      })}
     </div>,
     document.body,
+  );
+}
+
+export function SkillRowMenu({
+  skill,
+  target,
+  agents,
+  actionsDisabled,
+  checkingUpdates,
+  onAction,
+  onClose,
+}: {
+  skill: UpdateViewSkill;
+  target: SkillMenuTarget;
+  agents: InventoryAgent[];
+  actionsDisabled: boolean;
+  checkingUpdates: boolean;
+  onAction: (skill: UpdateViewSkill, action: SkillMenuAction) => void;
+  onClose: (restoreFocus?: boolean) => void;
+}) {
+  const { t } = useTranslation("update");
+  const managed = skill.management === "managed";
+  const canAttach = attachableAgents(agents, skill.attachments).length > 0;
+  const canDetach = skill.attachments.some(
+    (attachment) => attachment.detachable,
+  );
+  const scopeReason = actionsDisabled ? t("menu.scopeReason") : null;
+  const managementReason = managed
+    ? null
+    : skill.management === "copy_only"
+      ? t("menu.copyOnlyReason")
+      : t("menu.unmanagedReason");
+  const items: RowMenuItem[] = [
+    {
+      id: "content",
+      label: t("menu.content"),
+      icon: FileText,
+      reason: null,
+    },
+    {
+      id: "check",
+      label: t("menu.check"),
+      icon: RefreshCw,
+      reason:
+        scopeReason ??
+        managementReason ??
+        (skill.sourceType === "skillhub-pack" ? t("menu.packReason") : null) ??
+        (checkingUpdates ? t("menu.checkingReason") : null),
+    },
+    {
+      id: "attachments",
+      label: t("menu.attachments"),
+      icon: Link2,
+      reason:
+        scopeReason ??
+        managementReason ??
+        (!skill.canonicalPath
+          ? t("skillRow.openFolderUnavailable")
+          : !canAttach && !canDetach
+            ? t("menu.noAgentsReason")
+            : null),
+    },
+    {
+      id: "uninstall",
+      label: t("menu.uninstall"),
+      icon: Trash2,
+      danger: true,
+      reason: scopeReason,
+    },
+  ];
+
+  return (
+    <RowMenu
+      items={items}
+      ariaLabel={t("menu.aria", { name: skill.name })}
+      target={target}
+      onSelect={(id) => onAction(skill, id as SkillMenuAction)}
+      onClose={onClose}
+    />
   );
 }

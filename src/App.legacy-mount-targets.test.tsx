@@ -114,7 +114,9 @@ describe("legacy Codex directory is not a new mount target", () => {
     const navigation = await screen.findByRole("navigation", { name: "Agents" });
     fireEvent.click(within(navigation).getByRole("button", { name: /Codex/ }));
     fireEvent.click(await screen.findByRole("button", { name: "挂载已有 Skill" }));
-    fireEvent.click(await screen.findByRole("button", { name: "挂载到 Codex" }));
+    fireEvent.click(await screen.findByRole("button", { name: "更多操作 alpha" }));
+    const menu = await screen.findByRole("menu", { name: "alpha 的操作" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "挂载到 Codex" }));
     const dialog = await screen.findByTestId("batch-dialog");
     expect(
       within(dialog).queryByRole("checkbox", { name: `选择 Agent ${LEGACY_NAME}` }),

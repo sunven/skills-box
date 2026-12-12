@@ -253,6 +253,8 @@ export const app = {
     loading: "Reading skills…",
     sharedNote: "Shares the skill directory; a full uninstall affects {{names}}.",
     multiNote: "Updating the shared content affects {{names}}.",
+    sharedBadge: "Shared directory",
+    multiBadge: "Update affects several agents",
     attachTo: "Attach to {{name}}",
     copyToProject: "Copy to project",
     update: "Update",

@@ -3039,20 +3039,37 @@
 .agent-choice[aria-pressed="true"] { font-weight: 600; }
 .agent-choice img, .agent-heading img { width: 24px; height: 24px; }
 .agent-content { min-width: 0; flex: 1; overflow-y: auto; padding: 28px; }
-.agent-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+.agent-profile-header { display: flex; align-items: center; gap: 24px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.agent-heading { display: flex; flex: none; align-items: center; gap: 12px; }
 .agent-heading h2 { font-size: 20px; font-weight: 600; }
 .agent-heading p, .agent-resource p { font-size: 12px; line-height: 1.65; color: var(--muted-foreground); }
-.agent-tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--border); }
+.agent-tabs { display: flex; min-width: 0; flex: 1; align-self: stretch; gap: 24px; }
 .agent-tabs button { padding: 10px 0; font-size: 13px; color: var(--muted-foreground); border-bottom: 2px solid transparent; }
 .agent-tabs button[aria-selected="true"] { color: var(--foreground); border-color: var(--foreground); }
-.agent-tab-content { padding-top: 22px; }
+.agent-tab-content { padding-top: 8px; }
 .agent-resource-toolbar { margin: 12px 0 16px; }
 .agent-resource-toolbar h3 { font-size: 14px; font-weight: 600; }
+.agent-skill-scope .agent-resource-toolbar { margin: 0 0 8px; }
 .agent-resource { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); padding: 18px 0; }
 .agent-resource strong, .agent-resource-name { font-size: 14px; font-weight: 600; text-align: left; }
 .agent-resource-name:hover { text-decoration: underline; }
 .agent-resource-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex-shrink: 0; max-width: 50%; }
 .agent-skill-scope + .agent-skill-scope { margin-top: 28px; }
+/* The agent page reuses the inventory table without the selection column. */
+.agent-skill-scope .toolbar { margin: 0 0 12px; }
+.agent-skill-scope .list-head .skill-grid { grid-template-columns: var(--skill-columns) 92px; }
+.agent-skill-scope .skill-row.skill-grid { grid-template-columns: minmax(0, 1fr) 92px; }
+.agent-skill-scope .skill-name { flex: none; max-width: 100%; }
+.agent-skill-scope .skill-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) {
+  /* Notes would only render as fragments next to the name at this width. */
+  .agent-skill-scope .skill-note { display: none; }
+}
+@media (max-width: 560px) {
+  /* Row actions are the only way to act here, so they stay visible. */
+  .agent-skill-scope .skill-row-actions { display: flex; }
+  .agent-skill-scope .skill-actions-heading { display: none; }
+}
 .agent-skill-detail { margin: 16px 0; border: 1px solid var(--border); }
 .agent-content .native-plugin-page { padding: 0; }
 .agent-content .notice { margin: 12px 0; padding: 10px 12px; }
@@ -3067,6 +3084,7 @@
 .mcp-diff pre { background: var(--muted); padding: 12px; overflow: auto; max-height: 220px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mcp-import-row { display: flex; gap: 12px; align-items: center; }
 @media (max-width: 900px) { .agents-sidebar { width: 170px; } .agent-content { padding: 18px; } .agent-resource { flex-direction: column; } .agent-resource-actions { max-width: 100%; justify-content: flex-start; } }
+@media (max-width: 600px) { .agent-profile-header { align-items: stretch; flex-direction: column; gap: 8px; } .agent-tabs { flex: none; } }
 
 /* ---------- Update change preview ---------- */
 

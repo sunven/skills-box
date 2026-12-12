@@ -204,34 +204,36 @@ function AgentResources({
   };
   return (
     <section className="agent-content">
-      <div className="agent-heading">
-        <AgentLogo agentId={agent.id} agentName={agent.displayName} />
-        <div>
-          <h2>{agent.displayName}</h2>
-          <p>
-            {scope === "global" ? t("globalScope") : project?.displayName} ·{" "}
-            {scope === "global"
-              ? t("agentsPage.layerUser")
-              : t("agentsPage.layerProject")}
-          </p>
+      <div className="agent-profile-header">
+        <div className="agent-heading">
+          <AgentLogo agentId={agent.id} agentName={agent.displayName} />
+          <div>
+            <h2>{agent.displayName}</h2>
+            <p>
+              {scope === "global" ? t("globalScope") : project?.displayName} ·{" "}
+              {scope === "global"
+                ? t("agentsPage.layerUser")
+                : t("agentsPage.layerProject")}
+            </p>
+          </div>
         </div>
-      </div>
-      <div
-        role="tablist"
-        aria-label={t("agentsPage.tabsAria", { name: agent.displayName })}
-        className="agent-tabs"
-      >
-        {["Skills", "MCP", "Plugins"].map((t) => (
-          <button
-            type="button"
-            key={t}
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-          >
-            {t}
-          </button>
-        ))}
+        <div
+          role="tablist"
+          aria-label={t("agentsPage.tabsAria", { name: agent.displayName })}
+          className="agent-tabs"
+        >
+          {["Skills", "MCP", "Plugins"].map((t) => (
+            <button
+              type="button"
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
       </div>
       <div role="tabpanel" aria-label={tab} className="agent-tab-content">
         {tab !== "Plugins" && components.isError && (
