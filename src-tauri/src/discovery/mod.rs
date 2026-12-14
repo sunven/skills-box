@@ -274,28 +274,42 @@ impl DiscoveryService {
             return;
         }
         let projects = self.inner.projects.list();
-        let mut scopes = vec![(ScopeId::Global, "Global".to_string(), "global".to_string())];
-        scopes.extend(projects.projects.iter().map(|e| {
+        let mut scopes = vec![(
+            ScopeId::Global,
+            "Global".to_string(),
+            "global".to_string(),
+            None,
+        )];
+        scopes.extend(projects.projects.into_iter().map(|entry| {
             (
-                e.project.scope(),
-                e.project.display_name.clone(),
-                e.project.check_revision.clone(),
+                entry.project.scope(),
+                entry.project.display_name.clone(),
+                entry.project.check_revision.clone(),
+                Some(entry),
             )
         }));
         let mut next = state.history.as_ref().unwrap().clone();
-        let known: BTreeSet<String> = scopes.iter().map(|(s, _, _)| s.as_string()).collect();
+        let known: BTreeSet<String> = scopes.iter().map(|(s, _, _, _)| s.as_string()).collect();
         next.scopes.retain(|id, _| known.contains(id));
         let mut warnings = projects.warnings;
         let mut projections = vec![];
-        for (scope, label, revision) in scopes {
+        for (scope, label, revision, project_entry) in scopes {
             let id = scope.as_string();
             if next.scopes.get(&id).is_some_and(|s| s.revision != revision) {
                 next.scopes.remove(&id);
             }
-            let read =
-                ScopeLayout::resolve_detected(&self.inner.paths, &self.inner.projects, &scope)
-                    .and_then(|layout| layout.lock())
-                    .map(|lock| lock.entries().values().cloned().collect::<Vec<_>>());
+            let read = match project_entry {
+                None => crate::lock::ScopedLock::read(
+                    &ScopeId::Global,
+                    &self.inner.paths.lock_path(),
+                ),
+                Some(entry) => entry.require_available().and_then(|()| {
+                    let root = std::fs::canonicalize(&entry.project.root)
+                        .unwrap_or_else(|_| entry.project.root.clone());
+                    crate::lock::ScopedLock::read(&scope, &root.join("skills-lock.json"))
+                }),
+            }
+            .map(|lock| lock.entries().values().cloned().collect::<Vec<_>>());
             let entries = match read {
                 Ok(entries) => {
                     let sources: BTreeSet<_> = entries

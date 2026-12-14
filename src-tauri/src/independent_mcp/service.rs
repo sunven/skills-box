@@ -9,7 +9,6 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
     fs,
     path::PathBuf,
     sync::{
@@ -26,12 +25,8 @@ struct Inner {
     tasks: TaskManager,
     hosts: Hosts,
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
-    previews: Mutex<HashMap<String, Prepared>>,
+    previews: crate::preview_cache::PreviewCache<ConfirmedPlan>,
     active_action: Mutex<Option<(Host, Context, Arc<AtomicBool>)>>,
-}
-struct Prepared {
-    plan: ConfirmedPlan,
-    created: u64,
 }
 impl Service {
     pub fn new(paths: AppPaths, projects: Arc<ProjectRegistry>, tasks: TaskManager) -> Self {
@@ -51,7 +46,7 @@ impl Service {
             tasks,
             hosts,
             now,
-            previews: Mutex::new(HashMap::new()),
+            previews: crate::preview_cache::PreviewCache::new(600_000, 16),
             active_action: Mutex::new(None),
         }))
     }
@@ -155,50 +150,37 @@ impl Service {
                 paths: details.paths,
                 consequences: details.consequences,
             };
-            let mut previews = service.0.previews.lock().map_err(|_| tr!("mcp.service.preview_state_unavailable"))?;
-            previews
-                .retain(|_, prepared| (service.0.now)().saturating_sub(prepared.created) < 600_000);
-            if previews.len() >= 16 {
-                previews.clear();
-            }
-            previews.insert(
-                token,
-                Prepared {
-                    plan,
-                    created: (service.0.now)(),
-                },
-            );
+            service.0.previews.insert_now(token, plan, (service.0.now)());
             Ok(preview)
         })
         .await
         .map_err(|error| error.to_string())?
     }
     pub async fn execute(&self, token: String) -> Result<Outcome, String> {
-        let prepared = self
-            .0
-            .previews
-            .lock()
-            .map_err(|_| tr!("mcp.service.preview_state_unavailable"))?
-            .remove(&token)
-            .ok_or(tr!("mcp.service.preview_invalid"))?;
-        if (self.0.now)().saturating_sub(prepared.created) > 600_000 {
-            return Err(tr!("mcp.service.preview_expired").into());
-        }
+        let plan = match self.0.previews.take_at(&token, (self.0.now)()) {
+            crate::preview_cache::TakeResult::Fresh(plan) => plan,
+            crate::preview_cache::TakeResult::Expired => {
+                return Err(tr!("mcp.service.preview_expired").into());
+            }
+            crate::preview_cache::TakeResult::Missing => {
+                return Err(tr!("mcp.service.preview_invalid").into());
+            }
+        };
         let guard = self
             .0
             .tasks
             .begin_mcp(
-                prepared.plan.context().target.scope.clone(),
-                tr!("mcp.service.preview_context", host = prepared.plan.host().command()),
+                plan.context().target.scope.clone(),
+                tr!("mcp.service.preview_context", host = plan.host().command()),
             )
             .map_err(|e| e.message)?;
         let service = self.clone();
         tokio::task::spawn_blocking(move || {
             let _guard = guard;
-            let host = prepared.plan.host();
-            let current = service.resolve(&prepared.plan.context().target)?;
+            let host = plan.host();
+            let current = service.resolve(&plan.context().target)?;
             let target = service.0.hosts.target(host, &current)?;
-            let ready = target.revalidate(&prepared.plan)?;
+            let ready = target.revalidate(&plan)?;
             service.record(host, &current, "writing", &tr!("mcp.service.writing"))?;
             let backup = service.0.paths.app_data().join("mcp-backups").join(&token);
             let mut outcome = ready.execute(&backup);

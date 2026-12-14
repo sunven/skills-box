@@ -47,7 +47,11 @@ fn allowed_host(url: &reqwest::Url) -> bool {
 }
 
 fn client() -> Result<reqwest::Client, AppError> {
-    reqwest::Client::builder()
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let built = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .https_only(true)
         .user_agent("SkillsBox/0.1 SkillHub-marketplace")
@@ -59,7 +63,8 @@ fn client() -> Result<reqwest::Client, AppError> {
             }
         }))
         .build()
-        .map_err(AppError::marketplace_unavailable)
+        .map_err(AppError::marketplace_unavailable)?;
+    Ok(CLIENT.get_or_init(|| built).clone())
 }
 
 /// Remote file paths are literal, relative, slash-separated and bounded. Both

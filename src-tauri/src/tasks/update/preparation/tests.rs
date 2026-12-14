@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::Mutex;
 use crate::{
     cli::CliRuntime,
     error::ErrorCode,
@@ -251,8 +252,8 @@ impl Fixture {
             paths: paths.clone(),
             runtime: git.clone(),
             sources: sources.clone(),
-            previews: Mutex::new(HashMap::new()),
-            changes: Mutex::new(HashMap::new()),
+            previews: crate::preview_cache::PreviewCache::bounded(32),
+            changes: crate::preview_cache::PreviewCache::new(CHANGES_TTL_MS, 32),
         });
         Self {
             _tmp: tmp,

@@ -77,21 +77,22 @@ pub(super) fn observe(
     projects: &[PathBuf],
     context: ResolvedContext,
 ) -> Result<Observation, String> {
-    let version = rt.version()?;
-    let raw_markets = rt.json(&["plugin", "marketplace", "list", "--json"])?;
-    let listed = rt.json(&["plugin", "list", "--json"]);
+    let (version, raw_markets, listed) = std::thread::scope(|scope| {
+        let version = scope.spawn(|| rt.version());
+        let raw_markets = scope.spawn(|| rt.json(&["plugin", "marketplace", "list", "--json"]));
+        let listed = scope.spawn(|| rt.json(&["plugin", "list", "--json"]));
+        (
+            version.join().expect("claude version thread"),
+            raw_markets.join().expect("claude markets thread"),
+            listed.join().expect("claude plugins thread"),
+        )
+    });
+    let version = version?;
+    let raw_markets = raw_markets?;
     let inventory_error = listed.as_ref().err().cloned();
     let raw_plugins = listed.unwrap_or_else(|_| json!([]));
     let mut warnings = vec![];
-    if let Some(error) = &inventory_error {
-        warnings.push(tr!("native.manifest_read_failed", error = error));
-        for capability in &mut capabilities {
-            if capability.action != Action::AddMarket {
-                capability.blocked_reason =
-                    Some(tr!("native.manifest_incomplete").into());
-            }
-        }
-    }
+    apply_inventory_error(inventory_error.as_ref(), &mut capabilities, &mut warnings);
     let mut evidence = vec![raw_markets.clone(), raw_plugins.clone()];
     let (user, records, known) = {
         let user = optional_json(&rt.root.join("settings.json"))?;
@@ -193,15 +194,7 @@ pub(super) fn observe(
             source: transport::redact_urls(&source),
             root: root.clone(),
             reference,
-            sparse_paths: sparse
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            sparse_paths: sparse_paths(&sparse),
             read_only_reason: (!owned)
                 .then(|| tr!("native.source_not_user_exclusive").into()),
             remove_blocked_reason: if non_user {
@@ -260,20 +253,12 @@ pub(super) fn observe(
             .or_else(|| local.clone())
             .map(|p| p.to_string_lossy().into_owned());
         let read_only = market_row.and_then(|m| m.read_only_reason.clone());
-        let install_blocked = if market_row.is_none() {
-            Some(tr!("native.market_unavailable").into())
-        } else if market_row.is_some_and(|m| m.catalog_error.is_some()) {
-            Some(tr!("native.market_dir_incomplete").into())
-        } else if local
-            .as_ref()
-            .is_some_and(|root| root.join("package.json").exists())
-        {
-            Some(tr!("native.node_manifest_unverified").into())
-        } else if source_missing && install_restriction(&entry).is_none() {
-            Some(tr!("native.plugin_path_unknown").into())
-        } else {
-            install_restriction(&entry)
-        };
+        let install_blocked = install_blocked_reason(
+            market_row,
+            local.as_ref(),
+            source_missing,
+            install_restriction(&entry),
+        );
         let installations = relevant
             .iter()
             .map(|r| Installation {

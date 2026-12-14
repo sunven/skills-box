@@ -427,9 +427,8 @@ pub async fn start_preview(
 /// project scope parses `skills-lock.json` and compares CLI content hashes
 /// against per-commit archives. No `skills check` / `skills update` process is
 /// ever spawned for checking.
-#[tauri::command]
-pub async fn check_updates(
-    state: State<'_, AppState>,
+async fn check_scope_updates(
+    state: &AppState,
     scope: ScopeId,
     skill_ids: Option<Vec<String>>,
     check_revision: Option<String>,
@@ -452,6 +451,16 @@ pub async fn check_updates(
                 .await
         }
     }
+}
+
+#[tauri::command]
+pub async fn check_updates(
+    state: State<'_, AppState>,
+    scope: ScopeId,
+    skill_ids: Option<Vec<String>>,
+    check_revision: Option<String>,
+) -> Result<UpdateCheckResponse, AppError> {
+    check_scope_updates(&state, scope, skill_ids, check_revision).await
 }
 
 /// Persisted check summary for every scope, for the scope switcher. One file
@@ -615,17 +624,9 @@ pub async fn quit_app(app: AppHandle, state: State<'_, AppState>) -> Result<(), 
     state.app_updates.begin_shutdown();
     state.exiting.store(true, Ordering::SeqCst);
     state.discovery.shutdown_and_wait().await;
-    let tasks = state.tasks.clone();
-    if tasks
-        .active_mutation()
-        .is_some_and(|task| task.kind == crate::interrupted::MutationKind::Batch)
-    {
-        tasks.shutdown_batch().await;
-    } else {
-        let report = tasks.shutdown_mutations().await;
-        if report.timed_out {
-            eprintln!("skills-box: shutdown timed out waiting for a mutation to finish");
-        }
+    let report = state.tasks.shutdown_mutations().await;
+    if report.timed_out {
+        eprintln!("skills-box: shutdown timed out waiting for a mutation to finish");
     }
     app.exit(0);
     Ok(())
@@ -711,27 +712,17 @@ async fn preview_batch_for_state(
     request: crate::tasks::batch::BatchRequest,
 ) -> Result<crate::tasks::batch::BatchPreview, AppError> {
     let (updates, checked_records) = if request.action == crate::tasks::batch::BatchAction::Update {
-        let names = request
-            .skill_ids
-            .iter()
-            .map(|id| scope.parse_skill_id(id).map(str::to_string))
-            .collect::<Result<Vec<_>, _>>()?;
+        for id in &request.skill_ids {
+            scope.parse_skill_id(id)?;
+        }
         let records = state.tasks.batch_update_records(scope.clone()).await?;
-        let response = match &scope {
-            ScopeId::Global => UpdateCheckResponse::Applied {
-                scope: scope.clone(),
-                check_revision: None,
-                report: state.updates.check(Some(names)).await?,
-                state: None,
-            },
-            ScopeId::Project(_) => {
-                // Project checks accept composite IDs, not the parsed directory names.
-                state
-                    .project_updates
-                    .check(scope.clone(), Some(request.skill_ids.clone()), None)
-                    .await?
-            }
-        };
+        let response = check_scope_updates(
+            state,
+            scope.clone(),
+            Some(request.skill_ids.clone()),
+            None,
+        )
+        .await?;
         let updates = match response {
             UpdateCheckResponse::Applied { report, .. } => report
                 .skills

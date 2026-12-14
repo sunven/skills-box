@@ -10,6 +10,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import {
+  errorMessage as message,
   executeNativePlugin,
   nativePluginDetails,
   prepareNativePlugin,
@@ -40,12 +41,6 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { SkillMarkdown } from "./skill-markdown";
 import { useModalFocus } from "../hooks/use-modal-focus";
-const message = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : typeof error === "string"
-      ? error
-      : null;
 const enabledStateKey = (v: boolean | null) =>
   v === null
     ? ("enabledState.unset" as const)

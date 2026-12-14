@@ -1,7 +1,7 @@
 import type { LeafKeys } from "../i18n/catalog";
 import type { marketplace } from "../i18n/locales/zh-CN/marketplace";
 import type { CliCommandPreview } from "./cli-commands";
-import type { MarketplaceCoordinate } from "./marketplace";
+import { marketplaceAddress, type MarketplaceCoordinate } from "./marketplace";
 
 /** The only documented ClawHub catalog sorts exposed by the app. */
 export const clawhubSorts = [
@@ -122,8 +122,8 @@ export const CLAWHUB_OFFICIAL_URL = "https://clawhub.ai/skills";
 export const clawhubIdentity = (coordinate: ClawHubCoordinate | MarketplaceCoordinate) =>
   `${coordinate.namespace}/${coordinate.slug}`;
 export const clawhubKey = (coordinate: ClawHubCoordinate) => `clawhub:${clawhubIdentity(coordinate)}`;
-export const clawhubAddress = (coordinate: ClawHubCoordinate) =>
-  `@${coordinate.namespace}/${coordinate.slug}`;
+export const clawhubAddress: (coordinate: ClawHubCoordinate) => string =
+  marketplaceAddress;
 /** The version the detail opens on: upstream latest, else the first listed. */
 export const clawhubInitialVersion = (detail: ClawHubNativeDetail) =>
   detail.latestVersion ?? detail.versions[0]?.version ?? null;

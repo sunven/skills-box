@@ -165,6 +165,30 @@ impl ProjectRegistry {
         Ok(entry)
     }
 
+    /// Lightweight revision map read from `projects.json` in one pass without
+    /// statting project roots or parsing per-project lock files.
+    pub fn check_revisions(&self) -> std::collections::HashMap<Uuid, String> {
+        match self.load() {
+            Loaded::Ready(file) => file
+                .projects
+                .into_iter()
+                .map(|project| (project.id, project.check_revision))
+                .collect(),
+            Loaded::Missing | Loaded::Unusable(_) => std::collections::HashMap::new(),
+        }
+    }
+
+    pub fn check_revision(&self, id: Uuid) -> Option<String> {
+        match self.load() {
+            Loaded::Ready(file) => file
+                .projects
+                .into_iter()
+                .find(|project| project.id == id)
+                .map(|project| project.check_revision),
+            Loaded::Missing | Loaded::Unusable(_) => None,
+        }
+    }
+
     pub fn add(&self, root: &str) -> Result<ProjectEntry, AppError> {
         let _guard = self
             .lock

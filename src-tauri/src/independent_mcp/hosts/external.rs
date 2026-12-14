@@ -1,10 +1,8 @@
 //! Only host/environment I/O varies here; configuration policy stays in hosts.
 use super::super::Host;
 use crate::{native_plugins::transport::Runtime, paths::AppPaths};
-use crate::tr;
 use serde_json::Value;
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::atomic::AtomicBool,
 };
@@ -73,21 +71,5 @@ impl HostRuntime for Runtime {
 }
 
 pub fn config_root(host: Host, paths: &AppPaths) -> Result<PathBuf, String> {
-    let (key, default) = if host == Host::Codex {
-        ("CODEX_HOME", ".codex")
-    } else {
-        ("CLAUDE_CONFIG_DIR", ".claude")
-    };
-    let root = std::env::var_os(key)
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| paths.home().join(default));
-    if !root.is_absolute() {
-        return Err(tr!("mcp.external.absolute_path_required", key = key));
-    }
-    match fs::canonicalize(&root) {
-        Ok(path) => Ok(path),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(root),
-        Err(e) => Err(tr!("mcp.external.config_dir_unreachable", error = e)),
-    }
+    host.resolve_config_root(paths)
 }

@@ -367,17 +367,6 @@ pub async fn run<A: MutationAction>(
         }
         warnings.extend(preflight.warnings.iter().cloned());
 
-        if ctx.cancel.is_cancelled() {
-            action.on_cancelled(unit, &preflight, None);
-            return cancelled_outcome(
-                &ctx.envelope,
-                &profile,
-                std::mem::take(&mut rows),
-                std::mem::take(&mut warnings),
-                &backup_paths,
-                log_path.clone(),
-            );
-        }
         (ctx.set_cancellable)(false);
         if ctx.cancel.is_cancelled() {
             action.on_cancelled(unit, &preflight, None);
@@ -419,7 +408,7 @@ pub async fn run<A: MutationAction>(
                 .independent_command(unit, &reporter)
                 .or_else(|| runtime.as_ref().map(|r| action.command(unit, r, &reporter)))
         };
-        let completed = if let Some(mut spec) = command {
+        let (outcome, succeeded_unit) = if let Some(mut spec) = command {
             if let Some(expected) = &ctx.expected_commands
                 && !expected.contains(&crate::cli::commands::display_command(&spec))
             {
@@ -429,8 +418,35 @@ pub async fn run<A: MutationAction>(
                 &ctx.task_id,
                 ctx.envelope.scope.clone(),
             ));
-            let output = match ctx.executor.run(spec, ctx.cancel.clone()).await {
-                Ok(output) => output,
+            match ctx.executor.run(spec, ctx.cancel.clone()).await {
+                Ok(output) => {
+                    let hook_action = Arc::clone(&action);
+                    let hook_unit = unit.clone();
+                    let hook_reporter = reporter.clone();
+                    let hook_preflight = preflight.clone();
+                    let completed = tokio::task::spawn_blocking(move || {
+                        hook_action.complete(&hook_unit, output, &hook_preflight, &hook_reporter)
+                    })
+                    .await;
+                    match completed {
+                        Ok(Ok(outcome)) => (outcome, true),
+                        Ok(Err(error)) => return FinishOutcome::Failed(error),
+                        Err(join) => {
+                            let error = AppError::verify_failed(join.to_string());
+                            match action.on_infrastructure_failure(
+                                unit,
+                                error,
+                                Some(&preflight),
+                                &reporter,
+                            ) {
+                                FailureDisposition::TaskFailed(error) => {
+                                    return FinishOutcome::Failed(error);
+                                }
+                                FailureDisposition::UnitFailed(outcome) => (outcome, false),
+                            }
+                        }
+                    }
+                }
                 Err(ExecError::Cancelled) => {
                     action.on_cancelled(unit, &preflight, Some(AppError::cli_cancelled()));
                     return cancelled_outcome(
@@ -449,74 +465,36 @@ pub async fn run<A: MutationAction>(
                         FailureDisposition::TaskFailed(error) => {
                             return FinishOutcome::Failed(error);
                         }
-                        FailureDisposition::UnitFailed(outcome) => {
-                            let final_progress = outcome.final_progress.clone();
-                            backup_paths.extend(outcome.backup_path.clone());
-                            rows.extend(outcome.rows);
-                            warnings.extend(outcome.warnings);
-                            emit_final_progress(
-                                &ctx,
-                                final_progress.as_ref(),
-                                rows.len() as u32,
-                                total,
-                            );
-                            if index + 1 < unit_count {
-                                tokio::task::yield_now().await;
-                            }
-                            continue;
-                        }
+                        FailureDisposition::UnitFailed(outcome) => (outcome, false),
                     }
                 }
-            };
-
-            {
-                let hook_action = Arc::clone(&action);
-                let hook_unit = unit.clone();
-                let hook_reporter = reporter.clone();
-                let hook_preflight = preflight.clone();
-                tokio::task::spawn_blocking(move || {
-                    hook_action.complete(&hook_unit, output, &hook_preflight, &hook_reporter)
-                })
-                .await
             }
         } else {
             let hook_action = Arc::clone(&action);
             let hook_unit = unit.clone();
             let hook_reporter = reporter.clone();
             let hook_preflight = preflight.clone();
-            tokio::task::spawn_blocking(move || {
+            let completed = tokio::task::spawn_blocking(move || {
                 hook_action.execute_native(&hook_unit, &hook_preflight, &hook_reporter)
             })
-            .await
-        };
-        let outcome = match completed {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(error)) => return FinishOutcome::Failed(error),
-            Err(join) => {
-                let error = AppError::verify_failed(join.to_string());
-                match action.on_infrastructure_failure(unit, error, Some(&preflight), &reporter) {
-                    FailureDisposition::TaskFailed(error) => return FinishOutcome::Failed(error),
-                    FailureDisposition::UnitFailed(outcome) => {
-                        let final_progress = outcome.final_progress.clone();
-                        backup_paths.extend(outcome.backup_path.clone());
-                        rows.extend(outcome.rows);
-                        warnings.extend(outcome.warnings);
-                        emit_final_progress(
-                            &ctx,
-                            final_progress.as_ref(),
-                            rows.len() as u32,
-                            total,
-                        );
-                        if index + 1 < unit_count {
-                            tokio::task::yield_now().await;
+            .await;
+            match completed {
+                Ok(Ok(outcome)) => (outcome, true),
+                Ok(Err(error)) => return FinishOutcome::Failed(error),
+                Err(join) => {
+                    let error = AppError::verify_failed(join.to_string());
+                    match action.on_infrastructure_failure(unit, error, Some(&preflight), &reporter)
+                    {
+                        FailureDisposition::TaskFailed(error) => {
+                            return FinishOutcome::Failed(error);
                         }
-                        continue;
+                        FailureDisposition::UnitFailed(outcome) => (outcome, false),
                     }
                 }
             }
         };
 
-        if matches!(profile.cancellation, CancellationPolicy::BetweenUnits) {
+        if succeeded_unit && matches!(profile.cancellation, CancellationPolicy::BetweenUnits) {
             (ctx.set_cancellable)(true);
         }
         let final_progress = outcome.final_progress.clone();

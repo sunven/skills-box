@@ -175,21 +175,10 @@ impl TaskManager {
         .map_err(|e| AppError::task_internal(&tr!("task.manager.batch.context_preview"), e))??;
         self.fill_batch_commands(&command_layout, &mut plan).await?;
         let preview = plan.preview.clone();
-        let mut previews = self
-            .inner
+        let created_at = plan.created_at;
+        self.inner
             .batch_previews
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        previews.retain(|_, p| crate::time::now_ms().saturating_sub(p.created_at) < 30 * 60 * 1000);
-        if previews.len() >= 32
-            && let Some(oldest) = previews
-                .iter()
-                .min_by_key(|(_, p)| p.created_at)
-                .map(|(id, _)| id.clone())
-        {
-            previews.remove(&oldest);
-        }
-        previews.insert(preview.id.clone(), plan);
+            .insert(preview.id.clone(), plan, created_at);
         Ok(preview)
     }
 
@@ -223,22 +212,17 @@ impl TaskManager {
         self.fill_batch_commands(&command_layout, &mut fresh)
             .await?;
         let preview = fresh.preview.clone();
+        let created_at = fresh.created_at;
         self.inner
             .batch_previews
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(preview.id.clone(), fresh);
+            .replace(preview.id.clone(), fresh, created_at);
         Ok(preview)
     }
 
     fn batch_plan(&self, id: &str) -> Result<BatchPlan, AppError> {
         self.inner
             .batch_previews
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(id)
-            .filter(|p| crate::time::now_ms().saturating_sub(p.created_at) < 30 * 60 * 1000)
-            .cloned()
+            .get_fresh_strict(id)
             .ok_or_else(AppError::batch_preview_expired)
     }
 
@@ -301,46 +285,15 @@ impl TaskManager {
             .await?;
         let planned = planned.with_batch_commands(expected_commands).await?;
         let id = planned.start_batch(sink)?;
-        self.inner
-            .batch_previews
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&confirmation.preview_id);
+        self.inner.batch_previews.remove(&confirmation.preview_id);
         Ok(id)
     }
 
     /// Batch stop tokens are never passed into an in-flight writer. Shutdown
     /// waits for that target to finish, then later targets remain unexecuted.
+    #[cfg(test)]
     pub async fn shutdown_batch(&self) {
-        self.inner
-            .shutting_down
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        self.cancel_all_tasks();
-        // The same six-second budget as standalone shutdown. Without it a
-        // writer that cannot be cancelled keeps the process alive for the full
-        // 15-minute CLI timeout after the window has already closed.
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(6);
-        let settled = loop {
-            if !self.has_running_mutation() {
-                break true;
-            }
-            let notified = self.inner.finished_notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if !self.has_running_mutation() {
-                break true;
-            }
-            tokio::select! {
-                _ = notified => {}
-                _ = tokio::time::sleep_until(deadline) => break false,
-            }
-        };
-        // Unlike forced standalone shutdown, the current batch writer and its
-        // verification have settled. Do not report a graceful stop as a crash.
-        // A timed-out writer may still be mid-flight, so keep the marker then.
-        if settled {
-            let _ = self.inner.marker.clear();
-        }
+        let _ = self.shutdown_mutations().await;
     }
 }
 

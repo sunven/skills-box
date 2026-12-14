@@ -13,6 +13,7 @@
 //! V2 uses UTF-8 byte order, `path NUL length NUL content` framing, normalized
 //! text line endings and the installer's exclusions (skills@1.8.1 skill-hash.ts).
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fs;
 use std::path::Path;
@@ -59,12 +60,15 @@ impl HashVersion {
         for (path, full) in entries {
             let content =
                 fs::read(&full).map_err(|e| FolderHashError::Io(e.to_string()))?;
-            portable_entry(&mut hash, &path, &normalize_line_endings(content));
+            portable_entry(&mut hash, &path, &normalize_line_endings(&content));
         }
         Ok(hex(&hash.finalize()))
     }
 
-    pub fn hash_entries(self, entries: Vec<(String, Vec<u8>)>) -> Result<String, FolderHashError> {
+    pub fn hash_entries<B: AsRef<[u8]>>(
+        self,
+        entries: Vec<(String, B)>,
+    ) -> Result<String, FolderHashError> {
         if self != Self::Portable {
             return legacy_hash_entries(entries, self);
         }
@@ -72,13 +76,13 @@ impl HashVersion {
             .into_iter()
             .filter_map(|(path, content)| {
                 let path = path.replace('\\', "/");
-                (!self.excludes_path(&path)).then(|| (path, normalize_line_endings(content)))
+                (!self.excludes_path(&path)).then_some((path, content))
             })
             .collect();
         entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let mut hash = Sha256::new();
         for (path, content) in entries {
-            portable_entry(&mut hash, &path, &content);
+            portable_entry(&mut hash, &path, &normalize_line_endings(content.as_ref()));
         }
         Ok(hex(&hash.finalize()))
     }
@@ -111,19 +115,19 @@ fn portable_entry(hash: &mut Sha256, path: &str, content: &[u8]) {
     hash.update(content);
 }
 
-fn normalize_line_endings(content: Vec<u8>) -> Vec<u8> {
-    if content.contains(&0) {
-        return content;
+fn normalize_line_endings(content: &[u8]) -> Cow<'_, [u8]> {
+    if content.contains(&0) || !content.windows(2).any(|pair| pair == b"\r\n") {
+        return Cow::Borrowed(content);
     }
     let mut normalized = Vec::with_capacity(content.len());
-    let mut bytes = content.into_iter().peekable();
+    let mut bytes = content.iter().copied().peekable();
     while let Some(byte) = bytes.next() {
         if byte == b'\r' && bytes.peek() == Some(&b'\n') {
             continue;
         }
         normalized.push(byte);
     }
-    normalized
+    Cow::Owned(normalized)
 }
 
 fn collect_portable_files(
@@ -223,15 +227,15 @@ pub fn hash_entries(entries: Vec<(String, Vec<u8>)>) -> Result<String, FolderHas
     HashVersion::Legacy.hash_entries(entries)
 }
 
-fn legacy_hash_entries(
-    mut entries: Vec<(String, Vec<u8>)>,
+fn legacy_hash_entries<B: AsRef<[u8]>>(
+    mut entries: Vec<(String, B)>,
     version: HashVersion,
 ) -> Result<String, FolderHashError> {
     order_entries(&mut entries, version)?;
     let mut hasher = Sha256::new();
     for (path, content) in entries {
         hasher.update(path.as_bytes());
-        hasher.update(&content);
+        hasher.update(content.as_ref());
     }
     Ok(hex(&hasher.finalize()))
 }

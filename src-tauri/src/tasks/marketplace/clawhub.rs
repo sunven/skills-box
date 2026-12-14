@@ -179,17 +179,15 @@ async fn build_plan(
     .map_err(|error| AppError::task_internal(&tr!("clawhub.context.install_preview"), error))?
 }
 
-pub(crate) async fn prepare_plan(
-    paths: &AppPaths,
-    layout: ScopeLayout,
-    coordinate: Coordinate,
-    agents: Vec<String>,
-) -> Result<Plan, AppError> {
-    match clawhub::resolve_install_target(&coordinate).await? {
+async fn resolve_installable_preview(
+    coordinate: &Coordinate,
+    expected_name: Option<&str>,
+) -> Result<(String, String, Option<clawhub::github::GithubReference>), AppError> {
+    match clawhub::resolve_install_target(coordinate).await? {
         clawhub::InstallTarget::Archive(version) => {
             let (listing, gate) = tokio::join!(
-                clawhub::version_files(&coordinate, &version),
-                clawhub::ensure_installable(&coordinate, &version),
+                clawhub::version_files(coordinate, &version),
+                clawhub::ensure_installable(coordinate, &version),
             );
             let listing = listing?;
             gate?;
@@ -199,8 +197,7 @@ pub(crate) async fn prepare_plan(
                 ));
             }
             let skill_md =
-                clawhub::read_file_with_listing(&coordinate, &version, "SKILL.md", &listing)
-                    .await?;
+                clawhub::read_file_with_listing(coordinate, &version, "SKILL.md", &listing).await?;
             if skill_md.status != crate::content::SkillFileStatus::Ok
                 || skill_md.kind != crate::content::SkillFileKind::Markdown
             {
@@ -213,26 +210,41 @@ pub(crate) async fn prepare_plan(
                 .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.skill_md_unavailable")))?;
             let name = original_name(&markdown)
                 .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
-            build_plan(paths, layout, coordinate, agents, name, version, None).await
+            if let Some(expected) = expected_name
+                && name != expected
+            {
+                return Err(AppError::marketplace_unavailable(
+                    tr!("clawhub.original_name_changed", new_name = name),
+                ));
+            }
+            Ok((name, version, None))
         }
         clawhub::InstallTarget::Github(reference) => {
             let markdown = clawhub::github::read_skill_markdown(&reference).await?;
             let name = original_name(&markdown)
                 .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
-            clawhub::ensure_installable_at(&coordinate, None).await?;
+            if let Some(expected) = expected_name
+                && name != expected
+            {
+                return Err(AppError::marketplace_unavailable(
+                    tr!("clawhub.original_name_changed", new_name = name),
+                ));
+            }
+            clawhub::ensure_installable_at(coordinate, None).await?;
             let version = reference.commit.clone();
-            build_plan(
-                paths,
-                layout,
-                coordinate,
-                agents,
-                name,
-                version,
-                Some(reference),
-            )
-            .await
+            Ok((name, version, Some(reference)))
         }
     }
+}
+
+pub(crate) async fn prepare_plan(
+    paths: &AppPaths,
+    layout: ScopeLayout,
+    coordinate: Coordinate,
+    agents: Vec<String>,
+) -> Result<Plan, AppError> {
+    let (name, version, github) = resolve_installable_preview(&coordinate, None).await?;
+    build_plan(paths, layout, coordinate, agents, name, version, github).await
 }
 
 /// Re-resolve the target and stage the exact confirmed reference. Archive and
@@ -271,50 +283,7 @@ pub(crate) async fn prepare_update_plan(
     targets: Vec<InstallTarget>,
 ) -> Result<Plan, AppError> {
     let coordinate = record.coordinate.clone();
-    let (version, github) = match clawhub::resolve_install_target(&coordinate).await? {
-        clawhub::InstallTarget::Archive(version) => {
-            let (listing, gate) = tokio::join!(
-                clawhub::version_files(&coordinate, &version),
-                clawhub::ensure_installable(&coordinate, &version),
-            );
-            let listing = listing?;
-            gate?;
-            if !listing.files.iter().any(|file| file.path == "SKILL.md") {
-                return Err(AppError::clawhub_package_invalid(
-                    tr!("clawhub.file_list_missing_skill_md"),
-                ));
-            }
-            let skill_md =
-                clawhub::read_file_with_listing(&coordinate, &version, "SKILL.md", &listing)
-                    .await?;
-            if skill_md.status != crate::content::SkillFileStatus::Ok
-                || skill_md.kind != crate::content::SkillFileKind::Markdown
-            {
-                return Err(AppError::clawhub_package_invalid(
-                    tr!("clawhub.skill_md_read_failed"),
-                ));
-            }
-            let markdown = skill_md
-                .content
-                .ok_or_else(|| AppError::clawhub_package_invalid(tr!("clawhub.skill_md_unavailable")))?;
-            let new_name = original_name(&markdown)
-                .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
-            if new_name != name {
-                return Err(AppError::marketplace_unavailable(tr!("clawhub.original_name_changed", new_name = new_name)));
-            }
-            (version, None)
-        }
-        clawhub::InstallTarget::Github(reference) => {
-            let markdown = clawhub::github::read_skill_markdown(&reference).await?;
-            let new_name = original_name(&markdown)
-                .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
-            if new_name != name {
-                return Err(AppError::marketplace_unavailable(tr!("clawhub.original_name_changed", new_name = new_name)));
-            }
-            clawhub::ensure_installable_at(&coordinate, None).await?;
-            (reference.commit.clone(), Some(reference))
-        }
-    };
+    let (_, version, github) = resolve_installable_preview(&coordinate, Some(name)).await?;
 
     let paths = paths.clone();
     let layout = layout.clone();

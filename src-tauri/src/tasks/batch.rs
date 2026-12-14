@@ -233,6 +233,12 @@ pub fn plan(
     } else {
         None
     };
+    let agents = (!is_stale).then(|| target_agents(paths, layout, request.action));
+    let catalog = (!is_stale && request.action != BatchAction::UninstallAgents)
+        .then(|| layout.catalog(paths))
+        .transpose()?;
+    let baseline = (!is_stale && request.action != BatchAction::UninstallAgents)
+        .then(|| BaselineStore::for_scope(paths, &layout.scope));
     for (skill_id, name) in names {
         if is_stale {
             let (target, install) = super::stale_records::inspect(
@@ -254,6 +260,22 @@ pub fn plan(
             }
             continue;
         }
+        let precomputed = catalog.as_ref().map(|catalog| {
+            let located = crate::inventory::locate_in_catalog(catalog, &name);
+            let assessment = located.as_ref().map(|located| {
+                assess_located(
+                    layout,
+                    baseline.as_ref().expect("baseline store"),
+                    &name,
+                    located,
+                )
+            });
+            PrecomputedSkill {
+                located,
+                assessment,
+            }
+        });
+        let agents_slice = agents.as_deref().expect("target agents");
         if request.action.has_agents() {
             for agent_id in agent_ids {
                 let target = preview_target(
@@ -264,6 +286,8 @@ pub fn plan(
                     &name,
                     Some(agent_id),
                     &updates,
+                    agents_slice,
+                    precomputed.as_ref(),
                 )?;
                 if keys
                     .as_ref()
@@ -281,6 +305,8 @@ pub fn plan(
                 &name,
                 None,
                 &updates,
+                agents_slice,
+                precomputed.as_ref(),
             )?;
             if keys
                 .as_ref()
@@ -329,6 +355,41 @@ pub fn plan(
     Ok(plan)
 }
 
+struct PrecomputedSkill {
+    located: Option<LocatedSkill>,
+    assessment: Option<Result<LocalModification, AppError>>,
+}
+
+fn assess_located(
+    layout: &ScopeLayout,
+    baseline: &BaselineStore,
+    name: &str,
+    located: &LocatedSkill,
+) -> Result<LocalModification, AppError> {
+    let assessment_path = located
+        .canonical_path
+        .as_deref()
+        .or(located.primary_path.as_deref());
+    if let Some(path) = assessment_path {
+        ensure_readable(layout, path)?;
+    }
+    if located.management != ManagementState::Unmanaged {
+        Ok(baseline
+            .assess(
+                name,
+                assessment_path,
+                located
+                    .lock_entry
+                    .as_ref()
+                    .map(|e| e.skill_folder_hash.as_str()),
+            )
+            .state)
+    } else {
+        Ok(LocalModification::Unknown)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn preview_target(
     paths: &AppPaths,
     layout: &ScopeLayout,
@@ -337,8 +398,20 @@ fn preview_target(
     name: &str,
     agent_id: Option<&str>,
     updates: &HashMap<String, UpdateSkillResult>,
+    agents: &[crate::inventory::AgentDir],
+    precomputed: Option<&PrecomputedSkill>,
 ) -> Result<PlannedTarget, AppError> {
-    match inspect(paths, layout, action, skill_id, name, agent_id, updates) {
+    match inspect_inner(
+        paths,
+        layout,
+        action,
+        skill_id,
+        name,
+        agent_id,
+        updates,
+        agents,
+        precomputed,
+    ) {
         Ok(target) => Ok(target),
         Err(error) if !stops_batch(&error) => {
             let reason = error.detail.unwrap_or(error.message);
@@ -376,6 +449,23 @@ pub fn inspect(
     updates: &HashMap<String, UpdateSkillResult>,
 ) -> Result<PlannedTarget, AppError> {
     let agents = target_agents(paths, layout, action);
+    inspect_inner(
+        paths, layout, action, skill_id, name, agent_id, updates, &agents, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspect_inner(
+    paths: &AppPaths,
+    layout: &ScopeLayout,
+    action: BatchAction,
+    skill_id: &str,
+    name: &str,
+    agent_id: Option<&str>,
+    updates: &HashMap<String, UpdateSkillResult>,
+    agents: &[crate::inventory::AgentDir],
+    precomputed: Option<&PrecomputedSkill>,
+) -> Result<PlannedTarget, AppError> {
     let agent = agent_id.and_then(|id| agents.iter().find(|a| a.id == id));
     let mut target = BatchTarget::new(
         skill_id,
@@ -386,7 +476,14 @@ pub fn inspect(
     if action == BatchAction::UninstallAgents {
         return super::uninstall_agents::inspect(paths, layout, target);
     }
-    let located = layout.locate(paths, name)?;
+    let owned_located;
+    let located = match precomputed {
+        Some(pre) => pre.located.as_ref(),
+        None => {
+            owned_located = layout.locate(paths, name)?;
+            owned_located.as_ref()
+        }
+    };
     let Some(located) = located else {
         target.reason = Some(tr!("task.copy.skill_missing"));
         return Ok(PlannedTarget {
@@ -395,25 +492,15 @@ pub fn inspect(
             lock_entry: None,
         });
     };
-    let assessment_path = located
-        .canonical_path
-        .as_deref()
-        .or(located.primary_path.as_deref());
-    if let Some(path) = assessment_path {
-        ensure_readable(layout, path)?;
-    }
-    if located.management != ManagementState::Unmanaged {
-        target.local_modification = BaselineStore::for_scope(paths, &layout.scope)
-            .assess(
-                name,
-                assessment_path,
-                located
-                    .lock_entry
-                    .as_ref()
-                    .map(|e| e.skill_folder_hash.as_str()),
-            )
-            .state;
-    }
+    target.local_modification = match precomputed.and_then(|pre| pre.assessment.as_ref()) {
+        Some(result) => result.clone()?,
+        None => assess_located(
+            layout,
+            &BaselineStore::for_scope(paths, &layout.scope),
+            name,
+            located,
+        )?,
+    };
     let eligibility: Result<(), AppError> = match action {
         BatchAction::Update => (|| {
             if located
@@ -504,15 +591,15 @@ pub fn inspect(
             let resolved = if action == BatchAction::Attach {
                 attachment_target::resolve_attach(
                     &layout.canonical_dir,
-                    &located,
-                    &agents,
+                    located,
+                    agents,
                     id,
                     context,
                 )?
             } else {
                 attachment_target::resolve_detach(
                     &layout.canonical_dir,
-                    &located,
+                    located,
                     &layout.agents,
                     id,
                     context,
@@ -554,14 +641,14 @@ pub fn inspect(
         Err(error) => target.reason = Some(error.detail.clone().unwrap_or(error.message)),
     }
     let fingerprint = if target.eligible {
-        capture(layout, &located, action, agent_id, &agents)?
+        capture(layout, located, action, agent_id, agents)?
     } else {
         digest(&format!("{:?}|{:?}", target.reason, located.lock_entry))
     };
     Ok(PlannedTarget {
         target,
         fingerprint,
-        lock_entry: located.lock_entry,
+        lock_entry: located.lock_entry.clone(),
     })
 }
 

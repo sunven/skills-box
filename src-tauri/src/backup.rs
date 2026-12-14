@@ -405,23 +405,7 @@ fn ensure_directory(path: &Path) -> Result<(), AppError> {
 /// The root itself may be a symlink to a directory (link installs); its
 /// contents are read through the link.
 pub(crate) fn copy_tree(source: &Path, destination: &Path) -> io::Result<()> {
-    fs::create_dir_all(destination)?;
-    let mut entries = fs::read_dir(source)?.collect::<Result<Vec<_>, io::Error>>()?;
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries {
-        let file_type = entry.file_type()?;
-        let target = destination.join(entry.file_name());
-        if file_type.is_symlink() {
-            let link = fs::read_link(entry.path())?;
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(link, target)?;
-        } else if file_type.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else if file_type.is_file() {
-            fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
+    crate::fsutil::copy_tree(source, destination, crate::fsutil::CopyTreeOptions::default())
 }
 
 fn io_backup_error(path: &Path, error: io::Error) -> AppError {

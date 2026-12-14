@@ -293,10 +293,10 @@ struct Inner {
     next_id: AtomicU64,
     mutation_slots: Arc<Semaphore>,
     config: TaskManagerConfig,
-    batch_previews: Mutex<HashMap<String, super::batch::BatchPlan>>,
-    pack_previews: Mutex<HashMap<String, super::expert_packs::Plan>>,
-    marketplace_previews: Mutex<HashMap<String, super::marketplace::Plan>>,
-    clawhub_previews: Mutex<HashMap<String, super::marketplace::clawhub::Plan>>,
+    batch_previews: crate::preview_cache::PreviewCache<super::batch::BatchPlan>,
+    pack_previews: crate::preview_cache::PreviewCache<super::expert_packs::Plan>,
+    marketplace_previews: crate::preview_cache::PreviewCache<super::marketplace::Plan>,
+    clawhub_previews: crate::preview_cache::PreviewCache<super::marketplace::clawhub::Plan>,
     updates: update_task::Updates,
     shutting_down: AtomicBool,
     finished_notify: Notify,
@@ -468,10 +468,13 @@ impl TaskManager {
                 next_id: AtomicU64::new(1),
                 mutation_slots: Arc::new(Semaphore::new(1)),
                 config,
-                batch_previews: Mutex::new(HashMap::new()),
-                pack_previews: Mutex::new(HashMap::new()),
-                marketplace_previews: Mutex::new(HashMap::new()),
-                clawhub_previews: Mutex::new(HashMap::new()),
+                batch_previews: crate::preview_cache::PreviewCache::new_evict_oldest(
+                    30 * 60 * 1000,
+                    32,
+                ),
+                pack_previews: crate::preview_cache::PreviewCache::new(900_000, 32),
+                marketplace_previews: crate::preview_cache::PreviewCache::new(900_000, 32),
+                clawhub_previews: crate::preview_cache::PreviewCache::new(900_000, 32),
                 shutting_down: AtomicBool::new(false),
                 finished_notify: Notify::new(),
             }),
@@ -671,25 +674,39 @@ impl TaskManager {
         }
 
         let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
-        let timed_out = loop {
+        let timed_out = self.wait_for_mutations_to_settle(deadline).await;
+        // Unlike forced standalone shutdown, a settled batch writer and its
+        // verification have completed cleanly. Do not report a graceful stop
+        // as a crash; keep the marker if the writer timed out mid-flight.
+        if !timed_out
+            && active
+                .as_ref()
+                .is_some_and(|task| task.kind == MutationKind::Batch)
+        {
+            let _ = self.inner.marker.clear();
+        }
+        ShutdownReport {
+            active,
+            cancelled_tasks,
+            timed_out,
+        }
+    }
+
+    async fn wait_for_mutations_to_settle(&self, deadline: tokio::time::Instant) -> bool {
+        loop {
             if !self.has_running_mutation() {
-                break false;
+                return false;
             }
             let notified = self.inner.finished_notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             if !self.has_running_mutation() {
-                break false;
+                return false;
             }
             tokio::select! {
                 _ = notified => {}
-                _ = tokio::time::sleep_until(deadline) => break true,
+                _ = tokio::time::sleep_until(deadline) => return true,
             }
-        };
-        ShutdownReport {
-            active,
-            cancelled_tasks,
-            timed_out,
         }
     }
 

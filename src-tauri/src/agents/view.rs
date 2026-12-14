@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::{
     agents::{catalog, extras},
     paths::AppPaths,
@@ -16,6 +18,7 @@ pub struct AgentView {
 
 pub fn list(paths: &AppPaths) -> Vec<AgentView> {
     let detected = crate::inventory::detected_agent_dirs(paths);
+    let detected_ids: HashSet<&str> = detected.iter().map(|d| d.id.as_str()).collect();
     let projects = crate::projects::ProjectRegistry::new(paths.clone())
         .list()
         .projects;
@@ -29,36 +32,36 @@ pub fn list(paths: &AppPaths) -> Vec<AgentView> {
         .into_iter()
         .filter(|a| !matches!(a.id.as_str(), "universal" | "codex-legacy"))
         .map(|a| {
-            let native_host = match a.id.as_str() {
-                "codex" => Some(crate::native_plugins::Host::Codex),
-                "claude-code" => Some(crate::native_plugins::Host::Claude),
-                _ => None,
-            };
+            let native_host = crate::native_plugins::Host::from_agent_id(&a.id);
             let mut attachment_ids = vec![a.id.clone()];
             if a.id == "codex" {
                 attachment_ids.push("codex-legacy".into());
             }
-            let configured_project = projects.iter().filter(|p| p.available).any(|p| {
-                // The canonical store is shared by many tools and cannot
-                // establish that any particular Agent is configured.
-                (!a.skills_dir.is_empty()
-                    && a.skills_dir != ".agents/skills"
-                    && p.project.root.join(&a.skills_dir).is_dir())
-                    || (a.id == "codex" && p.project.root.join(".codex/config.toml").exists())
-                    || (a.id == "claude-code" && p.project.root.join(".mcp.json").exists())
-            });
-            let has_cli = native_host.is_some_and(|host| {
-                crate::native_plugins::transport::Runtime::discover(host, paths).is_ok()
-            });
-            let has_config = native_host.is_some_and(|h| {
-                crate::independent_mcp::config_root(h, paths).is_ok_and(|p| p.exists())
-            }) || (a.id == "claude-code"
-                && paths.home().join(".claude.json").exists());
+            let in_detected = attachment_ids
+                .iter()
+                .any(|id| detected_ids.contains(id.as_str()));
+            let has_config = || {
+                native_host.is_some_and(|h| h.resolve_config_root(paths).is_ok_and(|p| p.exists()))
+                    || (a.id == "claude-code" && paths.home().join(".claude.json").exists())
+            };
+            let configured_project = || {
+                projects.iter().filter(|p| p.available).any(|p| {
+                    // The canonical store is shared by many tools and cannot
+                    // establish that any particular Agent is configured.
+                    (!a.skills_dir.is_empty()
+                        && a.skills_dir != ".agents/skills"
+                        && p.project.root.join(&a.skills_dir).is_dir())
+                        || native_host
+                            .is_some_and(|h| p.project.root.join(h.project_mcp_relpath()).exists())
+                })
+            };
+            let has_cli = || {
+                native_host.is_some_and(|host| {
+                    crate::native_plugins::transport::Runtime::discover(host, paths).is_ok()
+                })
+            };
             AgentView {
-                detected: has_config
-                    || has_cli
-                    || configured_project
-                    || detected.iter().any(|d| attachment_ids.contains(&d.id)),
+                detected: in_detected || has_config() || configured_project() || has_cli(),
                 id: a.id,
                 display_name: a.display_name,
                 attachment_ids,

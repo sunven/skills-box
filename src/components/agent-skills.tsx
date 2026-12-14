@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,6 +25,7 @@ import {
   computeStatusCounts,
   filterSkills,
   sortSkills,
+  summarizeVisibleSkills,
   type SortKey,
   type StatusFilter,
 } from "../lib/inventory-view";
@@ -43,8 +44,8 @@ import { ExpertPackProvider } from "./expert-pack-context";
 import { CanvasSummary } from "./skill-list-pane";
 import {
   RowMenu,
+  useRowMenu,
   type RowMenuItem,
-  type SkillMenuTarget,
 } from "./skill-row-menu";
 
 interface Props {
@@ -101,39 +102,52 @@ function SkillScope({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("recent");
   const [status, setStatus] = useState<StatusFilter>("all");
-  const [menuTarget, setMenuTarget] = useState<SkillMenuTarget | null>(null);
   const deferredQuery = useDeferredValue(query);
   const rowActions = useSkillRowActions({
     scope,
     checkRevision: scope === "global" ? undefined : project?.checkRevision,
     onCheckUpdates: check.mutate,
   });
-  const skills = applyUpdateReport(
-    inventory.data?.skills ?? [],
-    report.data ?? undefined,
+  const skills = useMemo(
+    () => applyUpdateReport(inventory.data?.skills ?? [], report.data ?? undefined),
+    [inventory.data?.skills, report.data],
   );
-  const belongs = (skill: UpdateViewSkill) =>
-    skill.attachments.some((a) => agent.attachmentIds.includes(a.agentId));
-  const base = skills.filter((s) => showAvailable || belongs(s));
-  const visible = sortSkills(
-    filterSkills(base, {
-      query: deferredQuery,
-      source: "all",
-      agent: "all",
-      status,
-    }),
-    sort,
+  const attachmentIdSet = useMemo(
+    () => new Set(agent.attachmentIds),
+    [agent.attachmentIds],
   );
-  const statusCounts = computeStatusCounts(base);
-  const visibleCounts = computeStatusCounts(visible);
-  const summary = {
-    skillCount: visible.length,
-    sourceCount: new Set(visible.map((skill) => skill.source)).size,
-    updateCount: visibleCounts.update,
-    anomalyCount: visibleCounts.anomaly,
-  };
-  const detail = skills.find((s) => s.id === detailId);
-  const agents = inventory.data?.installTargets ?? inventory.data?.agents ?? [];
+  const belongs = useCallback(
+    (skill: UpdateViewSkill) =>
+      skill.attachments.some((a) => attachmentIdSet.has(a.agentId)),
+    [attachmentIdSet],
+  );
+  const base = useMemo(
+    () => (showAvailable ? skills : skills.filter(belongs)),
+    [skills, showAvailable, belongs],
+  );
+  const visible = useMemo(
+    () =>
+      sortSkills(
+        filterSkills(base, {
+          query: deferredQuery,
+          source: "all",
+          agent: "all",
+          status,
+        }),
+        sort,
+      ),
+    [base, deferredQuery, status, sort],
+  );
+  const statusCounts = useMemo(() => computeStatusCounts(base), [base]);
+  const summary = useMemo(() => summarizeVisibleSkills(visible), [visible]);
+  const detail = useMemo(
+    () => skills.find((s) => s.id === detailId),
+    [skills, detailId],
+  );
+  const agents = useMemo(
+    () => inventory.data?.installTargets ?? inventory.data?.agents ?? [],
+    [inventory.data?.installTargets, inventory.data?.agents],
+  );
   // Idempotent guard at the call site; dialogs also filter internally. Removal
   // actions keep the legacy id so existing links remain selected by default.
   const initialAgentIds = (action?: BatchSelection["action"]) =>
@@ -149,41 +163,25 @@ function SkillScope({
     ? t("agentSkills.updateGlobal")
     : t("agentSkills.update");
   const menuId = `agent-skill-menu-${scope}`;
-  const menuSkill = menuTarget
-    ? visible.find((skill) => skill.id === menuTarget.skillId)
-    : undefined;
-  useEffect(() => {
-    if (menuTarget && (!menuSkill || !menuTarget.anchor.isConnected))
-      setMenuTarget(null);
-  }, [menuTarget, menuSkill]);
-  const openMenu = useCallback(
-    (skill: UpdateViewSkill, anchor: HTMLButtonElement) => {
-      setMenuTarget((current) =>
-        current?.skillId === skill.id ? null : { skillId: skill.id, anchor },
-      );
-    },
-    [],
-  );
-  const closeMenu = useCallback(
-    (restoreFocus = false) => {
-      if (restoreFocus && menuTarget?.anchor.isConnected)
-        menuTarget.anchor.focus({ preventScroll: true });
-      setMenuTarget(null);
-    },
-    [menuTarget],
-  );
+  const { menuTarget, menuSkill, openMenu, closeMenu } = useRowMenu(visible);
   const openDetail = useCallback((skill: UpdateViewSkill) => {
     setDetailId(skill.id);
   }, []);
   const openUpdate = useCallback((name: string) => {
     setUpdateId(name);
   }, []);
+  const sharedAgentIds = useMemo(
+    () =>
+      new Set(
+        agents
+          .filter((entry) => entry.shared && attachmentIdSet.has(entry.id))
+          .map((entry) => entry.id),
+      ),
+    [agents, attachmentIdSet],
+  );
   const isShared = (skill: UpdateViewSkill) =>
     skill.attachments.some(
-      (a) =>
-        agent.attachmentIds.includes(a.agentId) &&
-        a.mode === "native" &&
-        agents.some((entry) => entry.id === a.agentId && entry.shared),
+      (a) => a.mode === "native" && sharedAgentIds.has(a.agentId),
     );
   function batchAction(
     action: BatchSelection["action"],

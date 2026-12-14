@@ -19,6 +19,50 @@ pub(super) fn array(v: &Value) -> Result<&Vec<Value>, String> {
 pub(super) fn obj(v: &Value) -> Result<&serde_json::Map<String, Value>, String> {
     v.as_object().ok_or(tr!("native.shared.config_incompatible").into())
 }
+pub(super) fn apply_inventory_error(
+    inventory_error: Option<&String>,
+    capabilities: &mut [Capability],
+    warnings: &mut Vec<String>,
+) {
+    if let Some(error) = inventory_error {
+        warnings.push(tr!("native.manifest_read_failed", error = error));
+        for capability in capabilities {
+            if capability.action != Action::AddMarket {
+                capability.blocked_reason = Some(tr!("native.manifest_incomplete").into());
+            }
+        }
+    }
+}
+pub(super) fn sparse_paths(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+pub(super) fn install_blocked_reason(
+    market_row: Option<&Market>,
+    local: Option<&PathBuf>,
+    source_missing: bool,
+    restriction: Option<String>,
+) -> Option<String> {
+    if market_row.is_none() {
+        Some(tr!("native.market_unavailable").into())
+    } else if market_row.is_some_and(|m| m.catalog_error.is_some()) {
+        Some(tr!("native.market_dir_incomplete").into())
+    } else if local.is_some_and(|root| root.join("package.json").exists()) {
+        Some(tr!("native.node_manifest_unverified").into())
+    } else if source_missing && restriction.is_none() {
+        Some(tr!("native.plugin_path_unknown").into())
+    } else {
+        restriction
+    }
+}
 pub(super) fn source_summary(source: &Value) -> Value {
     if let Some(source) = source.as_str() {
         return json!(super::super::transport::redact_urls(source));

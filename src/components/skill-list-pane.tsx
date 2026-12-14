@@ -19,8 +19,8 @@ import { ProjectHeader } from "./project-header";
 import { SkillRow } from "./skill-row";
 import {
   SkillRowMenu,
+  useRowMenu,
   type SkillMenuAction,
-  type SkillMenuTarget,
 } from "./skill-row-menu";
 import { useSkillRowActions } from "../hooks/use-skill-row-actions";
 import { Button } from "./ui/button";
@@ -223,35 +223,12 @@ export function SkillListPane({
         ? new Set()
         : new Set(visibleSkills.map((skill) => skill.id)),
     );
-  const [menuTarget, setMenuTarget] = useState<SkillMenuTarget | null>(null);
   const rowActions = useSkillRowActions({
     scope,
     checkRevision,
     onCheckUpdates,
   });
-  const menuSkill = menuTarget
-    ? visibleSkills.find((skill) => skill.id === menuTarget.skillId)
-    : undefined;
-  useEffect(() => {
-    if (menuTarget && (!menuSkill || !menuTarget.anchor.isConnected))
-      setMenuTarget(null);
-  }, [menuTarget, menuSkill]);
-  const openMenu = useCallback(
-    (skill: UpdateViewSkill, anchor: HTMLButtonElement) => {
-      setMenuTarget((current) =>
-        current?.skillId === skill.id ? null : { skillId: skill.id, anchor },
-      );
-    },
-    [],
-  );
-  const closeMenu = useCallback(
-    (restoreFocus = false) => {
-      if (restoreFocus && menuTarget?.anchor.isConnected)
-        menuTarget.anchor.focus({ preventScroll: true });
-      setMenuTarget(null);
-    },
-    [menuTarget],
-  );
+  const { menuTarget, menuSkill, openMenu, closeMenu } = useRowMenu(visibleSkills);
   const handleMenuAction = (
     skill: UpdateViewSkill,
     action: SkillMenuAction,

@@ -52,7 +52,6 @@ pub(crate) struct ChangesRecord {
     pub check_revision: Option<String>,
     pub skill: String,
     pub command_preview_id: String,
-    pub created_at: u64,
     pub local_fingerprint: String,
     pub identity: ItemIdentity,
 }

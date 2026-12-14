@@ -89,13 +89,11 @@ export function canAttachSkill(skill: InventorySkill): boolean {
 }
 
 function findAttachment(
-  skill: InventorySkill,
+  byAgentId: ReadonlyMap<string, AgentAttachment>,
   agentIds: string[],
 ): AgentAttachment | null {
   for (const agentId of agentIds) {
-    const found = skill.attachments.find(
-      (attachment) => attachment.agentId === agentId,
-    );
+    const found = byAgentId.get(agentId);
     if (found) return found;
   }
   return null;
@@ -103,9 +101,10 @@ function findAttachment(
 
 function cellFor(
   skill: InventorySkill,
+  byAgentId: ReadonlyMap<string, AgentAttachment>,
   column: MatrixColumn,
 ): MatrixCell {
-  const attachment = findAttachment(skill, column.attachmentAgentIds);
+  const attachment = findAttachment(byAgentId, column.attachmentAgentIds);
   if (attachment) {
     if (attachment.mode === "broken") {
       return {
@@ -177,7 +176,13 @@ export function buildMatrix(
 ): MatrixModel {
   const columns = matrixColumns(agents);
   const rows = skills.map((skill) => {
-    const cells = columns.map((column) => cellFor(skill, column));
+    const byAgentId = new Map<string, AgentAttachment>();
+    for (const attachment of skill.attachments) {
+      if (!byAgentId.has(attachment.agentId)) {
+        byAgentId.set(attachment.agentId, attachment);
+      }
+    }
+    const cells = columns.map((column) => cellFor(skill, byAgentId, column));
     const gap =
       canAttachSkill(skill) && cells.some((cell) => cell.mode === "missing");
     return { skill, cells, gap };

@@ -14,7 +14,7 @@ import { MarketplaceDetailPage } from "./marketplace-detail-page";
 import { SkillsShPage } from "./skills-sh-page";
 import { ClawHubPage } from "./clawhub-page";
 import { readMarketplaceSource, rememberMarketplaceSource, type MarketplaceInstallSeed, type MarketplaceSourceId } from "../lib/skills-sh";
-import { useMarketplaceSession } from "../hooks/use-marketplace-session";
+import { useMarketplaceScroll, useMarketplaceSession } from "../hooks/use-marketplace-session";
 
 interface Props {
   active?: boolean;
@@ -43,19 +43,18 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
   }>("skillhub-search", { keyword: "", page: 1, sort: "score", category: "", apiKey: "all" });
   const [selected, setSelected] = useState<MarketplaceSkill | null>(null);
   const listRef = useRef<HTMLElement>(null);
-  const [savedScroll, setSavedScroll] = useMarketplaceSession("skillhub-scroll", 0);
-  const listScroll = useRef(savedScroll);
+  const listScroll = useMarketplaceScroll("skillhub");
   const opener = useRef<HTMLButtonElement | null>(null);
   function openDetail(skill: MarketplaceSkill, button: HTMLButtonElement) {
-    listScroll.current = listRef.current?.scrollTop ?? 0;
+    listScroll.set(listRef.current?.scrollTop ?? 0);
     opener.current = button;
     setSelected(skill);
   }
   useLayoutEffect(() => {
     if (active && !selected && listRef.current) {
-      listRef.current.scrollTop = listScroll.current;
+      listRef.current.scrollTop = listScroll.get();
     }
-  }, [active, selected]);
+  }, [active, selected, listScroll]);
   useLayoutEffect(() => {
     if (!selected) opener.current?.focus({ preventScroll: true });
   }, [selected]);
@@ -95,7 +94,7 @@ function MarketplaceSkillsPage({ active = true, scope, scopeLabel, snapshot, dis
   return (
     <>
     <main ref={listRef} hidden={selected !== null} className="discovery-page" aria-labelledby="marketplace-title"
-      onScroll={(event) => { listScroll.current = event.currentTarget.scrollTop; setSavedScroll(listScroll.current); }}>
+      onScroll={(event) => listScroll.set(event.currentTarget.scrollTop)}>
       <div className="discovery-content">
         <div className="discovery-heading">
           <div>

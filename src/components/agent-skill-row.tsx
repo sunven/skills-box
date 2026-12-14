@@ -1,15 +1,9 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowUpCircle,
-  FolderOpen,
-  Loader2,
-  MoreHorizontal,
-} from "lucide-react";
 import { joinNames } from "../i18n/format";
 import { formatUpdatedAt } from "../lib/inventory-view";
 import type { UpdateViewSkill } from "../lib/types";
-import { AgentAvatars } from "./skill-row";
+import { AgentAvatars, SkillRowActions } from "./skill-row";
 import { UpdateStatus } from "./update-status";
 
 interface AgentSkillRowProps {
@@ -101,78 +95,18 @@ export const AgentSkillRow = memo(function AgentSkillRow({
           <UpdateStatus skill={skill} testId="agent-update-badge" />
         </div>
       </button>
-      <div
-        className="skill-row-actions"
-        aria-label={tUpdate("skillRow.actionsAria", { name: skill.name })}
-      >
-        <button
-          type="button"
-          className="skill-row-action"
-          aria-label={tUpdate("skillRow.openFolderAria", { name: skill.name })}
-          title={
-            openingFolder
-              ? tUpdate("skillRow.openFolderBusy")
-              : !skill.canonicalPath && skill.attachments.length === 0
-                ? tUpdate("skillRow.openFolderUnavailable")
-                : tUpdate("skillRow.openFolderTitle")
-          }
-          disabled={
-            openingFolder ||
-            (!skill.canonicalPath && skill.attachments.length === 0)
-          }
-          aria-busy={openingFolder}
-          onClick={() => onOpenFolder(skill)}
-        >
-          {openingFolder ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : (
-            <FolderOpen aria-hidden="true" />
-          )}
-        </button>
-        {skill.management === "managed" && skill.update === "update" ? (
-          <button
-            type="button"
-            className="skill-row-action"
-            data-tone="accent"
-            aria-label={updateLabel}
-            title={
-              actionsDisabled
-                ? tUpdate("skillRow.updateDisabledTitle")
-                : updateLabel
-            }
-            disabled={actionsDisabled}
-            onClick={() => onUpdate(skill.name)}
-          >
-            <ArrowUpCircle aria-hidden="true" />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          className="skill-row-action"
-          aria-label={tUpdate("skillRow.moreAria", { name: skill.name })}
-          title={
-            checking
-              ? tUpdate("skillRow.moreChecking")
-              : tUpdate("skillRow.moreTitle")
-          }
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-busy={checking}
-          aria-controls={menuOpen ? menuId : undefined}
-          onClick={(event) => onOpenMenu(skill, event.currentTarget)}
-          onKeyDown={(event) => {
-            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-            event.preventDefault();
-            onOpenMenu(skill, event.currentTarget);
-          }}
-        >
-          {checking ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : (
-            <MoreHorizontal aria-hidden="true" />
-          )}
-        </button>
-      </div>
+      <SkillRowActions
+        skill={skill}
+        actionsDisabled={actionsDisabled}
+        openingFolder={openingFolder}
+        checking={checking}
+        menuOpen={menuOpen}
+        menuId={menuId}
+        updateLabel={updateLabel}
+        onOpenFolder={onOpenFolder}
+        onOpenMenu={onOpenMenu}
+        onUpdate={onUpdate}
+      />
     </div>
   );
 });

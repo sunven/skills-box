@@ -32,16 +32,10 @@ impl TaskManager {
             canonical_url: plan.canonical_url.clone(),
             commands: commands.clone(),
         };
-        let mut cache = self
-            .inner
+        let created_at = plan.created_at;
+        self.inner
             .clawhub_previews
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        cache.retain(|_, plan| crate::time::now_ms().saturating_sub(plan.created_at) < 900_000);
-        if cache.len() >= 32 {
-            cache.clear();
-        }
-        cache.insert(commands.id, plan);
+            .insert(commands.id, plan, created_at);
         Ok(preview)
     }
 
@@ -54,16 +48,9 @@ impl TaskManager {
         let plan = self
             .inner
             .clawhub_previews
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(&preview_id)
-            .cloned()
+            .get_fresh(&preview_id)
+            .filter(|plan| scope == plan.publication.layout.scope)
             .ok_or_else(AppError::cli_command_changed)?;
-        if scope != plan.publication.layout.scope
-            || crate::time::now_ms().saturating_sub(plan.created_at) > 900_000
-        {
-            return Err(AppError::cli_command_changed());
-        }
         // The confirmed reference is authoritative; never resolve a different
         // archive version or commit after confirmation.
         let staged = stage_for_start(&plan).await?;
@@ -87,11 +74,7 @@ impl TaskManager {
             layout,
         });
         if result.is_ok() {
-            self.inner
-                .clawhub_previews
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&preview_id);
+            self.inner.clawhub_previews.remove(&preview_id);
         }
         result
     }

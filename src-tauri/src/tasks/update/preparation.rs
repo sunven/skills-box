@@ -34,7 +34,7 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 /// Only remote observations and package staging vary between adapters. Local
@@ -177,8 +177,8 @@ pub(crate) struct Updates {
     paths: AppPaths,
     runtime: Arc<dyn CliRuntimeProvider>,
     sources: Arc<dyn Sources>,
-    previews: Mutex<HashMap<String, (ScopeId, UpdatePlan)>>,
-    changes: Mutex<HashMap<String, Arc<ChangesRecord>>>,
+    previews: crate::preview_cache::PreviewCache<(ScopeId, UpdatePlan)>,
+    changes: crate::preview_cache::PreviewCache<Arc<ChangesRecord>>,
 }
 
 impl Updates {
@@ -196,8 +196,8 @@ impl Updates {
             }),
             paths,
             runtime,
-            previews: Mutex::new(HashMap::new()),
-            changes: Mutex::new(HashMap::new()),
+            previews: crate::preview_cache::PreviewCache::bounded(32),
+            changes: crate::preview_cache::PreviewCache::new(CHANGES_TTL_MS, 32),
         }
     }
 
@@ -213,10 +213,7 @@ impl Updates {
         let change = match change_preview_id {
             Some(id) => Some(
                 self.changes
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .get(id)
-                    .cloned()
+                    .get_fresh_at(id, self.sources.now_ms())
                     .ok_or_else(AppError::cli_command_changed)?,
             ),
             None => None,
@@ -224,8 +221,7 @@ impl Updates {
         if let Some(record) = &change
             && (names.len() != 1
                 || record.skill != names[0]
-                || preview_id.as_deref() != Some(record.command_preview_id.as_str())
-                || self.sources.now_ms().saturating_sub(record.created_at) > CHANGES_TTL_MS)
+                || preview_id.as_deref() != Some(record.command_preview_id.as_str()))
         {
             return Err(AppError::cli_command_changed());
         }
@@ -323,53 +319,33 @@ impl Updates {
         let mut pinned_plan = plan.clone();
         pinned_plan.items = vec![prepared.item.clone()];
         let pinned_preview = pinned_plan.command_preview(&layout, runtime.as_ref());
-        {
-            let mut cache = self
-                .previews
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            if cache.len() >= 32 {
-                cache.clear();
-            }
-            cache.insert(
-                pinned_preview.id.clone(),
-                (layout.scope.clone(), pinned_plan),
-            );
-        }
+        self.previews
+            .insert_now(pinned_preview.id.clone(), (layout.scope.clone(), pinned_plan), now);
         let binding = prepared
             .item
             .binding
             .clone()
             .expect("change preview prepared a binding");
         let id = uuid::Uuid::new_v4().to_string();
-        {
-            let mut cache = self
-                .changes
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            cache.retain(|_, existing| {
-                !(existing.scope == layout.scope && existing.skill == item.name)
-            });
-            if cache.len() >= 32 {
-                cache.clear();
-            }
-            cache.insert(
-                id.clone(),
-                Arc::new(ChangesRecord {
-                    scope: layout.scope.clone(),
-                    root: layout.root.clone(),
-                    check_revision: layout
-                        .project
-                        .as_ref()
-                        .map(|project| project.check_revision.clone()),
-                    skill: item.name.clone(),
-                    command_preview_id: pinned_preview.id.clone(),
-                    created_at: now,
-                    local_fingerprint: local_fingerprint.clone(),
-                    identity: ItemIdentity::of(&item),
-                }),
-            );
-        }
+        self.changes.retain_where(|_, existing| {
+            !(existing.scope == layout.scope && existing.skill == item.name)
+        });
+        self.changes.insert_now(
+            id.clone(),
+            Arc::new(ChangesRecord {
+                scope: layout.scope.clone(),
+                root: layout.root.clone(),
+                check_revision: layout
+                    .project
+                    .as_ref()
+                    .map(|project| project.check_revision.clone()),
+                skill: item.name.clone(),
+                command_preview_id: pinned_preview.id.clone(),
+                local_fingerprint: local_fingerprint.clone(),
+                identity: ItemIdentity::of(&item),
+            }),
+            now,
+        );
         Ok(UpdateChangePreview {
             id,
             command_preview: pinned_preview,
@@ -547,16 +523,10 @@ impl Updates {
     ) -> Result<T, AppError> {
         if result.is_ok() {
             if let Some(id) = preview_id {
-                self.previews
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(id);
+                self.previews.remove(id);
             }
             if let Some(id) = change_preview_id {
-                self.changes
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(id);
+                self.changes.remove(id);
             }
         }
         result
@@ -724,24 +694,15 @@ impl Updates {
             None
         };
         let preview = plan.command_preview(&layout, runtime.as_ref());
-        {
-            let mut cache = self.previews.lock().unwrap_or_else(|e| e.into_inner());
-            if cache.len() >= 32 {
-                cache.clear();
-            }
-            cache.insert(preview.id.clone(), (layout.scope, plan));
-        }
+        self.previews
+            .insert_now(preview.id.clone(), (layout.scope, plan), self.sources.now_ms());
         Ok(preview)
     }
 
     fn pinned_updates(&self, preview_id: &Option<String>) -> Option<(ScopeId, UpdatePlan)> {
-        preview_id.as_ref().and_then(|id| {
-            self.previews
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get(id)
-                .cloned()
-        })
+        preview_id
+            .as_ref()
+            .and_then(|id| self.previews.get_fresh(id))
     }
 
     async fn validate_pinned_updates(

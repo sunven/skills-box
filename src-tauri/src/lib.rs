@@ -30,6 +30,7 @@ pub mod lock;
 pub mod logs;
 pub mod marketplace;
 pub mod paths;
+pub(crate) mod preview_cache;
 pub mod process;
 pub mod project_lock;
 mod project_path;

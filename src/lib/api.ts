@@ -301,6 +301,16 @@ export function openExternalUrl(url: string): Promise<void> {
   return invoke<void>(API_COMMANDS.openExternalUrl, { url });
 }
 
+function invokeTask(
+  command: ApiCommand,
+  args: Record<string, unknown>,
+  onEvent: (event: TaskEvent) => void,
+): Promise<string> {
+  const channel = new Channel<TaskEvent>();
+  channel.onmessage = onEvent;
+  return invoke<string>(command, { ...args, onEvent: channel });
+}
+
 /**
  * Start a read-only preview task. Events are ordered per task through a
  * dedicated channel; invalid sources reject before a task exists.
@@ -310,13 +320,7 @@ export function startPreview(
   onEvent: (event: TaskEvent) => void,
   scope: ScopeId = GLOBAL_SCOPE,
 ): Promise<string> {
-  const channel = new Channel<TaskEvent>();
-  channel.onmessage = onEvent;
-  return invoke<string>(API_COMMANDS.startPreview, {
-    source,
-    scope,
-    onEvent: channel,
-  });
+  return invokeTask(API_COMMANDS.startPreview, { source, scope }, onEvent);
 }
 
 export function cancelTask(taskId: string): Promise<CancelAck> {
@@ -352,14 +356,11 @@ export function startInstall(
   scope: ScopeId,
   commandPreviewId?: string,
 ): Promise<string> {
-  const channel = new Channel<TaskEvent>();
-  channel.onmessage = onEvent;
-  return invoke<string>(API_COMMANDS.startInstall, {
-    request,
-    commandPreviewId,
-    scope,
-    onEvent: channel,
-  });
+  return invokeTask(
+    API_COMMANDS.startInstall,
+    { request, commandPreviewId, scope },
+    onEvent,
+  );
 }
 
 /**
@@ -409,15 +410,11 @@ export function startUpdate(
   commandPreviewId?: string,
   changePreviewId?: string,
 ): Promise<string> {
-  const channel = new Channel<TaskEvent>();
-  channel.onmessage = onEvent;
-  return invoke<string>(API_COMMANDS.startUpdate, {
-    skillIds,
-    commandPreviewId,
-    changePreviewId,
-    scope,
-    onEvent: channel,
-  });
+  return invokeTask(
+    API_COMMANDS.startUpdate,
+    { skillIds, commandPreviewId, changePreviewId, scope },
+    onEvent,
+  );
 }
 
 /**
@@ -558,14 +555,11 @@ export function startUninstall(
   scope: ScopeId,
   commandPreviewId?: string,
 ): Promise<string> {
-  const channel = new Channel<TaskEvent>();
-  channel.onmessage = onEvent;
-  return invoke<string>(API_COMMANDS.startUninstall, {
-    skillId,
-    commandPreviewId,
-    scope,
-    onEvent: channel,
-  });
+  return invokeTask(
+    API_COMMANDS.startUninstall,
+    { skillId, commandPreviewId, scope },
+    onEvent,
+  );
 }
 
 /** Open a fixed app-data directory; the frontend never supplies a path. */
@@ -596,6 +590,17 @@ export function cleanAppData(previewId: string): Promise<import("./types").AppDa
 }
 export function revealBackup(id: string): Promise<void> {
   return invoke(API_COMMANDS.revealBackup, { id });
+}
+
+/** Extract a human-readable message from an unknown rejection without inventing a fallback. */
+export function errorMessage(error: unknown): string | null {
+  if (!error) return null;
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && typeof (error as { message?: unknown }).message === "string") {
+    return (error as { message: string }).message;
+  }
+  return null;
 }
 
 /** Normalize a rejected Tauri command into the shared `AppError` shape. */
@@ -684,13 +689,7 @@ export function startBatch(
   confirmation: BatchConfirmation,
   onEvent: (event: TaskEvent) => void,
 ): Promise<string> {
-  const channel = new Channel<TaskEvent>();
-  channel.onmessage = onEvent;
-  return invoke<string>(API_COMMANDS.startBatch, {
-    scope,
-    confirmation,
-    onEvent: channel,
-  });
+  return invokeTask(API_COMMANDS.startBatch, { scope, confirmation }, onEvent);
 }
 
 export function listStaleRecords(scope: ScopeId): Promise<StaleRecord[]> {
@@ -723,8 +722,7 @@ export function prepareClawhubInstall(scope: ScopeId, coordinate: ClawHubCoordin
   return invoke(API_COMMANDS.prepareClawhubInstall, { scope, coordinate, agents });
 }
 export function startClawhubInstall(scope: ScopeId, previewId: string, onEvent: (event: TaskEvent) => void): Promise<string> {
-  const channel = new Channel<TaskEvent>(); channel.onmessage = onEvent;
-  return invoke(API_COMMANDS.startClawhubInstall, { scope, previewId, onEvent: channel });
+  return invokeTask(API_COMMANDS.startClawhubInstall, { scope, previewId }, onEvent);
 }
 export function listMarketplaceSkills(keyword: string, page: number, sort: MarketplaceSort, category: string, apiKey: MarketplaceApiKeyFilter): Promise<MarketplaceListing> { return invoke(API_COMMANDS.listMarketplaceSkills, { keyword, page, sort, category, apiKey }); }
 export function getMarketplaceSkill(coordinate: MarketplaceCoordinate): Promise<MarketplaceDetail> { return invoke(API_COMMANDS.getMarketplaceSkill, { coordinate }); }
@@ -737,8 +735,7 @@ export function readMarketplaceFile(coordinate: MarketplaceCoordinate, version: 
 export function getMarketplaceCli(): Promise<MarketplaceCli> { return invoke(API_COMMANDS.getMarketplaceCli); }
 export function prepareMarketplaceInstall(scope: ScopeId, coordinate: MarketplaceCoordinate, agents: string[]): Promise<MarketplacePreview> { return invoke(API_COMMANDS.prepareMarketplaceInstall, { scope, coordinate, agents }); }
 export function startMarketplaceInstall(scope: ScopeId, previewId: string, onEvent: (event: TaskEvent) => void): Promise<string> {
-  const channel = new Channel<TaskEvent>(); channel.onmessage = onEvent;
-  return invoke(API_COMMANDS.startMarketplaceInstall, { scope, previewId, onEvent: channel });
+  return invokeTask(API_COMMANDS.startMarketplaceInstall, { scope, previewId }, onEvent);
 }
 
 export function listExpertPacks(keyword: string, page: number): Promise<PackListing> { return invoke(API_COMMANDS.listExpertPacks, { keyword, page }); }
@@ -747,8 +744,7 @@ export function listLocalPacks(scope: ScopeId): Promise<LocalPack[]> { return in
 export function preparePackInstall(scope: ScopeId, slug: string, agents: string[]): Promise<PackPreview> { return invoke(API_COMMANDS.preparePackInstall, { scope, slug, agents }); }
 export function forgetExpertPack(scope: ScopeId, slug: string): Promise<void> { return invoke(API_COMMANDS.forgetExpertPack, { scope, slug }); }
 export function startPackInstall(scope: ScopeId, previewId: string, onEvent: (event: TaskEvent) => void): Promise<string> {
-  const channel = new Channel<TaskEvent>(); channel.onmessage = onEvent;
-  return invoke(API_COMMANDS.startPackInstall, { scope, previewId, onEvent: channel });
+  return invokeTask(API_COMMANDS.startPackInstall, { scope, previewId }, onEvent);
 }
 
 export function readNativePlugins(host: PluginHost, context?: PluginContext): Promise<PluginPageState> { return invoke(API_COMMANDS.readNativePlugins, { host, context }); }

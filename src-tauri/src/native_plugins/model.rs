@@ -16,6 +16,54 @@ impl Host {
             Self::Claude => "claude",
         }
     }
+
+    pub fn from_agent_id(id: &str) -> Option<Self> {
+        match id {
+            "codex" => Some(Self::Codex),
+            "claude-code" => Some(Self::Claude),
+            _ => None,
+        }
+    }
+
+    pub fn env_var(self) -> &'static str {
+        match self {
+            Self::Codex => "CODEX_HOME",
+            Self::Claude => "CLAUDE_CONFIG_DIR",
+        }
+    }
+
+    pub fn default_dir_name(self) -> &'static str {
+        match self {
+            Self::Codex => ".codex",
+            Self::Claude => ".claude",
+        }
+    }
+
+    pub fn project_mcp_relpath(self) -> &'static str {
+        match self {
+            Self::Codex => ".codex/config.toml",
+            Self::Claude => ".mcp.json",
+        }
+    }
+
+    pub fn resolve_config_root(
+        self,
+        paths: &crate::paths::AppPaths,
+    ) -> Result<std::path::PathBuf, String> {
+        let key = self.env_var();
+        let root = std::env::var_os(key)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| paths.home().join(self.default_dir_name()));
+        if !root.is_absolute() {
+            return Err(tr!("transport.absolute_path_required", key = key));
+        }
+        match std::fs::canonicalize(&root) {
+            Ok(path) => Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(root),
+            Err(e) => Err(tr!("transport.config_dir_unreachable", error = e)),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

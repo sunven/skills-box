@@ -4,6 +4,7 @@ import { formatDateTime } from "../i18n/format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   cancelMcpAction,
+  errorMessage,
   executeMcp,
   parseMcpImport,
   prepareMcp,
@@ -32,12 +33,6 @@ import { useModalFocus } from "../hooks/use-modal-focus";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-const errorMessage = (error: unknown) =>
-  typeof error === "string"
-    ? error
-    : error instanceof Error
-      ? error.message
-      : null;
 const actionKeys = {
   check: "mcp.action.check",
   login: "mcp.action.login",

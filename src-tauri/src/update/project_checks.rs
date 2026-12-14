@@ -154,12 +154,19 @@ impl ProjectUpdateChecks {
 
     pub fn read_states(&self) -> BTreeMap<String, UpdateCheckState> {
         let _guard = self.lock();
+        let revisions = self.projects.check_revisions();
         self.state
             .load_all()
             .into_iter()
             .filter(|(id, state)| {
-                id.parse::<ScopeId>()
-                    .is_ok_and(|scope| self.valid_state(&scope, state))
+                id.parse::<ScopeId>().is_ok_and(|scope| {
+                    matches!(scope, ScopeId::Global)
+                        || scope.project_id().is_some_and(|project_id| {
+                            state.check_revision.as_deref()
+                                == revisions.get(&project_id).map(String::as_str)
+                                && state.check_revision.is_some()
+                        })
+                })
             })
             .collect()
     }
@@ -175,8 +182,8 @@ impl ProjectUpdateChecks {
     fn is_current(&self, scope: &ScopeId, revision: &str) -> bool {
         scope
             .project_id()
-            .and_then(|id| self.projects.lookup(id).ok())
-            .is_some_and(|entry| entry.project.check_revision == revision)
+            .and_then(|id| self.projects.check_revision(id))
+            .is_some_and(|current| current == revision)
     }
 
     fn cleanup(&self, scope: &ScopeId) -> Vec<AppError> {

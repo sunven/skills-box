@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { TitlebarBack } from "./app-titlebar";
 import { asAppError, listSkillsSh } from "../lib/api";
-import { useMarketplaceSession } from "../hooks/use-marketplace-session";
+import { useMarketplaceScroll, useMarketplaceSession } from "../hooks/use-marketplace-session";
 import { skillsShInstallation, skillsShKey, skillsShViews, type MarketplaceInstallSeed, type SkillsShListing, type SkillsShSkill, type SkillsShView } from "../lib/skills-sh";
 import type { InventorySnapshot } from "../lib/types";
 import { Button } from "./ui/button";
@@ -33,8 +33,9 @@ const initialSearch: SearchState = { keyword: "", view: "all-time", page: 0 };
 
 export function SkillsShPage(props: Props) {
   const { t } = useTranslation("marketplace");
-  const [session, setSession] = useMarketplaceSession("skills-sh", { input: "", search: initialSearch, scroll: 0 });
+  const [session, setSession] = useMarketplaceSession("skills-sh", { input: "", search: initialSearch });
   const { input, search } = session;
+  const listScroll = useMarketplaceScroll("skills-sh");
   const [selected, setSelected] = useState<{ skill: SkillsShSkill; metricKey: MetricKey } | null>(null);
   const listRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -47,9 +48,9 @@ export function SkillsShPage(props: Props) {
   useEffect(() => { if (catalog.data) previous.current = { search, listing: catalog.data }; }, [catalog.data, search]);
   useLayoutEffect(() => {
     if (props.active && !selected && listRef.current) {
-      listRef.current.scrollTop = session.scroll;
+      listRef.current.scrollTop = listScroll.get();
     }
-  }, [props.active, selected]);
+  }, [props.active, selected, listScroll]);
   useLayoutEffect(() => {
     if (!selected) opener.current?.focus({ preventScroll: true });
   }, [selected]);
@@ -61,17 +62,17 @@ export function SkillsShPage(props: Props) {
   const metric = t(metricKey);
   function changeSearch(next: SearchState) {
     if (listRef.current) listRef.current.scrollTop = 0;
-    setSession((value) => ({ ...value, search: next, scroll: 0 }));
+    listScroll.set(0);
+    setSession((value) => ({ ...value, search: next }));
   }
   function openDetail(skill: SkillsShSkill, button: HTMLButtonElement) {
-    const scroll = listRef.current?.scrollTop ?? 0;
-    setSession((value) => ({ ...value, scroll }));
+    listScroll.set(listRef.current?.scrollTop ?? 0);
     opener.current = button;
     setSelected({ skill, metricKey });
   }
   return <>
     <main ref={listRef} hidden={selected !== null} className="discovery-page" aria-labelledby="skills-sh-title"
-      onScroll={(event) => { const scroll = event.currentTarget.scrollTop; setSession((value) => ({ ...value, scroll })); }}>
+      onScroll={(event) => listScroll.set(event.currentTarget.scrollTop)}>
       <div className="discovery-content">
         <div className="discovery-heading">
           <div><h1 id="skills-sh-title">{t("title")}</h1><p className="text-muted-foreground">{t("shPage.subtitle")}</p></div>

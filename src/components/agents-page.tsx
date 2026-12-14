@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { listAgentViews, nativePluginComponents } from "../lib/api";
@@ -95,15 +95,24 @@ export function AgentsPage({
   );
   const [showAll, setShowAll] = useState(false);
   const [selectedId, setSelectedId] = useState("codex");
-  const visible = (agents.data ?? []).filter(
-    (a) =>
-      showAll ||
-      a.detected ||
-      inventory.data?.skills.some((s) =>
-        s.attachments.some((attachment) =>
-          a.attachmentIds.includes(attachment.agentId),
-        ),
+  const attachedAgentIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const skill of inventory.data?.skills ?? []) {
+      for (const attachment of skill.attachments) {
+        ids.add(attachment.agentId);
+      }
+    }
+    return ids;
+  }, [inventory.data?.skills]);
+  const visible = useMemo(
+    () =>
+      (agents.data ?? []).filter(
+        (a) =>
+          showAll ||
+          a.detected ||
+          a.attachmentIds.some((id) => attachedAgentIds.has(id)),
       ),
+    [agents.data, showAll, attachedAgentIds],
   );
   const selected = visible.find((a) => a.id === selectedId) ?? visible[0];
   return (
@@ -131,20 +140,23 @@ export function AgentsPage({
           {t("agentsPage.showAll")}
         </label>
         {agents.isError && <p role="alert">{t("agentsPage.listError")}</p>}
-        {agents.isPending && <p role="status">{t("agentsPage.loading")}</p>}
-        <nav aria-label="Agents">
-          {visible.map((agent) => (
-            <button
-              key={agent.id}
-              className="agent-choice"
-              aria-pressed={agent.id === selected?.id}
-              onClick={() => setSelectedId(agent.id)}
-            >
-              <AgentLogo agentId={agent.id} agentName={agent.displayName} />
-              <span>{agent.displayName}</span>
-            </button>
-          ))}
-        </nav>
+        {agents.isPending ? (
+          <p role="status">{t("agentsPage.loading")}</p>
+        ) : (
+          <nav aria-label="Agents">
+            {visible.map((agent) => (
+              <button
+                key={agent.id}
+                className="agent-choice"
+                aria-pressed={agent.id === selected?.id}
+                onClick={() => setSelectedId(agent.id)}
+              >
+                <AgentLogo agentId={agent.id} agentName={agent.displayName} />
+                <span>{agent.displayName}</span>
+              </button>
+            ))}
+          </nav>
+        )}
         {!agents.isPending && visible.length === 0 && (
           <p className="empty-state">{t("agentsPage.empty")}</p>
         )}

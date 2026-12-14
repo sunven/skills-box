@@ -72,24 +72,27 @@ pub(super) fn observe(
     projects: &[PathBuf],
     context: ResolvedContext,
 ) -> Result<Observation, String> {
-    let version = rt.version()?;
-    let raw_markets = rt.json(&["plugin", "marketplace", "list", "--json"])?;
-    let listed = rt.json(&["plugin", "list", "--json"]);
+    let (version, raw_markets, listed, config_result) = std::thread::scope(|scope| {
+        let version = scope.spawn(|| rt.version());
+        let raw_markets = scope.spawn(|| rt.json(&["plugin", "marketplace", "list", "--json"]));
+        let listed = scope.spawn(|| rt.json(&["plugin", "list", "--json"]));
+        let config = scope.spawn(|| rt.rpc("config/read", json!({"includeLayers":true,"cwd":rt.cwd})));
+        (
+            version.join().expect("codex version thread"),
+            raw_markets.join().expect("codex markets thread"),
+            listed.join().expect("codex plugins thread"),
+            config.join().expect("codex config thread"),
+        )
+    });
+    let version = version?;
+    let raw_markets = raw_markets?;
     let inventory_error = listed.as_ref().err().cloned();
     let raw_plugins = listed.unwrap_or_else(|_| json!({"installed":[]}));
     let mut warnings = vec![];
-    if let Some(error) = &inventory_error {
-        warnings.push(tr!("native.manifest_read_failed", error = error));
-        for capability in &mut capabilities {
-            if capability.action != Action::AddMarket {
-                capability.blocked_reason =
-                    Some(tr!("native.manifest_incomplete").into());
-            }
-        }
-    }
+    apply_inventory_error(inventory_error.as_ref(), &mut capabilities, &mut warnings);
     let mut evidence = vec![raw_markets.clone(), raw_plugins.clone()];
     let (config, user, user_version, records) = {
-        let config = rt.rpc("config/read", json!({"includeLayers":true,"cwd":rt.cwd}))?;
+        let config = config_result?;
         let layers = array(&config["layers"])?;
         let layer = layers
             .iter()
@@ -102,6 +105,29 @@ pub(super) fn observe(
         (config, user, user_version, records)
     };
     let market_rows = array(&raw_markets["marketplaces"])?;
+    let mut project_uncertain = false;
+    if !market_rows.is_empty() {
+        let mut seen_roots = std::collections::BTreeSet::new();
+        for p in projects {
+            seen_roots.insert(p.clone());
+        }
+        if let Some(p) = config["config"]["projects"].as_object() {
+            for key in p.keys() {
+                seen_roots.insert(PathBuf::from(key));
+            }
+        }
+        for p in seen_roots {
+            let path = p.join(".codex/config.toml");
+            match fs::read(&path) {
+                Ok(bytes) => {
+                    evidence.push(json!({"path":path,"digest":hash(&bytes)}));
+                    project_uncertain = true;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(_) => project_uncertain = true,
+            }
+        }
+    }
     let mut markets = vec![];
     let mut catalogs = BTreeMap::new();
     for row in market_rows {
@@ -149,28 +175,10 @@ pub(super) fn observe(
                 affected.push(id.to_string());
             }
         }
-        let mut project_uncertain = false;
-        {
-            if let Some(entries) = config["config"]["plugins"].as_object() {
-                for id in entries.keys() {
-                    if identity(id)?.1 == name && !affected.contains(id) {
-                        affected.push(id.clone());
-                    }
-                }
-            }
-            let mut roots = projects.to_vec();
-            if let Some(p) = config["config"]["projects"].as_object() {
-                roots.extend(p.keys().map(PathBuf::from));
-            }
-            for p in roots {
-                let path = p.join(".codex/config.toml");
-                match fs::read(&path) {
-                    Ok(bytes) => {
-                        evidence.push(json!({"path":path,"digest":hash(&bytes)}));
-                        project_uncertain = true;
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(_) => project_uncertain = true,
+        if let Some(entries) = config["config"]["plugins"].as_object() {
+            for id in entries.keys() {
+                if identity(id)?.1 == name && !affected.contains(id) {
+                    affected.push(id.clone());
                 }
             }
         }
@@ -182,15 +190,7 @@ pub(super) fn observe(
             source: transport::redact_urls(&source),
             root: root.clone(),
             reference,
-            sparse_paths: sparse
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default(),
+            sparse_paths: sparse_paths(&sparse),
             read_only_reason: (!owned)
                 .then(|| tr!("native.source_not_user_exclusive").into()),
             remove_blocked_reason: if project_uncertain {
@@ -276,20 +276,12 @@ pub(super) fn observe(
         } else {
             market_row.and_then(|m| m.read_only_reason.clone())
         };
-        let install_blocked = if market_row.is_none() {
-            Some(tr!("native.market_unavailable").into())
-        } else if market_row.is_some_and(|m| m.catalog_error.is_some()) {
-            Some(tr!("native.market_dir_incomplete").into())
-        } else if local
-            .as_ref()
-            .is_some_and(|root| root.join("package.json").exists())
-        {
-            Some(tr!("native.node_manifest_unverified").into())
-        } else if source_missing && install_restriction(&entry).is_none() {
-            Some(tr!("native.plugin_path_unknown").into())
-        } else {
-            install_restriction(&entry)
-        };
+        let install_blocked = install_blocked_reason(
+            market_row,
+            local.as_ref(),
+            source_missing,
+            install_restriction(&entry),
+        );
         let installations = relevant
             .iter()
             .map(|r| Installation {

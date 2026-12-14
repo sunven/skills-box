@@ -38,6 +38,48 @@ impl<P> PlannedMutation<P> {
         &self.plan
     }
 
+    fn launch<F, Fut>(
+        self,
+        action_kind: TaskAction,
+        kind: MutationKind,
+        skills: Vec<String>,
+        on_event: EventSink,
+        run: F,
+    ) -> Result<TaskId, AppError>
+    where
+        F: FnOnce(TaskManager, ScopeLayout, session::SessionContext, P, TaskId) -> Fut,
+        Fut: std::future::Future<Output = super::FinishOutcome> + Send + 'static,
+    {
+        let registered = self.manager.register_mutation(
+            action_kind,
+            kind,
+            skills,
+            self.scope.layout.scope.clone(),
+            self.scope.layout.lock_path.to_string_lossy().into_owned(),
+        )?;
+        let mut ctx = self.manager.session_context(&registered, on_event.clone());
+        ctx.expected_commands = self.expected_commands;
+        let manager = self.manager;
+        let spawned_id = registered.task_id.clone();
+        let future = run(
+            manager.clone(),
+            self.scope.layout,
+            ctx,
+            self.plan,
+            spawned_id.clone(),
+        );
+        let permit = self.scope.permit;
+        tokio::spawn(async move {
+            let outcome = future.await;
+            let _ = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                manager.finish(&spawned_id, &on_event, outcome);
+            })
+            .await;
+        });
+        Ok(registered.task_id)
+    }
+
     /// Registration and execution consume the owned scope together. No caller
     /// can detach its layout from the permit or release it before finish.
     pub(super) fn start<A, F>(
@@ -51,36 +93,28 @@ impl<P> PlannedMutation<P> {
         A: session::MutationAction<Plan = P>,
         F: FnOnce(ScopeLayout, TaskId) -> A,
     {
-        let manager = &self.manager;
-        let action_kind = match self.kind {
+        let kind = self.kind;
+        let action_kind = match kind {
             MutationKind::Install => TaskAction::Install,
             MutationKind::Update => TaskAction::Update,
             MutationKind::Uninstall => TaskAction::Uninstall,
             MutationKind::Batch => TaskAction::Batch,
-            MutationKind::NativePlugin | MutationKind::IndependentMcp => return Err(AppError::path_invalid(tr!("task.manager.native_config_blocked"))),
+            MutationKind::NativePlugin | MutationKind::IndependentMcp => {
+                return Err(AppError::path_invalid(tr!(
+                    "task.manager.native_config_blocked"
+                )));
+            }
         };
-        let registered = manager.register_mutation(
+        self.launch(
             action_kind,
-            self.kind,
+            kind,
             skills,
-            self.scope.layout.scope.clone(),
-            self.scope.layout.lock_path.to_string_lossy().into_owned(),
-        )?;
-        let action = build_action(self.scope.layout, registered.task_id.clone());
-        let mut ctx = manager.session_context(&registered, on_event.clone());
-        ctx.expected_commands = self.expected_commands;
-        let manager = self.manager;
-        let spawned_id = registered.task_id.clone();
-        tokio::spawn(async move {
-            let permit = self.scope.permit;
-            let outcome = session::run(ctx, action, self.plan).await;
-            let _ = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                manager.finish(&spawned_id, &on_event, outcome);
-            })
-            .await;
-        });
-        Ok(registered.task_id)
+            on_event,
+            move |_, layout, ctx, plan, task_id| {
+                let action = build_action(layout, task_id);
+                session::run(ctx, action, plan)
+            },
+        )
     }
 }
 
@@ -192,52 +226,27 @@ impl PlannedMutation<crate::tasks::batch::BatchPlan> {
             .filter(|target| seen.insert(target.target.skill_id.clone()))
             .map(|target| target.target.name.clone())
             .collect();
-        let registered = self.manager.register_mutation(
+        self.launch(
             TaskAction::Batch,
             MutationKind::Batch,
             skills,
-            self.scope.layout.scope.clone(),
-            self.scope.layout.lock_path.to_string_lossy().into_owned(),
-        )?;
-        let ctx = self.manager.session_context(&registered, sink.clone());
-        let id = registered.task_id.clone();
-        tokio::spawn(async move {
-            let permit = self.scope.permit;
-            let outcome =
-                super::batch::run(self.manager.clone(), self.scope.layout, ctx, self.plan).await;
-            let _ = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                self.manager.finish(&id, &sink, outcome);
-            })
-            .await;
-        });
-        Ok(registered.task_id)
+            sink,
+            |manager, layout, ctx, plan, _| super::batch::run(manager, layout, ctx, plan),
+        )
     }
 }
 
 impl PlannedMutation<crate::tasks::expert_packs::Plan> {
     pub(super) fn start_pack(self, sink: EventSink) -> Result<TaskId, AppError> {
-        let registered = self.manager.register_mutation(
+        let skills = self.plan.snapshot.names().map(str::to_string).collect();
+        self.launch(
             TaskAction::Install,
             MutationKind::Install,
-            self.plan.snapshot.names().map(str::to_string).collect(),
-            self.scope.layout.scope.clone(),
-            self.scope.layout.lock_path.to_string_lossy().into_owned(),
-        )?;
-        let mut ctx = self.manager.session_context(&registered, sink.clone());
-        ctx.expected_commands = self.expected_commands;
-        let id = registered.task_id.clone();
-        tokio::spawn(async move {
-            let permit = self.scope.permit;
-            let outcome =
-                crate::tasks::expert_packs::run(self.manager.inner.paths.clone(), ctx, self.plan)
-                    .await;
-            let _ = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                self.manager.finish(&id, &sink, outcome);
-            })
-            .await;
-        });
-        Ok(registered.task_id)
+            skills,
+            sink,
+            |manager, _, ctx, plan, _| {
+                crate::tasks::expert_packs::run(manager.inner.paths.clone(), ctx, plan)
+            },
+        )
     }
 }

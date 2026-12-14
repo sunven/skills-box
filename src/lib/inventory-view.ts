@@ -221,7 +221,9 @@ export function selectVisibleSkills<T extends UpdateViewSkill>(
   return sortSkills(filterSkills(skills, filters), sort);
 }
 
-export function computeStatusCounts(skills: UpdateViewSkill[]): StatusCounts {
+export function computeStatusCounts(
+  skills: readonly UpdateViewSkill[],
+): StatusCounts {
   const counts: StatusCounts = {
     all: skills.length,
     update: 0,
@@ -305,6 +307,18 @@ export function computeAgentOptions(
     }
   }
   return options;
+}
+
+export function summarizeVisibleSkills(
+  visibleSkills: readonly UpdateViewSkill[],
+) {
+  const counts = computeStatusCounts(visibleSkills);
+  return {
+    skillCount: visibleSkills.length,
+    sourceCount: new Set(visibleSkills.map((skill) => skill.source)).size,
+    updateCount: counts.update,
+    anomalyCount: counts.anomaly,
+  };
 }
 
 export function uniqueAttachments(skill: InventorySkill): AgentAttachment[] {

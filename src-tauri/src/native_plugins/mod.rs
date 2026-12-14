@@ -24,7 +24,7 @@ struct Inner {
     paths: AppPaths,
     tasks: TaskManager,
     projects: Arc<ProjectRegistry>,
-    previews: Mutex<HashMap<String, (Preview, u64)>>,
+    previews: crate::preview_cache::PreviewCache<Preview>,
     contracts: Mutex<HashMap<String, contracts::Contract>>,
     #[cfg(test)]
     runtime: Mutex<Option<Runtime>>,
@@ -50,7 +50,7 @@ impl Service {
             paths,
             tasks,
             projects,
-            previews: Mutex::new(HashMap::new()),
+            previews: crate::preview_cache::PreviewCache::new(600_000, 16),
             contracts: Mutex::new(HashMap::new()),
             #[cfg(test)]
             runtime: Mutex::new(None),
@@ -195,28 +195,25 @@ impl Service {
                 affected_plugins: prepared.affected_plugins,
                 fingerprint: prepared.fingerprint,
             };
-            let mut previews = service.0.previews.lock().map_err(|_| tr!("native.page.confirm_state_unavailable"))?;
-            previews.retain(|_, (_, time)| crate::time::now_ms().saturating_sub(*time) < 600_000);
-            if previews.len() >= 16 {
-                previews.clear();
-            }
-            previews.insert(token, (preview.clone(), crate::time::now_ms()));
+            service
+                .0
+                .previews
+                .insert_now(token, preview.clone(), crate::time::now_ms());
             Ok(preview)
         })
         .await
         .map_err(|e| e.to_string())?
     }
     pub async fn execute(&self, token: String) -> Result<Outcome, String> {
-        let (preview, created) = self
-            .0
-            .previews
-            .lock()
-            .map_err(|_| tr!("native.page.confirm_state_unavailable"))?
-            .remove(&token)
-            .ok_or(tr!("native.page.confirm_expired"))?;
-        if crate::time::now_ms().saturating_sub(created) > 600_000 {
-            return Err(tr!("native.page.confirm_stale").into());
-        }
+        let preview = match self.0.previews.take_at(&token, crate::time::now_ms()) {
+            crate::preview_cache::TakeResult::Fresh(preview) => preview,
+            crate::preview_cache::TakeResult::Expired => {
+                return Err(tr!("native.page.confirm_stale").into());
+            }
+            crate::preview_cache::TakeResult::Missing => {
+                return Err(tr!("native.page.confirm_expired").into());
+            }
+        };
         // Acquire and register before spawning, move ownership into the worker.
         // Dropping the IPC future cannot release the write slot or kill a child.
         let guard = self

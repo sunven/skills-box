@@ -336,14 +336,13 @@ impl UpdateService {
         {
             Ok(acquired) => acquired,
             Err(failure) => {
-                let mut outcome = self.timeout_outcome(group, None);
-                outcome.source.error = Some(failure.error.clone());
-                outcome.source.last_success_at_epoch_ms = failure.previous_fetched_at;
-                for skill in &mut outcome.skills {
-                    skill.error = Some(failure.error.clone());
-                    skill.last_success_at_epoch_ms = failure.previous_fetched_at;
-                }
-                return outcome;
+                return self.failed_outcome(
+                    group,
+                    failure.error,
+                    None,
+                    failure.previous_fetched_at,
+                    false,
+                );
             }
         };
         let skills = group
@@ -443,47 +442,14 @@ impl UpdateService {
                 }
             }
             Err(error) => {
-                let app_error = error.to_app_error();
                 let previous_checked_at = cached.as_ref().map(|cached| cached.fetched_at_epoch_ms);
-                let skills = group
-                    .targets
-                    .iter()
-                    .map(|target| {
-                        let previous = cached
-                            .as_ref()
-                            .map(|cached| evaluate(target, &cached.tree).state);
-                        UpdateSkillResult {
-                            name: target.name.clone(),
-                            source: Some(target.source.clone()),
-                            reference: target.reference.clone(),
-                            lock_hash: Some(target.lock_hash.clone()),
-                            remote_hash: None,
-                            state: UpdateState::Error,
-                            unknown_reason: None,
-                            cached: false,
-                            last_success_at_epoch_ms: previous_checked_at,
-                            previous_state: previous,
-                            error: Some(app_error.clone()),
-                            note: previous_checked_at
-                                .map(|_| tr!("update.note.last_success_retained")),
-                        }
-                    })
-                    .collect();
-                GroupOutcome {
-                    source: UpdateSourceResult {
-                        source: group.source,
-                        reference: group.reference,
-                        status: UpdateSourceStatus::Error,
-                        skill_count: group.targets.len(),
-                        cached: false,
-                        truncated: cached.as_ref().is_some_and(|cached| cached.tree.truncated),
-                        last_success_at_epoch_ms: previous_checked_at,
-                        error: Some(app_error),
-                        note: None,
-                    },
-                    skills,
-                    warnings: Vec::new(),
-                }
+                self.failed_outcome(
+                    group,
+                    error.to_app_error(),
+                    cached.as_ref(),
+                    previous_checked_at,
+                    true,
+                )
             }
         }
     }
@@ -572,15 +538,29 @@ impl UpdateService {
     }
 
     fn timeout_outcome(&self, group: Group, cached: Option<&CachedSourceTree>) -> GroupOutcome {
-        let error = AppError::network_error(tr!("update.detail.check_timeout"));
-        let last_success_at_epoch_ms = cached.map(|cached| cached.fetched_at_epoch_ms);
+        let last_success_at = cached.map(|cached| cached.fetched_at_epoch_ms);
+        self.failed_outcome(
+            group,
+            AppError::network_error(tr!("update.detail.check_timeout")),
+            cached,
+            last_success_at,
+            true,
+        )
+    }
+
+    fn failed_outcome(
+        &self,
+        group: Group,
+        error: AppError,
+        cached: Option<&CachedSourceTree>,
+        last_success_at_epoch_ms: Option<u64>,
+        include_retained_note: bool,
+    ) -> GroupOutcome {
         let skills = group
             .targets
             .iter()
             .map(|target| {
-                let previous = cached
-                    .as_ref()
-                    .map(|cached| evaluate(target, &cached.tree).state);
+                let previous = cached.map(|cached| evaluate(target, &cached.tree).state);
                 UpdateSkillResult {
                     name: target.name.clone(),
                     source: Some(target.source.clone()),
@@ -593,7 +573,8 @@ impl UpdateService {
                     last_success_at_epoch_ms,
                     previous_state: previous,
                     error: Some(error.clone()),
-                    note: last_success_at_epoch_ms.map(|_| tr!("update.note.last_success_retained")),
+                    note: (include_retained_note && last_success_at_epoch_ms.is_some())
+                        .then(|| tr!("update.note.last_success_retained")),
                 }
             })
             .collect();

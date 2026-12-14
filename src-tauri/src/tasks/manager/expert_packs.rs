@@ -199,16 +199,10 @@ impl TaskManager {
         .await
         .map_err(|e| AppError::task_internal(&tr!("task.manager.expert.context_preview"), e))??;
         let preview = plan.preview();
-        let mut cache = self
-            .inner
+        let created_at = plan.created_at;
+        self.inner
             .pack_previews
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        cache.retain(|_, p| crate::time::now_ms().saturating_sub(p.created_at) < 900_000);
-        if cache.len() >= 32 {
-            cache.clear();
-        }
-        cache.insert(preview.commands.id.clone(), plan);
+            .insert(preview.commands.id.clone(), plan, created_at);
         Ok(preview)
     }
     pub async fn start_pack(
@@ -220,16 +214,9 @@ impl TaskManager {
         let plan = self
             .inner
             .pack_previews
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&preview_id)
-            .cloned()
+            .get_fresh(&preview_id)
+            .filter(|plan| plan.layout.scope == scope)
             .ok_or_else(AppError::cli_command_changed)?;
-        if plan.layout.scope != scope
-            || crate::time::now_ms().saturating_sub(plan.created_at) > 900_000
-        {
-            return Err(AppError::cli_command_changed());
-        }
         if let Some(first) = plan.units.iter().find_map(|u| u.download.as_ref()) {
             let (status, runtime) =
                 runtime::detect(&self.inner.paths, self.inner.executor.as_ref()).await;
@@ -251,11 +238,7 @@ impl TaskManager {
             .await?;
         let result = prepared.start_pack(sink);
         if result.is_ok() {
-            self.inner
-                .pack_previews
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&preview_id);
+            self.inner.pack_previews.remove(&preview_id);
         }
         result
     }

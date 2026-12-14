@@ -175,18 +175,16 @@ function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [anomaliesOpen, setAnomaliesOpen] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [packEntry, setPackEntry] = useState<{ slug: string; key: number } | undefined>();
-  const [marketplaceOpen, setMarketplaceOpen] = useState(false);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [agentsOpen, setAgentsOpen] = useState(false);
+  const [activePage, setActivePage] = useState<
+    | { kind: "skills" }
+    | { kind: "agents" }
+    | { kind: "plugins" }
+    | { kind: "marketplace"; pack?: { slug: string; key: number } }
+    | { kind: "discovery"; filter: DiscoveryFilter; source: string }
+    | { kind: "settings"; section: SettingsSection }
+  >({ kind: "skills" });
   const [marketplaceInstallOpen, setMarketplaceInstallOpen] = useState(false);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("github");
   const appUpdate = useAppUpdate();
-  const [discoveryEntry, setDiscoveryEntry] = useState<{
-    filter: DiscoveryFilter;
-    source: string;
-  } | null>(null);
   const [installSeed, setInstallSeed] = useState<DiscoveryInstallSeed | MarketplaceInstallSeed | null>(
     null,
   );
@@ -537,38 +535,29 @@ function App() {
     setFiltersOpen(false);
   };
 
-  const handleReturnToSkills = () => {
-    setAgentsOpen(false); setPluginsOpen(false);
-    setMarketplaceOpen(false);
-    setSettingsOpen(false);
-    setDiscoveryEntry(null);
-  };
+  const handleReturnToSkills = () => setActivePage({ kind: "skills" });
 
   return (
     <TitlebarNavigationProvider>
-    <ExpertPackProvider scope={scope} onOpen={(slug, sourceScope = scope) => { handleSelectScope(sourceScope); setPackEntry({ slug, key: Date.now() }); setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(true); setSettingsOpen(false); setDiscoveryEntry(null); setDetailEntry(null); }}>
+    <ExpertPackProvider scope={scope} onOpen={(slug, sourceScope = scope) => { handleSelectScope(sourceScope); setActivePage({ kind: "marketplace", pack: { slug, key: Date.now() } }); setDetailEntry(null); }}>
     <div className="app-shell text-foreground">
       <AppTitlebar
-        settingsOpen={settingsOpen}
+        settingsOpen={activePage.kind === "settings"}
         disabled={marketplaceInstallOpen}
-        onBack={settingsOpen || discoveryEntry || marketplaceOpen || pluginsOpen || agentsOpen ? handleReturnToSkills : undefined}
-        onOpenSettings={() => { setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsSection("github"); setSettingsOpen(true); setDiscoveryEntry(null); }}
+        onBack={activePage.kind !== "skills" ? handleReturnToSkills : undefined}
+        onOpenSettings={() => setActivePage({ kind: "settings", section: "github" })}
       />
       {appUpdate.critical ? (
         <p className="notice" role="status">{t("installingUpdate")}</p>
       ) : null}
       <AppHeader
         inert={marketplaceInstallOpen}
-        settingsOpen={settingsOpen}
-        marketplaceOpen={marketplaceOpen}
-        pluginsOpen={pluginsOpen}
-        agentsOpen={agentsOpen}
-        onOpenAgents={() => { setAgentsOpen(true); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry(null); }}
-        onOpenPlugins={() => { setAgentsOpen(false); setPluginsOpen(true); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry(null); }}
-        onOpenMarketplace={() => { setPackEntry(undefined); setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(true); setSettingsOpen(false); setDiscoveryEntry(null); }}
-        discoveryOpen={discoveryEntry !== null}
+        activePage={activePage.kind}
+        onOpenAgents={() => setActivePage({ kind: "agents" })}
+        onOpenPlugins={() => setActivePage({ kind: "plugins" })}
+        onOpenMarketplace={() => setActivePage({ kind: "marketplace" })}
         discoveryCount={discovery.query.data?.unreadCount ?? 0}
-        onOpenDiscovery={() => { setAgentsOpen(false); setPluginsOpen(false); setMarketplaceOpen(false); setSettingsOpen(false); setDiscoveryEntry({ filter: "uninstalled", source: "all" }); }}
+        onOpenDiscovery={() => setActivePage({ kind: "discovery", filter: "uninstalled", source: "all" })}
         onReturnToSkills={handleReturnToSkills}
         mutationsEnabled={mutationsEnabled}
         onInstall={() => openInstall()}
@@ -580,12 +569,22 @@ function App() {
         filtersOpen={filtersOpen}
         onToggleFilters={() => setFiltersOpen((open) => !open)}
         scopeSwitcher={
-          settingsOpen || discoveryEntry ? null : (
+          activePage.kind === "settings" || activePage.kind === "discovery" ? null : (
             <ScopeSwitcher
               disabled={appUpdate.critical || batchRunning || marketplaceInstallOpen}
               activeScope={scope}
-              purpose={agentsOpen ? "agents" : pluginsOpen ? "plugins" : "skills"}
-              projects={pluginsOpen || agentsOpen ? view.scopeProjects.map((entry) => ({ ...entry, updateCount: 0, error: false })) : view.scopeProjects}
+              purpose={
+                activePage.kind === "agents"
+                  ? "agents"
+                  : activePage.kind === "plugins"
+                    ? "plugins"
+                    : "skills"
+              }
+              projects={
+                activePage.kind === "plugins" || activePage.kind === "agents"
+                  ? view.scopeProjects.map((entry) => ({ ...entry, updateCount: 0, error: false }))
+                  : view.scopeProjects
+              }
               warnings={projects?.warnings ?? EMPTY_WARNINGS}
               notice={scopeNotice}
               onSelect={handleSelectScope}
@@ -596,16 +595,16 @@ function App() {
           )
         }
       />
-      {agentsOpen ? (
+      {activePage.kind === "agents" ? (
         <AgentsPage scope={scope} project={activeProject ?? undefined} projects={projects?.projects ?? []} disabled={appUpdate.critical || batchRunning} onCopyToGlobal={handleCopyToGlobal} />
-      ) : pluginsOpen ? (
+      ) : activePage.kind === "plugins" ? (
         <NativePluginsPage scope={scope} project={activeProject ?? undefined} disabled={appUpdate.critical || batchRunning} />
-      ) : settingsOpen ? (
-        <SettingsPage onAgentsChanged={handleRecheck} appUpdate={appUpdate} initialSection={settingsSection} />
-      ) : marketplaceOpen ? (
+      ) : activePage.kind === "settings" ? (
+        <SettingsPage onAgentsChanged={handleRecheck} appUpdate={appUpdate} initialSection={activePage.section} />
+      ) : activePage.kind === "marketplace" ? (
         <MarketplacePage
-          key={packEntry?.key ?? "marketplace"}
-          initialPack={packEntry}
+          key={activePage.pack?.key ?? "marketplace"}
+          initialPack={activePage.pack}
           scope={scope}
           scopeLabel={scope === GLOBAL_SCOPE ? t("globalScope") : t("projectScope", { name: activeProject?.displayName ?? t("currentProject") })}
           snapshot={snapshot}
@@ -615,11 +614,11 @@ function App() {
           onRecheck={handleRecheck}
           onGitInstall={(seed) => { openInstall(seed); setMarketplaceInstallOpen(true); }}
           onInstallOpenChange={setMarketplaceInstallOpen}
-          onView={(name) => { setMarketplaceOpen(false); handleClearFilters(); handleSelectSkill(name); }}
+          onView={(name) => { setActivePage({ kind: "skills" }); handleClearFilters(); handleSelectSkill(name); }}
         />
-      ) : discoveryEntry ? (
+      ) : activePage.kind === "discovery" ? (
         <DiscoveryPage discovery={discovery} scope={scope}
-        initialFilter={discoveryEntry.filter} initialSource={discoveryEntry.source}
+        initialFilter={activePage.filter} initialSource={activePage.source}
         projects={projects?.projects ?? EMPTY_PROJECTS} mutationsEnabled={mutationsEnabled}
         writesDisabled={appUpdate.critical}
         onSelectScope={handleSelectScope} onInstall={openInstall} />
@@ -707,7 +706,8 @@ function App() {
                   summary={view.listSummary}
                   availableDiscoveryCount={view.availableDiscoveryCount}
                   onOpenAvailableDiscoveries={() =>
-                    setDiscoveryEntry({
+                    setActivePage({
+                      kind: "discovery",
                       filter: "available",
                       source: view.discoverySource,
                     })
@@ -865,10 +865,7 @@ function App() {
       <AppUpdateReminder
         update={appUpdate}
         onView={() => {
-          setAgentsOpen(false); setPluginsOpen(false);
-          setSettingsSection("updates");
-          setSettingsOpen(true);
-          setDiscoveryEntry(null);
+          setActivePage({ kind: "settings", section: "updates" });
           appUpdate.dismiss();
         }}
       />

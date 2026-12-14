@@ -98,7 +98,14 @@ impl SourceArchives {
             if let Some(fetched_at) = previous_fetched_at
                 && is_fresh(fetched_at, clock.now_epoch_ms(), cache_ttl_ms)
             {
-                if let Some(cached) = cache.load(&commit, limits) {
+                let cache_read = cache.clone();
+                let commit_read = commit.clone();
+                let cached =
+                    tokio::task::spawn_blocking(move || cache_read.load(&commit_read, limits))
+                        .await
+                        .ok()
+                        .flatten();
+                if let Some(cached) = cached {
                     return Ok(AcquiredArchive {
                         archive: Arc::new(cached.archive),
                         fetched_at_epoch_ms: cached.fetched_at_epoch_ms,
@@ -119,20 +126,27 @@ impl SourceArchives {
                         detail: tr!("update.archive.acquired_size", size = raw.len()),
                     });
                 }
-                let archive = SourceArchive::from_tar_gz(&raw, limits)?;
-                Ok::<_, ArchiveError>((raw, archive))
+                let cache_store = cache.clone();
+                let commit_store = commit.clone();
+                let archive = tokio::task::spawn_blocking(move || {
+                    let archive = SourceArchive::from_tar_gz(&raw, limits)?;
+                    // Persistence failure cannot invalidate a parsed archive.
+                    let _ = cache_store.store(&commit_store, &raw, now);
+                    Ok::<_, ArchiveError>(archive)
+                })
+                .await
+                .map_err(|error| ArchiveError::Invalid {
+                    detail: error.to_string(),
+                })??;
+                Ok::<_, ArchiveError>(archive)
             }
             .await;
             match result {
-                Ok((raw, archive)) => {
-                    // Persistence failure cannot invalidate a parsed archive.
-                    let _ = cache.store(&commit, &raw, now);
-                    Ok(AcquiredArchive {
-                        archive: Arc::new(archive),
-                        fetched_at_epoch_ms: now,
-                        cached: false,
-                    })
-                }
+                Ok(archive) => Ok(AcquiredArchive {
+                    archive: Arc::new(archive),
+                    fetched_at_epoch_ms: now,
+                    cached: false,
+                }),
                 Err(error) => Err(AcquisitionFailure {
                     error: error.to_app_error(),
                     previous_fetched_at,

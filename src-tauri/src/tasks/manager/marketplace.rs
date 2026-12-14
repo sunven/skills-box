@@ -65,16 +65,10 @@ impl TaskManager {
             detail: plan.detail.clone(),
             commands: commands.clone(),
         };
-        let mut cache = self
-            .inner
+        let created_at = plan.created_at;
+        self.inner
             .marketplace_previews
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        cache.retain(|_, p| crate::time::now_ms().saturating_sub(p.created_at) < 900_000);
-        if cache.len() >= 32 {
-            cache.clear();
-        }
-        cache.insert(commands.id, plan);
+            .insert(commands.id, plan, created_at);
         Ok(preview)
     }
 
@@ -87,16 +81,9 @@ impl TaskManager {
         let plan = self
             .inner
             .marketplace_previews
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&preview_id)
-            .cloned()
+            .get_fresh(&preview_id)
+            .filter(|plan| scope == plan.publication.layout.scope)
             .ok_or_else(AppError::cli_command_changed)?;
-        if scope != plan.publication.layout.scope
-            || crate::time::now_ms().saturating_sub(plan.created_at) > 900_000
-        {
-            return Err(AppError::cli_command_changed());
-        }
         let detection = runtime::detect(&self.inner.paths, self.inner.executor.as_ref()).await;
         let current_runtime = detection.1.ok_or_else(|| detection.0.error.unwrap())?;
         if current_runtime.program != plan.runtime.program {
@@ -128,11 +115,7 @@ impl TaskManager {
             layout,
         });
         if result.is_ok() {
-            self.inner
-                .marketplace_previews
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&preview_id);
+            self.inner.marketplace_previews.remove(&preview_id);
         }
         result
     }

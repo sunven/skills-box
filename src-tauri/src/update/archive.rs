@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -81,13 +82,34 @@ impl From<GitHubFetchError> for ArchiveError {
 /// Files of one commit, keyed by repository-relative path with `/`
 /// separators. Keep symlinks and files needed by either hash version; each
 /// skill's hash applies its own exclusions and link containment boundary.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct SourceArchive {
     pub files: BTreeMap<String, Vec<u8>>,
     symlinks: BTreeMap<String, String>,
     /// Permission bits from the archive; only the executable bit is consumed.
     modes: BTreeMap<String, u32>,
+    /// Lazily computed directory-children index shared across all skills in one repo.
+    dir_children: OnceLock<BTreeMap<String, BTreeSet<String>>>,
 }
+
+impl Clone for SourceArchive {
+    fn clone(&self) -> Self {
+        Self {
+            files: self.files.clone(),
+            symlinks: self.symlinks.clone(),
+            modes: self.modes.clone(),
+            dir_children: OnceLock::new(),
+        }
+    }
+}
+
+impl PartialEq for SourceArchive {
+    fn eq(&self, other: &Self) -> bool {
+        self.files == other.files && self.symlinks == other.symlinks && self.modes == other.modes
+    }
+}
+
+impl Eq for SourceArchive {}
 
 /// One folder entry ready for extraction. `content` is a regular file body;
 /// `symlink` is a link target. Both sides never appear together.
@@ -99,8 +121,8 @@ pub(crate) struct FolderEntry<'a> {
 }
 
 #[derive(Default)]
-struct HashFiles {
-    entries: Vec<(String, Vec<u8>)>,
+struct HashFiles<'a> {
+    entries: Vec<(String, &'a [u8])>,
     bytes: u64,
 }
 
@@ -173,38 +195,84 @@ impl SourceArchive {
             files,
             symlinks,
             modes,
+            dir_children: OnceLock::new(),
+        })
+    }
+
+    fn prefixed_files<'a>(&'a self, folder: &str) -> Vec<(String, &'a [u8])> {
+        if folder.is_empty() {
+            return self
+                .files
+                .iter()
+                .map(|(path, content)| (path.clone(), content.as_slice()))
+                .collect();
+        }
+        let prefix = format!("{folder}/");
+        self.files
+            .range(prefix.clone()..)
+            .take_while(|(path, _)| path.starts_with(&prefix))
+            .map(|(path, content)| (path[prefix.len()..].to_string(), content.as_slice()))
+            .collect()
+    }
+
+    fn directory_children(&self) -> &BTreeMap<String, BTreeSet<String>> {
+        self.dir_children.get_or_init(|| {
+            let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+            for path in self.files.keys().chain(self.symlinks.keys()) {
+                let mut parent = String::new();
+                for name in path.split('/') {
+                    children
+                        .entry(parent.clone())
+                        .or_default()
+                        .insert(name.to_string());
+                    parent = join_archive_path(&parent, name);
+                }
+            }
+            children
         })
     }
 
     /// Raw folder entries for extraction. Paths stay relative to `folder`.
     pub(crate) fn folder_entries(&self, folder: &str) -> Vec<FolderEntry<'_>> {
-        let prefix = if folder.is_empty() {
-            String::new()
-        } else {
-            format!("{folder}/")
-        };
-        let relative = |path: &str| {
-            if folder.is_empty() {
-                Some(path.to_string())
-            } else {
-                path.strip_prefix(&prefix).map(str::to_string)
-            }
-        };
         let mut entries = Vec::new();
-        for (path, content) in &self.files {
-            if let Some(relative) = relative(path) {
+        if folder.is_empty() {
+            for (path, content) in &self.files {
                 entries.push(FolderEntry {
-                    relative,
+                    relative: path.clone(),
                     content: Some(content.as_slice()),
                     symlink: None,
                     executable: self.modes.get(path).is_some_and(|mode| mode & 0o111 != 0),
                 });
             }
-        }
-        for (path, target) in &self.symlinks {
-            if let Some(relative) = relative(path) {
+            for (path, target) in &self.symlinks {
                 entries.push(FolderEntry {
-                    relative,
+                    relative: path.clone(),
+                    content: None,
+                    symlink: Some(target.clone()),
+                    executable: false,
+                });
+            }
+        } else {
+            let prefix = format!("{folder}/");
+            for (path, content) in self
+                .files
+                .range(prefix.clone()..)
+                .take_while(|(path, _)| path.starts_with(&prefix))
+            {
+                entries.push(FolderEntry {
+                    relative: path[prefix.len()..].to_string(),
+                    content: Some(content.as_slice()),
+                    symlink: None,
+                    executable: self.modes.get(path).is_some_and(|mode| mode & 0o111 != 0),
+                });
+            }
+            for (path, target) in self
+                .symlinks
+                .range(prefix.clone()..)
+                .take_while(|(path, _)| path.starts_with(&prefix))
+            {
+                entries.push(FolderEntry {
+                    relative: path[prefix.len()..].to_string(),
                     content: None,
                     symlink: Some(target.clone()),
                     executable: false,
@@ -218,22 +286,9 @@ impl SourceArchive {
     /// Files below `folder` with the folder prefix removed, ready for
     /// `content_hash::hash_entries`.
     pub fn files_under(&self, folder: &str) -> Vec<(String, Vec<u8>)> {
-        if folder.is_empty() {
-            // `skillPath` at the repository root: the skill folder is the
-            // repository root, so every file is relative to it.
-            return self
-                .files
-                .iter()
-                .map(|(path, content)| (path.clone(), content.clone()))
-                .collect();
-        }
-        let prefix = format!("{folder}/");
-        self.files
-            .iter()
-            .filter_map(|(path, content)| {
-                path.strip_prefix(&prefix)
-                    .map(|relative| (relative.to_string(), content.clone()))
-            })
+        self.prefixed_files(folder)
+            .into_iter()
+            .map(|(path, content)| (path, content.to_vec()))
             .collect()
     }
 
@@ -243,41 +298,34 @@ impl SourceArchive {
 
     pub fn contains_folder(&self, folder: &str) -> bool {
         let prefix = format!("{folder}/");
-        self.files.keys().any(|path| path.starts_with(&prefix))
+        self.files
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(path, _)| path.starts_with(&prefix))
     }
 
-    pub(crate) fn hash_files_under(
-        &self,
+    pub(crate) fn hash_files_under<'a>(
+        &'a self,
         folder: &str,
         version: super::content_hash::HashVersion,
-    ) -> Result<Vec<(String, Vec<u8>)>, super::content_hash::FolderHashError> {
+    ) -> Result<Vec<(String, &'a [u8])>, super::content_hash::FolderHashError> {
         if version != super::content_hash::HashVersion::Portable {
-            return Ok(self.files_under(folder));
+            return Ok(self.prefixed_files(folder));
         }
-        let mut children: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for path in self.files.keys().chain(self.symlinks.keys()) {
-            let mut parent = String::new();
-            for name in path.split('/') {
-                children
-                    .entry(parent.clone())
-                    .or_default()
-                    .insert(name.to_string());
-                parent = join_archive_path(&parent, name);
-            }
-        }
+        let children = self.directory_children();
         let mut files = HashFiles::default();
-        self.collect_hash_files(folder, "", folder, &children, &mut Vec::new(), &mut files)?;
+        self.collect_hash_files(folder, "", folder, children, &mut Vec::new(), &mut files)?;
         Ok(files.entries)
     }
 
-    fn collect_hash_files(
-        &self,
+    fn collect_hash_files<'a>(
+        &'a self,
         physical: &str,
         relative: &str,
         root: &str,
         children: &BTreeMap<String, BTreeSet<String>>,
         ancestors: &mut Vec<String>,
-        files: &mut HashFiles,
+        files: &mut HashFiles<'a>,
     ) -> Result<(), super::content_hash::FolderHashError> {
         use super::content_hash::{FolderHashError, HashVersion};
         if ancestors.iter().any(|path| path == physical) {
@@ -302,7 +350,7 @@ impl SourceArchive {
                     ));
                 }
                 files.bytes += content.len() as u64;
-                files.entries.push((path, content.clone()));
+                files.entries.push((path, content.as_slice()));
             } else if !HashVersion::Portable.excludes_path(&format!("{path}/")) {
                 self.collect_hash_files(&target, &path, root, children, ancestors, files)?;
             }

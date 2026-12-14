@@ -30,29 +30,7 @@ pub struct Output {
 impl Runtime {
     pub fn discover(host: Host, paths: &crate::paths::AppPaths) -> Result<Self, String> {
         let home = paths.home().to_path_buf();
-        let key = if host == Host::Codex {
-            "CODEX_HOME"
-        } else {
-            "CLAUDE_CONFIG_DIR"
-        };
-        let root = std::env::var_os(key)
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                home.join(if host == Host::Codex {
-                    ".codex"
-                } else {
-                    ".claude"
-                })
-            });
-        if !root.is_absolute() {
-            return Err(tr!("transport.absolute_path_required", key = key));
-        }
-        let root = match fs::canonicalize(&root) {
-            Ok(path) => path,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => root,
-            Err(e) => return Err(tr!("transport.config_dir_unreachable", error = e)),
-        };
+        let root = host.resolve_config_root(paths)?;
         let mut dirs: Vec<PathBuf> =
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
                 .filter(|p| p.is_absolute())

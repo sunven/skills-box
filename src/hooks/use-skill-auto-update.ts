@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getActiveMutation,
@@ -50,7 +50,6 @@ export function useSkillAutoUpdate({
   const refetchState = stateQuery.refetch;
   const hasPolicies =
     (stateData?.policies.length ?? 0) > 0 && !stateData?.suspended;
-  const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
 
   const refreshAfterRun = useCallback(
@@ -95,7 +94,6 @@ export function useSkillAutoUpdate({
         .map((skill) => skill.name);
       if (candidates.length === 0) return;
       runningRef.current = true;
-      setRunning(true);
       try {
         const result = await startSkillAutoUpdate(GLOBAL_SCOPE, candidates);
         const updated =
@@ -108,7 +106,6 @@ export function useSkillAutoUpdate({
         refreshAfterRun([]);
       } finally {
         runningRef.current = false;
-        setRunning(false);
       }
     },
     [hasPolicies, refreshAfterRun, stateData, refetchState],
@@ -152,5 +149,5 @@ export function useSkillAutoUpdate({
     onCheck: runGlobalCheck,
   });
 
-  return { onAutoCheckComplete, running };
+  return { onAutoCheckComplete };
 }

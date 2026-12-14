@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ExternalLink } from "lucide-react";
 import { TitlebarBack } from "./app-titlebar";
-import { asAppError, fallbackError, getMarketplaceSkill, openExternalUrl } from "../lib/api";
+import { asAppError, fallbackError, getMarketplaceSkill } from "../lib/api";
 import { findInstalledSkill, marketplaceAddress, marketplaceKey, type MarketplaceSkill } from "../lib/marketplace";
 import type { InventorySnapshot, ScopeId } from "../lib/types";
 import { Button } from "./ui/button";
+import { OfficialLink } from "./official-link";
 import { MarketplaceContentBrowser } from "./marketplace-content-browser";
 import { MarketplaceStats } from "./marketplace-stats";
 import { MarketplaceInstallDialog } from "./marketplace-install-dialog";
@@ -113,10 +113,7 @@ export function MarketplaceDetailPage({
             {skill.description ? <p className="marketplace-detail-description">{skill.description}</p> : null}
             <div className="marketplace-detail-links">
               <MarketplaceStats stars={skill.stars} downloads={skill.downloads} />
-              <Button variant="ghost" size="sm" onClick={() => void openExternalUrl(skill.officialUrl)}>
-                <ExternalLink aria-hidden="true" />
-                {t("detailPage.officialPage")}
-              </Button>
+              <OfficialLink url={skill.officialUrl} label={t("detailPage.officialPage")} />
             </div>
             {data?.requirements.length ? (
               <div className="marketplace-detail-requirements">

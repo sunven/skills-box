@@ -25,6 +25,36 @@ export interface SkillMenuTarget {
   anchor: HTMLButtonElement;
 }
 
+export function useRowMenu(skills: readonly UpdateViewSkill[]) {
+  const [menuTarget, setMenuTarget] = useState<SkillMenuTarget | null>(null);
+  const menuSkill = menuTarget
+    ? skills.find((skill) => skill.id === menuTarget.skillId)
+    : undefined;
+  useEffect(() => {
+    if (menuTarget && (!menuSkill || !menuTarget.anchor.isConnected)) {
+      setMenuTarget(null);
+    }
+  }, [menuTarget, menuSkill]);
+  const openMenu = useCallback(
+    (skill: UpdateViewSkill, anchor: HTMLButtonElement) => {
+      setMenuTarget((current) =>
+        current?.skillId === skill.id ? null : { skillId: skill.id, anchor },
+      );
+    },
+    [],
+  );
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      if (restoreFocus && menuTarget?.anchor.isConnected) {
+        menuTarget.anchor.focus({ preventScroll: true });
+      }
+      setMenuTarget(null);
+    },
+    [menuTarget],
+  );
+  return { menuTarget, menuSkill, openMenu, closeMenu };
+}
+
 export interface RowMenuItem {
   id: string;
   label: string;

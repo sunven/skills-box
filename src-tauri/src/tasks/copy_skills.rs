@@ -1083,25 +1083,14 @@ fn lock_read_error(layout: &ScopeLayout, error: std::io::Error) -> AppError {
 }
 
 fn copy_tree(source: &Path, destination: &Path) -> std::io::Result<()> {
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let target = destination.join(entry.file_name());
-        let kind = entry.file_type()?;
-        if kind.is_symlink() {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(fs::read_link(entry.path())?, target)?;
-        } else if kind.is_dir() {
-            fs::create_dir(&target)?;
-            copy_tree(&entry.path(), &target)?;
-        } else if kind.is_file() {
-            fs::copy(entry.path(), target)?;
-        } else {
-            return Err(std::io::Error::other(tr!(
-                "task.copy.unsupported_file_type"
-            )));
-        }
-    }
-    fs::set_permissions(destination, fs::metadata(source)?.permissions())
+    crate::fsutil::copy_tree(
+        source,
+        destination,
+        crate::fsutil::CopyTreeOptions {
+            strict_file_types: true,
+            preserve_dir_permissions: true,
+        },
+    )
 }
 
 #[cfg(test)]

@@ -6,13 +6,17 @@ import type { AppError } from "../lib/types";
 import { formatEpochDateTime } from "../i18n/format";
 import type { LastCheckSummary } from "../lib/update-view";
 
+export type ActivePageKind =
+  | "skills"
+  | "agents"
+  | "plugins"
+  | "marketplace"
+  | "discovery"
+  | "settings";
+
 interface AppHeaderProps {
   inert?: boolean;
-  settingsOpen: boolean;
-  discoveryOpen: boolean;
-  marketplaceOpen?: boolean;
-  pluginsOpen?: boolean;
-  agentsOpen?: boolean;
+  activePage: ActivePageKind;
   onOpenAgents?: () => void;
   onOpenPlugins?: () => void;
   onOpenMarketplace?: () => void;
@@ -50,11 +54,7 @@ function BrandMark() {
 
 export function AppHeader({
   inert = false,
-  settingsOpen,
-  discoveryOpen,
-  marketplaceOpen = false,
-  pluginsOpen = false,
-  agentsOpen = false,
+  activePage,
   onOpenAgents,
   onOpenPlugins,
   onOpenMarketplace,
@@ -73,7 +73,11 @@ export function AppHeader({
   scopeSwitcher,
 }: AppHeaderProps) {
   const { t } = useTranslation("nav");
-  const skillsOpen = !settingsOpen && !discoveryOpen && !marketplaceOpen && !pluginsOpen && !agentsOpen;
+  const skillsOpen = activePage === "skills";
+  const agentsOpen = activePage === "agents";
+  const pluginsOpen = activePage === "plugins";
+  const marketplaceOpen = activePage === "marketplace";
+  const discoveryOpen = activePage === "discovery";
   const failedSources = lastCheck?.failedSourceCount ?? 0;
   const outcomeSuffix =
     lastCheck?.outcome === "failed"

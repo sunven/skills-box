@@ -105,14 +105,23 @@ pub struct Snapshot {
     pub hash: Option<String>,
 }
 
-async fn read(path: &str, query: &[(&str, String)]) -> Result<Option<Value>, AppError> {
-    let client = reqwest::Client::builder()
+fn client() -> Result<reqwest::Client, AppError> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let built = reqwest::Client::builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .user_agent("SkillsBox/0.1 skills.sh-marketplace")
         .build()
         .map_err(AppError::skills_sh_unavailable)?;
+    Ok(CLIENT.get_or_init(|| built).clone())
+}
+
+async fn read(path: &str, query: &[(&str, String)]) -> Result<Option<Value>, AppError> {
+    let client = client()?;
     let response = client
         .get(format!("{API}{path}"))
         .query(query)

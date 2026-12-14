@@ -110,8 +110,13 @@ impl ScopeLayout {
         projects: &ProjectRegistry,
         scope: &ScopeId,
     ) -> Result<Self, AppError> {
-        let agents = inventory::detected_agent_dirs(paths);
-        Self::resolve(paths, projects, scope, &agents)
+        match scope {
+            ScopeId::Global => Ok(Self::global(paths, inventory::detected_agent_dirs(paths))),
+            ScopeId::Project(id) => {
+                let entry = projects.lookup_available(*id)?;
+                Ok(Self::project(paths, entry.project))
+            }
+        }
     }
 
     pub fn is_global(&self) -> bool {
@@ -347,152 +352,195 @@ fn project_agent_dirs(
         if raw.is_empty() {
             continue;
         }
-        let relative = Path::new(raw);
-        if relative.is_absolute() {
-            warnings.push(tr!(
-                "scope_layout.agent_dir_not_relative",
-                agent = definition.display_name,
-                raw = raw
-            ));
-            continue;
-        }
-        let dir = root.join(relative);
-        let normalized = match project_path::lexical(&root_normalized, &dir) {
-            Ok(normalized) => normalized,
-            Err(PathError::LexicalEscape(_)) => {
-                warnings.push(tr!(
-                    "scope_layout.agent_dir_outside_root",
-                    agent = definition.display_name,
-                    raw = raw
-                ));
-                escapes.push(format!("{} · {raw}", definition.display_name));
-                continue;
-            }
-            Err(_) => {
-                warnings.push(tr!(
-                    "scope_layout.agent_dir_not_normalizable",
-                    agent = definition.display_name,
-                    raw = raw
-                ));
-                continue;
-            }
-        };
-        if canonical_normalized.as_ref() == Some(&normalized) {
-            continue;
-        }
-        if !seen.insert(normalized) {
-            // Several catalog ids can share one project directory (aliases).
-            // Scan it once so attachments are not duplicated.
-            continue;
-        }
-        match classify_project_dir(&dir, root) {
-            ProjectDirState::Directory => agents.push(AgentDir {
-                id: definition.id.clone(),
-                display_name: definition.display_name.clone(),
+        register_project_agent_dir(
+            ProjectAgentCandidate {
+                id: &definition.id,
+                display_name: &definition.display_name,
                 universal: definition.universal,
-                skills_dir: dir,
-            }),
-            ProjectDirState::Missing => {}
-            ProjectDirState::Escape(_) => {
-                warnings.push(tr!(
-                    "scope_layout.agent_dir_symlink_escape",
-                    agent = definition.display_name,
-                    path = dir.display()
-                ));
-                escapes.push(format!("{} · {raw}", definition.display_name));
-            }
-            ProjectDirState::NotDirectory => warnings.push(tr!(
-                "scope_layout.agent_dir_not_directory",
-                agent = definition.display_name,
-                path = dir.display()
-            )),
-            ProjectDirState::Unreadable(error) => warnings.push(tr!(
-                "scope_layout.agent_dir_check_failed",
-                agent = definition.display_name,
-                path = dir.display(),
-                error = error
-            )),
-        }
+                raw,
+                trimmed: raw,
+                is_extra: false,
+            },
+            root,
+            &root_normalized,
+            canonical_normalized.as_ref(),
+            &mut seen,
+            &mut agents,
+            warnings,
+            escapes,
+        );
     }
 
     for extra in &extras.agents {
         let Some(raw) = extra.project_skills_dir.as_deref() else {
             continue;
         };
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
-            warnings.push(tr!(
-                "scope_layout.extra_agent_dir_not_relative",
-                agent = extra.display_name,
-                raw = format!("{raw:?}")
-            ));
-            continue;
-        }
-        let dir = root.join(trimmed);
-        let normalized = match project_path::lexical(&root_normalized, &dir) {
-            Ok(normalized) => normalized,
-            Err(PathError::LexicalEscape(_)) => {
-                warnings.push(tr!(
-                    "scope_layout.extra_agent_dir_outside_root",
-                    agent = extra.display_name,
-                    raw = trimmed
-                ));
-                escapes.push(format!("{} · {trimmed}", extra.display_name));
-                continue;
-            }
-            Err(_) => {
-                warnings.push(tr!(
-                    "scope_layout.extra_agent_dir_not_normalizable",
-                    agent = extra.display_name,
-                    raw = trimmed
-                ));
-                continue;
-            }
-        };
-        if canonical_normalized.as_ref() == Some(&normalized) {
-            warnings.push(tr!(
-                "scope_layout.extra_agent_dir_is_canonical",
-                agent = extra.display_name,
-                raw = trimmed
-            ));
-            continue;
-        }
-        if !seen.insert(normalized) {
-            continue;
-        }
-        match classify_project_dir(&dir, root) {
-            ProjectDirState::Directory => agents.push(AgentDir {
-                id: extra.id.clone(),
-                display_name: extra.display_name.clone(),
+        register_project_agent_dir(
+            ProjectAgentCandidate {
+                id: &extra.id,
+                display_name: &extra.display_name,
                 universal: false,
-                skills_dir: dir,
-            }),
-            // Spec: an extra joins project scanning only when its directory
-            // already exists. Install/attach targets are a separate concern.
-            ProjectDirState::Missing => {}
-            ProjectDirState::Escape(_) => {
-                warnings.push(tr!(
-                    "scope_layout.extra_agent_dir_symlink_escape",
-                    agent = extra.display_name,
-                    path = dir.display()
-                ));
-                escapes.push(format!("{} · {trimmed}", extra.display_name));
-            }
-            ProjectDirState::NotDirectory => warnings.push(tr!(
-                "scope_layout.extra_agent_dir_not_directory",
-                agent = extra.display_name,
-                path = dir.display()
-            )),
-            ProjectDirState::Unreadable(error) => warnings.push(tr!(
-                "scope_layout.extra_agent_dir_check_failed",
-                agent = extra.display_name,
-                path = dir.display(),
-                error = error
-            )),
-        }
+                raw,
+                trimmed: raw.trim(),
+                is_extra: true,
+            },
+            root,
+            &root_normalized,
+            canonical_normalized.as_ref(),
+            &mut seen,
+            &mut agents,
+            warnings,
+            escapes,
+        );
     }
 
     agents
+}
+
+struct ProjectAgentCandidate<'a> {
+    id: &'a str,
+    display_name: &'a str,
+    universal: bool,
+    raw: &'a str,
+    trimmed: &'a str,
+    is_extra: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn register_project_agent_dir(
+    candidate: ProjectAgentCandidate<'_>,
+    root: &Path,
+    root_normalized: &Path,
+    canonical_normalized: Option<&PathBuf>,
+    seen: &mut BTreeSet<PathBuf>,
+    agents: &mut Vec<AgentDir>,
+    warnings: &mut Vec<String>,
+    escapes: &mut Vec<String>,
+) {
+    let trimmed = candidate.trimmed;
+    if trimmed.is_empty() || Path::new(trimmed).is_absolute() {
+        warnings.push(if candidate.is_extra {
+            tr!(
+                "scope_layout.extra_agent_dir_not_relative",
+                agent = candidate.display_name,
+                raw = format!("{:?}", candidate.raw)
+            )
+        } else {
+            tr!(
+                "scope_layout.agent_dir_not_relative",
+                agent = candidate.display_name,
+                raw = trimmed
+            )
+        });
+        return;
+    }
+    let dir = root.join(trimmed);
+    let normalized = match project_path::lexical(root_normalized, &dir) {
+        Ok(normalized) => normalized,
+        Err(PathError::LexicalEscape(_)) => {
+            warnings.push(if candidate.is_extra {
+                tr!(
+                    "scope_layout.extra_agent_dir_outside_root",
+                    agent = candidate.display_name,
+                    raw = trimmed
+                )
+            } else {
+                tr!(
+                    "scope_layout.agent_dir_outside_root",
+                    agent = candidate.display_name,
+                    raw = trimmed
+                )
+            });
+            escapes.push(format!("{} · {trimmed}", candidate.display_name));
+            return;
+        }
+        Err(_) => {
+            warnings.push(if candidate.is_extra {
+                tr!(
+                    "scope_layout.extra_agent_dir_not_normalizable",
+                    agent = candidate.display_name,
+                    raw = trimmed
+                )
+            } else {
+                tr!(
+                    "scope_layout.agent_dir_not_normalizable",
+                    agent = candidate.display_name,
+                    raw = trimmed
+                )
+            });
+            return;
+        }
+    };
+    if canonical_normalized == Some(&normalized) {
+        if candidate.is_extra {
+            warnings.push(tr!(
+                "scope_layout.extra_agent_dir_is_canonical",
+                agent = candidate.display_name,
+                raw = trimmed
+            ));
+        }
+        return;
+    }
+    if !seen.insert(normalized) {
+        // Several catalog ids can share one project directory (aliases).
+        // Scan it once so attachments are not duplicated.
+        return;
+    }
+    match classify_project_dir(&dir, root) {
+        ProjectDirState::Directory => agents.push(AgentDir {
+            id: candidate.id.to_string(),
+            display_name: candidate.display_name.to_string(),
+            universal: candidate.universal,
+            skills_dir: dir,
+        }),
+        // Spec: an extra joins project scanning only when its directory
+        // already exists. Install/attach targets are a separate concern.
+        ProjectDirState::Missing => {}
+        ProjectDirState::Escape(_) => {
+            warnings.push(if candidate.is_extra {
+                tr!(
+                    "scope_layout.extra_agent_dir_symlink_escape",
+                    agent = candidate.display_name,
+                    path = dir.display()
+                )
+            } else {
+                tr!(
+                    "scope_layout.agent_dir_symlink_escape",
+                    agent = candidate.display_name,
+                    path = dir.display()
+                )
+            });
+            escapes.push(format!("{} · {trimmed}", candidate.display_name));
+        }
+        ProjectDirState::NotDirectory => warnings.push(if candidate.is_extra {
+            tr!(
+                "scope_layout.extra_agent_dir_not_directory",
+                agent = candidate.display_name,
+                path = dir.display()
+            )
+        } else {
+            tr!(
+                "scope_layout.agent_dir_not_directory",
+                agent = candidate.display_name,
+                path = dir.display()
+            )
+        }),
+        ProjectDirState::Unreadable(error) => warnings.push(if candidate.is_extra {
+            tr!(
+                "scope_layout.extra_agent_dir_check_failed",
+                agent = candidate.display_name,
+                path = dir.display(),
+                error = error
+            )
+        } else {
+            tr!(
+                "scope_layout.agent_dir_check_failed",
+                agent = candidate.display_name,
+                path = dir.display(),
+                error = error
+            )
+        }),
+    }
 }
 
 #[cfg(test)]

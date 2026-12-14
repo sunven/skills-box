@@ -123,12 +123,17 @@ pub struct Detail {
     pub requirements: Vec<String>,
 }
 pub(crate) fn client() -> Result<reqwest::Client, AppError> {
-    reqwest::Client::builder()
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let built = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .https_only(true)
         .user_agent("SkillsBox/0.1 SkillHub-marketplace")
         .build()
-        .map_err(AppError::marketplace_unavailable)
+        .map_err(AppError::marketplace_unavailable)?;
+    Ok(CLIENT.get_or_init(|| built).clone())
 }
 fn text<'a>(v: &'a Value, keys: &[&str]) -> &'a str {
     keys.iter()

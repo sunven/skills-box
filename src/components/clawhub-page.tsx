@@ -13,7 +13,7 @@ import {
   type ClawHubSkill,
   type ClawHubSort,
 } from "../lib/clawhub";
-import { useMarketplaceSession } from "../hooks/use-marketplace-session";
+import { useMarketplaceScroll, useMarketplaceSession } from "../hooks/use-marketplace-session";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { ClawHubDetailPage, ClawHubMetrics } from "./clawhub-detail-page";
@@ -32,18 +32,14 @@ interface Props {
 }
 interface Session {
   sort: ClawHubSort;
-  scroll: number;
   input: string;
   submitted: string | null;
-  searchScroll: number;
 }
 
 const initialSession: Session = {
   sort: "recommended",
-  scroll: 0,
   input: "",
   submitted: null,
-  searchScroll: 0,
 };
 
 export function ClawHubPage({
@@ -59,6 +55,8 @@ export function ClawHubPage({
 }: Props) {
   const { t } = useTranslation("marketplace");
   const [session, setSession] = useMarketplaceSession("clawhub", initialSession);
+  const browseScroll = useMarketplaceScroll("clawhub");
+  const searchScroll = useMarketplaceScroll("clawhub-search");
   const listRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const [selected, setSelected] = useState<ClawHubSkill | null>(null);
@@ -81,11 +79,8 @@ export function ClawHubPage({
   });
   useLayoutEffect(() => {
     if (!active || !listRef.current) return;
-    // Restore the position of whichever view is showing. Scrolling updates the
-    // session but must not re-run this effect.
-    listRef.current.scrollTop = session.submitted ? session.searchScroll : session.scroll;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, session.submitted, selected]);
+    listRef.current.scrollTop = session.submitted ? searchScroll.get() : browseScroll.get();
+  }, [active, session.submitted, selected, browseScroll, searchScroll]);
   useLayoutEffect(() => {
     if (!selected) opener.current?.focus({ preventScroll: true });
   }, [selected]);
@@ -153,8 +148,9 @@ export function ClawHubPage({
       return;
     }
     if (listRef.current) listRef.current.scrollTop = 0;
+    searchScroll.set(0);
     if (keyword === session.submitted) void search.refetch();
-    setSession((value) => ({ ...value, submitted: keyword, searchScroll: 0 }));
+    setSession((value) => ({ ...value, submitted: keyword }));
   }
   function refresh() {
     void (session.submitted ? search.refetch() : catalog.refetch());
@@ -169,11 +165,8 @@ export function ClawHubPage({
       aria-labelledby="clawhub-title"
       onScroll={(event) => {
         const scroll = event.currentTarget.scrollTop;
-        setSession((value) =>
-          value.submitted
-            ? { ...value, searchScroll: scroll }
-            : { ...value, scroll },
-        );
+        if (session.submitted) searchScroll.set(scroll);
+        else browseScroll.set(scroll);
       }}
     >
       <div className="discovery-content">
@@ -197,7 +190,8 @@ export function ClawHubPage({
                 disabled={session.submitted !== null}
                 onClick={() => {
                   if (listRef.current) listRef.current.scrollTop = 0;
-                  setSession((value) => ({ ...value, sort: option.value, scroll: 0 }));
+                  browseScroll.set(0);
+                  setSession((value) => ({ ...value, sort: option.value }));
                 }}
               >
                 {t(option.labelKey)}

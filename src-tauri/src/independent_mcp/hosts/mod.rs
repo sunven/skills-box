@@ -305,6 +305,7 @@ impl ReadyWrite<'_> {
         };
         // File readback confirms persistence, not host loading or MCP connectivity.
         let snapshot = config.read().ok();
+        let mut all_matched = true;
         let items: Vec<Value> = plan
             .changes
             .iter()
@@ -331,6 +332,7 @@ impl ReadyWrite<'_> {
                     observed.map(|entry| &entry.definition)
                         == expected.map(|entry| &entry.definition)
                 });
+                all_matched &= matched;
                 let status = if matched {
                     "已完成并核对"
                 } else if snapshot.is_none() {
@@ -342,7 +344,7 @@ impl ReadyWrite<'_> {
             })
             .collect();
         let (status, message) = match result {
-            Ok(_) if items.iter().all(|item| item["status"] == "已完成并核对") => (
+            Ok(_) if all_matched => (
                 "succeeded",
                 "配置已保存并核对。现有宿主会话的重载状态请另行核对。".into(),
             ),

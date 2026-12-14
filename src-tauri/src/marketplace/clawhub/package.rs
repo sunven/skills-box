@@ -42,7 +42,6 @@ pub struct StagedPackage {
     pub name: String,
     pub content_hash: String,
     pub file_count: u64,
-    pub total_bytes: u64,
 }
 
 impl StagedPackage {
@@ -82,27 +81,9 @@ impl StagedPackage {
         // This is the shared adapter boundary, so it enforces the same tree
         // shape the archive path does. Counting files alone would let a
         // symlink or FIFO through to the publisher.
-        verify_staged_tree(&root)?;
+        let file_count = verify_staged_tree(&root)?;
         let name = crate::marketplace::original_name(&markdown)
             .map_err(|error| AppError::clawhub_package_invalid(error.message))?;
-        let mut file_count = 0u64;
-        let mut total_bytes = 0u64;
-        for entry in walkdir::WalkDir::new(&root).follow_links(false) {
-            let entry = entry.map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.staging_scan_failed", error = error))
-            })?;
-            if entry.file_type().is_file() {
-                file_count += 1;
-                total_bytes = total_bytes.saturating_add(
-                    entry
-                        .metadata()
-                        .map_err(|error| {
-                            AppError::clawhub_package_invalid(tr!("clawhub.package.staging_file_info_failed", error = error))
-                        })?
-                        .len(),
-                );
-            }
-        }
         let fingerprint = fingerprint_folder(&root).map_err(AppError::skill_fingerprint_failed)?;
         Ok(Self {
             _directory: directory,
@@ -110,7 +91,6 @@ impl StagedPackage {
             name,
             content_hash: fingerprint.content_hash,
             file_count,
-            total_bytes,
         })
     }
 }
@@ -140,7 +120,6 @@ impl StagedPackage {
             name,
             content_hash: fingerprint.content_hash,
             file_count: fingerprint.file_count,
-            total_bytes: fingerprint.total_bytes,
         })
     }
 }
@@ -252,20 +231,91 @@ struct PlannedEntry {
     exec_bits: u32,
 }
 
+pub(super) fn create_staging_root(prefix: &str) -> Result<(tempfile::TempDir, PathBuf), AppError> {
+    let directory = tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir()
+        .map_err(|error| {
+            AppError::clawhub_package_invalid(tr!(
+                "clawhub.package.staging_create_failed",
+                error = error
+            ))
+        })?;
+    let base = fs::canonicalize(directory.path()).map_err(|error| {
+        AppError::clawhub_package_invalid(tr!(
+            "clawhub.package.staging_unavailable",
+            error = error
+        ))
+    })?;
+    let root = base.join("package");
+    fs::create_dir(&root).map_err(|error| {
+        AppError::clawhub_package_invalid(tr!(
+            "clawhub.package.staging_create_failed",
+            error = error
+        ))
+    })?;
+    Ok((directory, root))
+}
+
+pub(super) fn create_staged_file(
+    root: &Path,
+    relative: &str,
+) -> Result<(PathBuf, fs::File), AppError> {
+    let destination = root.join(relative);
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent).map_err(|error| {
+            AppError::clawhub_package_invalid(tr!(
+                "clawhub.package.skill_dir_create_failed",
+                error = error
+            ))
+        })?;
+    }
+    let output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&destination)
+        .map_err(|error| {
+            AppError::clawhub_package_invalid(tr!(
+                "clawhub.package.skill_file_write_failed",
+                error = error
+            ))
+        })?;
+    Ok((destination, output))
+}
+
+pub(super) fn apply_exec_bits(destination: &Path, exec_bits: u32) -> Result<(), AppError> {
+    #[cfg(unix)]
+    if exec_bits != 0 {
+        // Archive modes are untrusted; keep only executable bits on top of
+        // the default file mode.
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(destination)
+            .map_err(|error| {
+                AppError::clawhub_package_invalid(tr!(
+                    "clawhub.package.permissions_read_failed",
+                    error = error
+                ))
+            })?
+            .permissions();
+        permissions.set_mode(permissions.mode() | exec_bits);
+        fs::set_permissions(destination, permissions).map_err(|error| {
+            AppError::clawhub_package_invalid(tr!(
+                "clawhub.package.permissions_write_failed",
+                error = error
+            ))
+        })?;
+    }
+    #[cfg(not(unix))]
+    let _ = (destination, exec_bits);
+    Ok(())
+}
+
 fn extract_archive(
     bytes: Vec<u8>,
     version: &str,
     expected: BTreeMap<String, ExpectedFile>,
 ) -> Result<StagedPackage, AppError> {
-    let directory = tempfile::Builder::new()
-        .prefix("skills-box-clawhub-")
-        .tempdir()
-        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
-    let base = fs::canonicalize(directory.path())
-        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_unavailable", error = error)))?;
-    let root = base.join("package");
-    fs::create_dir(&root)
-        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
+    let (directory, root) = create_staging_root("skills-box-clawhub-")?;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         AppError::clawhub_package_invalid(tr!("clawhub.package.invalid_zip", error = error))
@@ -382,24 +432,11 @@ fn extract_archive(
     }
 
     let mut written_files = 0usize;
-    let mut written_total = 0u64;
     for entry in planned {
         let mut source = archive.by_index(entry.index).map_err(|error| {
             AppError::clawhub_package_invalid(tr!("clawhub.package.entry_read_failed", error = error))
         })?;
-        let destination = root.join(&entry.path);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_dir_create_failed", error = error))
-            })?;
-        }
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)
-            .map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
-            })?;
+        let (destination, mut output) = create_staged_file(&root, &entry.path)?;
         let mut hasher = Sha256::new();
         let mut written = 0u64;
         let mut buffer = [0u8; 64 * 1024];
@@ -431,23 +468,8 @@ fn extract_archive(
                 return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.extract_digest_mismatch", path = &entry.path)));
             }
         }
-        #[cfg(unix)]
-        if entry.exec_bits != 0 {
-            // Archive modes are untrusted; keep only executable bits on top of
-            // the default file mode.
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = fs::metadata(&destination)
-                .map_err(|error| {
-                    AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_read_failed", error = error))
-                })?
-                .permissions();
-            permissions.set_mode(permissions.mode() | entry.exec_bits);
-            fs::set_permissions(&destination, permissions).map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_write_failed", error = error))
-            })?;
-        }
+        apply_exec_bits(&destination, entry.exec_bits)?;
         written_files += 1;
-        written_total = written_total.saturating_add(written);
     }
     if written_files != expected.len() + usize::from(meta_extra) {
         return Err(AppError::clawhub_package_invalid(tr!("clawhub.package.file_count_mismatch")));
@@ -469,7 +491,6 @@ fn extract_archive(
         name,
         content_hash: fingerprint.content_hash,
         file_count: written_files as u64,
-        total_bytes: written_total,
     })
 }
 
@@ -497,7 +518,8 @@ fn validate_meta(path: &Path, version: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn verify_staged_tree(root: &Path) -> Result<(), AppError> {
+fn verify_staged_tree(root: &Path) -> Result<u64, AppError> {
+    let mut file_count = 0u64;
     for entry in walkdir::WalkDir::new(root).follow_links(false) {
         let entry = entry.map_err(|error| {
             AppError::clawhub_package_invalid(tr!("clawhub.package.staging_scan_failed", error = error))
@@ -508,8 +530,11 @@ fn verify_staged_tree(root: &Path) -> Result<(), AppError> {
                 tr!("clawhub.package.staging_special_file"),
             ));
         }
+        if kind.is_file() {
+            file_count += 1;
+        }
     }
-    Ok(())
+    Ok(file_count)
 }
 
 #[cfg(test)]

@@ -8,8 +8,10 @@ import {
   computeStatusCounts,
   filterSkills,
   selectVisibleSkills,
+  summarizeVisibleSkills,
   type InventoryFilters,
   type SortKey,
+  type StatusCounts,
 } from "./inventory-view";
 import type { LeafKeys } from "../i18n/catalog";
 import type { app } from "../i18n/locales/zh-CN/app";
@@ -199,26 +201,28 @@ function projectInventory(
   };
 }
 
-function projectWorkspace(
-  input: WorkspaceViewInput,
+interface FilteredProjection {
+  visibleSkills: UpdateViewSkill[];
+  listSummary: SkillListSummary;
+  statusCounts: StatusCounts;
+  updateAllSummary: UpdateSummary;
+}
+
+function projectFiltered(
   inventory: InventoryProjection,
-): WorkspaceView {
-  const { skills, updateSummary, candidateCount } = inventory;
-  const visibleSkills = selectVisibleSkills(skills, input.filters, input.sort);
-  const visibleStatusCounts = computeStatusCounts(visibleSkills);
-  const listSummary: SkillListSummary = {
-    skillCount: visibleSkills.length,
-    sourceCount: new Set(visibleSkills.map((skill) => skill.source)).size,
-    updateCount: visibleStatusCounts.update,
-    anomalyCount: visibleStatusCounts.anomaly,
-  };
+  filters: InventoryFilters,
+  sort: SortKey,
+): FilteredProjection {
+  const { skills, updateSummary } = inventory;
+  const visibleSkills = selectVisibleSkills(skills, filters, sort);
+  const listSummary = summarizeVisibleSkills(visibleSkills);
   // Status options and Update all follow the sidebar source selection.
-  const allSources = input.filters.source === "all";
+  const allSources = filters.source === "all";
   const sourceSkills = allSources
     ? skills
     : filterSkills(skills, {
         query: "",
-        source: input.filters.source,
+        source: filters.source,
         agent: "all",
         status: "all",
       });
@@ -228,6 +232,17 @@ function projectWorkspace(
   const updateAllSummary = allSources
     ? updateSummary
     : computeUpdateSummary(sourceSkills);
+  return { visibleSkills, listSummary, statusCounts, updateAllSummary };
+}
+
+function projectWorkspace(
+  input: WorkspaceViewInput,
+  inventory: InventoryProjection,
+  filtered: FilteredProjection,
+): WorkspaceView {
+  const { skills, updateSummary, candidateCount } = inventory;
+  const { visibleSkills, listSummary, statusCounts, updateAllSummary } =
+    filtered;
   const discoverySource = input.filters.source.startsWith("https://")
     ? input.filters.source
     : input.filters.source.toLowerCase();
@@ -327,17 +342,26 @@ function projectWorkspace(
 }
 
 export function buildWorkspaceView(input: WorkspaceViewInput): WorkspaceView {
+  const inventory = projectInventory(input.snapshot, input.updateReport);
   return projectWorkspace(
     input,
-    projectInventory(input.snapshot, input.updateReport),
+    inventory,
+    projectFiltered(inventory, input.filters, input.sort),
   );
 }
 
-/** Each App owns one selector; UI changes reuse the inventory's row objects. */
+/** Each App owns one selector; UI changes reuse the inventory and filtered lists. */
 export function createWorkspaceViewSelector() {
   let snapshot: InventorySnapshot | undefined;
   let updateReport: UpdateCheckReport | null = null;
   let inventory: InventoryProjection | undefined;
+  let filteredInventory: InventoryProjection | undefined;
+  let query = "";
+  let source = "";
+  let agent = "";
+  let status = "";
+  let sort: SortKey | undefined;
+  let filtered: FilteredProjection | undefined;
 
   return (input: WorkspaceViewInput): WorkspaceView => {
     const report = input.updateReport ?? null;
@@ -346,6 +370,23 @@ export function createWorkspaceViewSelector() {
       snapshot = input.snapshot;
       updateReport = report;
     }
-    return projectWorkspace(input, inventory);
+    if (
+      !filtered ||
+      filteredInventory !== inventory ||
+      query !== input.filters.query ||
+      source !== input.filters.source ||
+      agent !== input.filters.agent ||
+      status !== input.filters.status ||
+      sort !== input.sort
+    ) {
+      filtered = projectFiltered(inventory, input.filters, input.sort);
+      filteredInventory = inventory;
+      query = input.filters.query;
+      source = input.filters.source;
+      agent = input.filters.agent;
+      status = input.filters.status;
+      sort = input.sort;
+    }
+    return projectWorkspace(input, inventory, filtered);
   };
 }

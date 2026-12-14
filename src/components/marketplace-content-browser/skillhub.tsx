@@ -71,7 +71,7 @@ function SkillHubFile({ detail, path, exists, onNavigate }: {
 
 function FileError({ error, label, retry, pending }: { error: unknown; label: string; retry: () => void; pending: boolean }) {
   const { t } = useTranslation("marketplace");
-  const message = asAppError(error)?.message ?? (error instanceof Error ? error.message : t("skillhubContent.fileError"));
+  const message = asAppError(error)?.message ?? t("skillhubContent.fileError");
   return <div role="alert" className="marketplace-file-notice">
     <p>{message}</p>
     <Button variant="outline" size="sm" disabled={pending} onClick={retry}>{label}</Button>

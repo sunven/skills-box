@@ -16,7 +16,6 @@ use icu_locale_core::locale;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    fs,
     io::{Cursor, Read, Write},
     time::Duration,
 };
@@ -110,7 +109,11 @@ async fn download(reference: &GithubReference) -> Result<Vec<u8>, AppError> {
 }
 
 fn client() -> Result<reqwest::Client, AppError> {
-    reqwest::Client::builder()
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    let built = reqwest::Client::builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() < 5
@@ -127,7 +130,8 @@ fn client() -> Result<reqwest::Client, AppError> {
         .timeout(Duration::from_secs(120))
         .user_agent("SkillsBox/0.1 ClawHub-marketplace")
         .build()
-        .map_err(AppError::clawhub_unavailable)
+        .map_err(AppError::clawhub_unavailable)?;
+    Ok(CLIENT.get_or_init(|| built).clone())
 }
 
 #[derive(Debug)]
@@ -142,15 +146,7 @@ fn extract_and_verify(
     bytes: Vec<u8>,
     reference: &GithubReference,
 ) -> Result<StagedPackage, AppError> {
-    let directory = tempfile::Builder::new()
-        .prefix("skills-box-clawhub-github-")
-        .tempdir()
-        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
-    let base = fs::canonicalize(directory.path())
-        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_unavailable", error = error)))?;
-    let root = base.join("package");
-    fs::create_dir(&root)
-        .map_err(|error| AppError::clawhub_package_invalid(tr!("clawhub.package.staging_create_failed", error = error)))?;
+    let (directory, root) = super::package::create_staging_root("skills-box-clawhub-github-")?;
 
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         AppError::clawhub_package_invalid(tr!("clawhub.github.invalid_zip", error = error))
@@ -282,35 +278,11 @@ fn extract_and_verify(
         ));
     }
     for (relative, _, _, content, exec_bits) in hashed {
-        let destination = root.join(&relative);
-        if let Some(parent) = destination.parent() {
-            fs::create_dir_all(parent).map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_dir_create_failed", error = error))
-            })?;
-        }
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)
-            .map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
-            })?;
+        let (destination, mut output) = super::package::create_staged_file(&root, &relative)?;
         output.write_all(&content).map_err(|error| {
             AppError::clawhub_package_invalid(tr!("clawhub.package.skill_file_write_failed", error = error))
         })?;
-        #[cfg(unix)]
-        if exec_bits != 0 {
-            use std::os::unix::fs::PermissionsExt;
-            let mut permissions = fs::metadata(&destination)
-                .map_err(|error| {
-                    AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_read_failed", error = error))
-                })?
-                .permissions();
-            permissions.set_mode(permissions.mode() | exec_bits);
-            fs::set_permissions(&destination, permissions).map_err(|error| {
-                AppError::clawhub_package_invalid(tr!("clawhub.package.permissions_write_failed", error = error))
-            })?;
-        }
+        super::package::apply_exec_bits(&destination, exec_bits)?;
     }
     StagedPackage::from_verified(directory, root)
 }
