@@ -77,10 +77,21 @@ jobs:
           retryAttempts: 2
           args: '--target aarch64-apple-darwin --bundles dmg,app'
 
-      - name: Verify updater metadata
+      - name: Publish and verify public updater links
+        shell: bash
         run: |
-          gh release download "$GITHUB_REF_NAME" -p latest.json -O /tmp/latest.json --clobber
-          jq -e '.version != null
-            and .platforms["darwin-aarch64"].url != null
-            and .platforms["darwin-aarch64"].signature != null' /tmp/latest.json > /dev/null
-          echo "✓ latest.json contains darwin-aarch64 entry"
+          work=$(mktemp -d)
+          gh release download "$GITHUB_REF_NAME" -p latest.json -D "$work/original"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$work/release.json"
+          node scripts/updater-manifest.mjs "$work/original/latest.json" "$work/release.json" \
+            "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$work/latest.json"
+
+          if ! cmp -s "$work/original/latest.json" "$work/latest.json"; then
+            # --clobber deletes the old asset before uploading the replacement.
+            if ! gh release upload "$GITHUB_REF_NAME" "$work/latest.json" --clobber; then
+              gh release upload "$GITHUB_REF_NAME" "$work/original/latest.json"
+              exit 1
+            fi
+          fi
+          gh release download "$GITHUB_REF_NAME" -p latest.json -O "$work/published.json"
+          cmp "$work/latest.json" "$work/published.json"

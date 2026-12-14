@@ -126,11 +126,15 @@ the app, uploads its assets, generates `latest.json` and publishes directly
 with `releaseDraft: false`, `prerelease: false`, `generateReleaseNotes: true`,
 `uploadUpdaterJson: true` and `retryAttempts: 2`.
 
-The next step downloads the published `latest.json` and checks its version
-and `darwin-aarch64` URL/signature. This check occurs after publication;
-there is no separate draft or artifact aggregation job. Automatic releases
-currently contain only Apple Silicon updates. Local Intel cross-builds remain
-available through the local build commands above.
+The next step checks the published `latest.json` against the release tag and
+assets. Tauri Action can emit GitHub REST API links, which can fail when
+users share an IP that has exhausted its anonymous API quota. The workflow
+replaces those links with the same archives' public `browser_download_url`
+values, preserves the signatures and verifies the uploaded manifest by
+downloading it again. Both `darwin-aarch64` and `darwin-aarch64-app` use the
+public download. Users who checked before the change can check again to
+refresh the cached link. Automatic releases currently cover Apple Silicon.
+Local Intel cross-builds remain available through the build commands above.
 
 Repository names and the changelog's `main` branch URL are adapted to Skills
 Box. CI uses Node 22 and the pinned `pnpm@11.10.0` from `package.json`, since
