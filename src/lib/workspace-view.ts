@@ -9,12 +9,14 @@ import {
   filterSkills,
   selectVisibleSkills,
   summarizeVisibleSkills,
+  UNKNOWN_SOURCE,
   type InventoryFilters,
   type SortKey,
   type StatusCounts,
 } from "./inventory-view";
 import type { LeafKeys } from "../i18n/catalog";
 import type { app } from "../i18n/locales/zh-CN/app";
+import { isHttpsUrl } from "./markdown";
 import type {
   AnomalySummary,
   AnomalyView,
@@ -23,6 +25,7 @@ import type {
   ProjectEntry,
   ProjectList,
   ScopeId,
+  SkillSourceLink,
   UpdateCheckReport,
   UpdateCheckState,
   UpdateViewSkill,
@@ -118,6 +121,7 @@ export interface WorkspaceView {
   skills: UpdateViewSkill[];
   visibleSkills: UpdateViewSkill[];
   listSummary: SkillListSummary;
+  sourceLinks: SkillSourceLink[];
   selectedSkill: UpdateViewSkill | null;
   statusCounts: ReturnType<typeof computeStatusCounts>;
   sourceOptions: ReturnType<typeof computeSourceOptions>;
@@ -204,6 +208,7 @@ function projectInventory(
 interface FilteredProjection {
   visibleSkills: UpdateViewSkill[];
   listSummary: SkillListSummary;
+  sourceLinks: SkillSourceLink[];
   statusCounts: StatusCounts;
   updateAllSummary: UpdateSummary;
 }
@@ -226,13 +231,28 @@ function projectFiltered(
         agent: "all",
         status: "all",
       });
+  // One sidebar label can represent the same coordinate on different marketplaces.
+  const links = new Map<string, SkillSourceLink>();
+  if (!allSources && filters.source !== UNKNOWN_SOURCE) {
+    for (const { sourceLink } of sourceSkills) {
+      if (sourceLink && !links.has(sourceLink.url) && isHttpsUrl(sourceLink.url)) {
+        links.set(sourceLink.url, sourceLink);
+      }
+    }
+  }
   const statusCounts = allSources
     ? inventory.statusCounts
     : computeStatusCounts(sourceSkills);
   const updateAllSummary = allSources
     ? updateSummary
     : computeUpdateSummary(sourceSkills);
-  return { visibleSkills, listSummary, statusCounts, updateAllSummary };
+  return {
+    visibleSkills,
+    listSummary,
+    sourceLinks: [...links.values()],
+    statusCounts,
+    updateAllSummary,
+  };
 }
 
 function projectWorkspace(
@@ -331,6 +351,7 @@ function projectWorkspace(
     scopeError,
     visibleSkills,
     listSummary,
+    sourceLinks: filtered.sourceLinks,
     statusCounts,
     availableDiscoveryCount,
     discoverySource,

@@ -1,12 +1,14 @@
 import { SelectionCheckbox } from "./selection-checkbox";
 import { useTranslation } from "react-i18next";
 import { BATCH_ACTION_KEYS } from "../lib/batch";
+import { openExternalUrl } from "../lib/api";
 import { isNativeSkillSource } from "../lib/marketplace";
 import type { BatchSelection } from "./batch-dialog";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowUpCircle,
+  ExternalLink,
   Grid3x3,
   List,
   Loader2,
@@ -31,6 +33,7 @@ import type {
   InventoryAgent,
   ProjectEntry,
   ScopeId,
+  SkillSourceLink,
   UpdateViewSkill,
 } from "../lib/types";
 import {
@@ -63,6 +66,7 @@ interface SkillListPaneProps {
   visibleSkills: UpdateViewSkill[];
   anomalies: AnomalyView;
   summary: SkillListSummary;
+  sourceLinks: SkillSourceLink[];
   availableDiscoveryCount: number;
   onOpenAvailableDiscoveries: () => void;
   query: string;
@@ -114,6 +118,34 @@ export function CanvasSummary({
   );
 }
 
+function SelectedSource({ platform, url }: SkillSourceLink) {
+  const { t } = useTranslation("app");
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="flex min-w-0 items-baseline gap-2">
+      <span className="font-medium">{platform}</span>
+      <a
+        href={url}
+        rel="noreferrer noopener"
+        className="flex min-w-0 items-start gap-1 text-accent underline-offset-2 hover:underline"
+        onClick={(event) => {
+          event.preventDefault();
+          setFailed(false);
+          void openExternalUrl(url).catch(() => setFailed(true));
+        }}
+      >
+        <span className="[overflow-wrap:anywhere]">{url}</span>
+        <ExternalLink className="mt-0.5 shrink-0" aria-hidden="true" />
+      </a>
+      {failed ? (
+        <span role="alert" className="text-destructive">
+          {t("list.openSourceFailed")}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function EmptyState({
   title,
   description,
@@ -156,6 +188,7 @@ export function SkillListPane({
   visibleSkills,
   anomalies,
   summary,
+  sourceLinks,
   availableDiscoveryCount,
   onOpenAvailableDiscoveries,
   query,
@@ -339,7 +372,12 @@ export function SkillListPane({
           ))}
         </select>
         <div className="toolbar-summary">
-          <CanvasSummary {...summary} />
+          <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-0.5 max-[520px]:basis-full">
+            {sourceLinks.map((link) => (
+              <SelectedSource key={link.url} {...link} />
+            ))}
+            <CanvasSummary {...summary} />
+          </div>
           {availableDiscoveryCount > 0 ? (
             <Button
               variant="outline"

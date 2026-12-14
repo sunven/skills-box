@@ -55,6 +55,27 @@ function filters(overrides: Partial<InventoryFilters> = {}): InventoryFilters {
 }
 
 describe("workspace projection", () => {
+  it("keeps distinct marketplace pages under a shared source label and deduplicates URLs", () => {
+    const source = "@owner/slug";
+    const skillHub = { platform: "SkillHub", url: "https://skillhub.cn/skills/owner/slug" };
+    const clawHub = { platform: "ClawHub", url: "https://clawhub.ai/owner/skills/slug" };
+    const links = [skillHub, clawHub, { ...skillHub }, { platform: "Git", url: "file:///tmp/local" }];
+    const view = buildWorkspaceView({
+      activeScope: GLOBAL_SCOPE,
+      snapshot: makeSnapshot({
+        skills: links.map((sourceLink, index) =>
+          makeUpdateViewSkill({ name: String(index), source, sourceLink }),
+        ),
+      }),
+      filters: filters({ source }),
+      sort: "recent",
+      selectedName: null,
+      updateMode: null,
+      updateSkillName: null,
+    });
+    expect(view.sourceLinks).toEqual([skillHub, clawHub]);
+  });
+
   it.each([
     ["all", 4], ["acme/skills", 2], ["Acme/Skills", 2],
     ["https://git.example.com/Group/Skills.git", 1],

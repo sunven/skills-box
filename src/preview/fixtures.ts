@@ -375,6 +375,8 @@ const skills: InventorySkill[] = seeds.map((seed) => ({
   name: seed.name,
   description: seed.description,
   source: seed.source,
+  sourceType: "github",
+  sourceLink: { platform: "GitHub", url: `https://github.com/${seed.source}` },
   management: seed.management ?? "managed",
   updatedAt: seed.updatedAt,
   canonicalPath:

@@ -92,6 +92,7 @@ export const app = {
   list: {
     summarySkills: "{{num}} 个 skill",
     summarySources: "{{num}} 个来源",
+    openSourceFailed: "无法打开来源链接。",
     summaryUpdatable: "{{num}} 个可更新",
     summaryAnomalies: "{{num}} 个异常",
     aria: "Skill 列表",

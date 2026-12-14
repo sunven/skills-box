@@ -166,6 +166,47 @@ describe("inventory list", () => {
     expect(screen.getByRole("button", { name: "清除筛选" })).toBeInTheDocument();
   });
 
+  it("shows the selected platform and full URL across views, including an empty search", async () => {
+    const source = "heydamir/unslop";
+    const url = "https://github.com/heydamir/unslop";
+    const backend = mockCommands(
+      makeSnapshot({
+        skills: [
+          makeSkill({
+            name: "unslop",
+            source,
+            sourceType: "github",
+            sourceLink: { platform: "GitHub", url },
+          }),
+          makeSkill({ name: "local", management: "unmanaged" }),
+        ],
+      }),
+    );
+    renderApp();
+    await screen.findByText("unslop");
+    expect(screen.queryByRole("link", { name: url })).not.toBeInTheDocument();
+
+    fireEvent.click(sidebarButton(/heydamir/));
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: url });
+    expect(link).toHaveAttribute("href", url);
+    fireEvent.click(link);
+    expect(backend.callsOf("open_external_url")[0]?.payload.url).toBe(url);
+
+    fireEvent.change(screen.getByLabelText("搜索 skill、来源或描述"), {
+      target: { value: "no-match" },
+    });
+    expect(rows()).toHaveLength(0);
+    expect(screen.getByRole("link", { name: url })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "矩阵" }));
+    expect(screen.getByRole("link", { name: url })).toBeInTheDocument();
+    fireEvent.click(sidebarButton(/来源未知/));
+    expect(screen.queryByRole("link", { name: url })).not.toBeInTheDocument();
+    fireEvent.click(sidebarButton(/heydamir/));
+    fireEvent.click(sidebarButton(/全部来源/));
+    expect(screen.queryByRole("link", { name: url })).not.toBeInTheDocument();
+  });
+
   it("filters by source, agent and status, with an independent no-results state", async () => {
     mockCommands(sampleSnapshot());
     renderApp();

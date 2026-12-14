@@ -284,6 +284,11 @@ export interface DetachResult {
   unattached: boolean;
 }
 
+export interface SkillSourceLink {
+  platform: string;
+  url: string;
+}
+
 export interface InventorySkill {
   /**
    * Scope-composite identity. Global ids are the plain name; project ids are
@@ -294,6 +299,7 @@ export interface InventorySkill {
   description: string | null;
   source: string | null;
   sourceType?: string | null;
+  sourceLink?: SkillSourceLink | null;
   sourceVersion?: string | null;
   management: ManagementState;
   updatedAt: string | null;

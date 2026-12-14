@@ -95,6 +95,7 @@ export const app = {
   list: {
     summarySkills: "{{num}} skills",
     summarySources: "{{num}} sources",
+    openSourceFailed: "Could not open the source link.",
     summaryUpdatable: "{{num}} updatable",
     summaryAnomalies: "{{num}} anomalies",
     aria: "Skill list",

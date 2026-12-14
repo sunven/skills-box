@@ -76,6 +76,47 @@ pub struct AgentAttachment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SkillSourceLink {
+    pub platform: &'static str,
+    pub url: String,
+}
+
+impl SkillSourceLink {
+    /// Use the installation's public page, never an unchecked clone URL from a lock.
+    pub(crate) fn from_entry(entry: &LockEntry) -> Option<Self> {
+        use crate::marketplace::{Coordinate, MarketplaceSource};
+
+        if let Some(market) = MarketplaceSource::from_key(&entry.source_type) {
+            let coordinate = Coordinate::from_canonical_for(market, &entry.source).ok()?;
+            return Some(Self {
+                platform: market.label(),
+                url: coordinate.url(),
+            });
+        }
+        if entry.source_type == "skillhub-pack" {
+            crate::expert_packs::validate_slug(&entry.source).ok()?;
+            return Some(Self {
+                platform: MarketplaceSource::Skillhub.label(),
+                url: crate::expert_packs::url(&entry.source),
+            });
+        }
+        let source = crate::update_target::resolve_source(entry).ok()?;
+        if entry.source_type.eq_ignore_ascii_case("github") {
+            return Some(Self {
+                platform: "GitHub",
+                url: format!("https://github.com/{source}"),
+            });
+        }
+        let gitlab = entry.source_type.eq_ignore_ascii_case("gitlab")
+            || source.starts_with("https://gitlab.com/");
+        Some(Self {
+            platform: if gitlab { "GitLab" } else { "Git" },
+            url: source.strip_suffix(".git").unwrap_or(&source).to_owned(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InventorySkill {
     /// Scope-composite identity. Global ids stay the plain skill name; project
@@ -85,6 +126,7 @@ pub struct InventorySkill {
     pub description: Option<String>,
     pub source: Option<String>,
     pub source_type: Option<String>,
+    pub source_link: Option<SkillSourceLink>,
     pub source_version: Option<String>,
     pub management: ManagementState,
     pub updated_at: Option<String>,
@@ -867,6 +909,29 @@ mod tests {
     }
 
     #[test]
+    fn source_links_follow_the_resolved_repository_and_ignore_unusable_urls() {
+        let fixture = Fixture::new();
+        fixture.canonical_skill("alpha", "managed");
+        let link = |url: &str| {
+            let mut entry = lock_entry("alpha");
+            entry["sourceType"] = "gitlab".into();
+            entry["sourceUrl"] = url.into();
+            fixture.write_lock_entries([("alpha".to_string(), entry)].into_iter().collect());
+            skill(&fixture.read(), "alpha").source_link.clone()
+        };
+        assert_eq!(
+            link("https://git.example.org/Team/Tools/Skills.git"),
+            Some(SkillSourceLink {
+                platform: "GitLab",
+                url: "https://git.example.org/Team/Tools/Skills".into(),
+            })
+        );
+        for url in ["https://user@git.example.org/team/tools", "file:///tmp/repo"] {
+            assert_eq!(link(url), None);
+        }
+    }
+
+    #[test]
     fn normalized_copy_only_names_resolve_to_the_original_lock_entry() {
         let fixture = Fixture::new();
         fixture.write_lock(&["My Skill"]);
@@ -991,6 +1056,13 @@ mod tests {
         let alpha = skill(&snapshot, "alpha");
         assert_eq!(alpha.management, ManagementState::Managed);
         assert_eq!(alpha.source.as_deref(), Some("acme/alpha"));
+        assert_eq!(
+            alpha.source_link,
+            Some(SkillSourceLink {
+                platform: "GitHub",
+                url: "https://github.com/acme/alpha".into(),
+            })
+        );
         assert_eq!(alpha.description.as_deref(), Some("managed alpha"));
         assert_eq!(
             alpha.updated_at.as_deref(),
@@ -1036,6 +1108,7 @@ mod tests {
         let gamma = skill(&snapshot, "gamma");
         assert_eq!(gamma.management, ManagementState::Unmanaged);
         assert!(gamma.source.is_none());
+        assert!(gamma.source_link.is_none());
         assert!(gamma.updated_at.is_none());
         assert_eq!(gamma.description.as_deref(), Some("unmanaged canonical"));
         assert_eq!(

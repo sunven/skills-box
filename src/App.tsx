@@ -704,6 +704,7 @@ function App() {
                   visibleSkills={view.visibleSkills}
                   anomalies={view.anomalies}
                   summary={view.listSummary}
+                  sourceLinks={view.sourceLinks}
                   availableDiscoveryCount={view.availableDiscoveryCount}
                   onOpenAvailableDiscoveries={() =>
                     setActivePage({

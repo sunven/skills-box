@@ -20,7 +20,7 @@ use crate::error::AppError;
 use crate::tr;
 use crate::inventory::{
     self, AgentAttachment, AgentDir, AnomalyGroup, AnomalySummary, AttachmentMode, Catalog,
-    InventorySkill, InventorySnapshot, ManagementState, frontmatter,
+    InventorySkill, InventorySnapshot, ManagementState, SkillSourceLink, frontmatter,
 };
 use crate::paths::AppPaths;
 use crate::project_path::{self, PathError};
@@ -526,6 +526,7 @@ fn build_view(
         description,
         source: lock_entry.as_ref().map(|entry| entry.source.clone()),
         source_type: lock_entry.as_ref().map(|entry| entry.source_type.clone()),
+        source_link: lock_entry.as_ref().and_then(SkillSourceLink::from_entry),
         reference: lock_entry
             .as_ref()
             .and_then(|entry| entry.reference.clone()),
@@ -604,6 +605,7 @@ struct SkillView {
     description: Option<String>,
     source: Option<String>,
     source_type: Option<String>,
+    source_link: Option<SkillSourceLink>,
     reference: Option<String>,
     skill_path: Option<String>,
     installed_at: Option<String>,
@@ -628,6 +630,7 @@ impl SkillView {
             description: self.description.clone(),
             source: self.source.clone(),
             source_type: self.source_type.clone(),
+            source_link: self.source_link.clone(),
             source_version: self
                 .source_type
                 .as_deref()
@@ -1095,10 +1098,24 @@ mod tests {
         };
         assert_eq!(skill("alpha").source_type.as_deref(), Some("clawhub"));
         assert_eq!(
+            skill("alpha").source_link,
+            Some(SkillSourceLink {
+                platform: "ClawHub",
+                url: "https://clawhub.ai/owner/skills/slug".into(),
+            })
+        );
+        assert_eq!(
             skill("alpha").source_version.as_deref(),
             Some("b4416dddac9b6a0cc5412136e6dbf8f07ffdb31c")
         );
         assert_eq!(skill("beta").source_type.as_deref(), Some("skillhub"));
+        assert_eq!(
+            skill("beta").source_link,
+            Some(SkillSourceLink {
+                platform: "SkillHub",
+                url: "https://skillhub.cn/skills/publisher/beta".into(),
+            })
+        );
         assert_eq!(skill("beta").source_version.as_deref(), Some("2.1.0"));
     }
 
