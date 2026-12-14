@@ -2,18 +2,88 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.12] - 2026-12-14
+
+### Bug Fixes
+
+- Address project skill copy review findings
+- Address skill update and publication audit findings
+- Align inventory controls and hide empty anomaly categories
+- Address repository audit findings
+- Restore hit testing for skill row action buttons
+
+### Documentation
+
+- Record fix-batch commit hash in i18n handoff
+- Record i18n batch pushed after bilingual verification
+- Record final frontend i18n migration in handoff
+- Record backend ClawHub batch in i18n handoff
+- Record backend batch 2 in i18n handoff
+- Record backend batch 3 in i18n handoff
+- Record backend batch 4 in i18n handoff
+- Record native-plugin batches in i18n handoff
+- Record backend batch 7 in i18n handoff
+- Record backend batch 8 in i18n handoff
+- Record backend batch 9 in i18n handoff
+- Add remaining backend inventory checklist to handoff
+- Record backend batch 10 in i18n handoff
+- Record completion of the backend migration
+
+### Features
+
+- Migrate heavy frontend components to i18n catalogs
+- Copy project skills to global
+
+### Miscellaneous Tasks
+
+- Fix batch from dual-axis review (view-model keys, catalog copy, {{num}}, *Keys renames)
+- Migrate remaining frontend copy to locale catalogs
+- **backend**: Translate the update pipeline
+- Ignore the local .workbuddy agent workspace
+
+### Refactor
+
+- Drop the runtime environment panel from the filter rail
+- Simplify and optimize backend and frontend internals
+
+### I18n
+
+- **backend**: Translate the ClawHub marketplace cluster
+- **backend**: Translate copy-to-project and MCP config copy
+- **backend**: Translate the Claude native-plugin host copy
+- **backend**: Translate the shared/codex host copy + key-existence guard
+- **backend**: Translate the native-plugin service surface
+- **backend**: Finish the native-plugin module copy
+- **backend**: Translate install and stale-records tasks
+- **backend**: Translate app-data cleanup and uninstall tasks
+- **backend**: Translate extra-agent config and attachment paths
+- **backend**: Translate batch planning and source validation
+- **backend**: Translate update changes and expert-pack execution
+- **backend**: Translate the independent MCP hosts and service
+- **backend**: Translate the marketplace module tail
+- **backend**: Translate task summaries, manager and batch execution
+- **backend**: Translate the expert-pack provider surface
+- **backend**: Translate the crate-root copy
+- **backend**: Finish the remaining backend copy
+
 ## [0.1.11] - 2026-12-08
 
 ### Bug Fixes
 
 - Avoid detecting agents from shared project skills
 - Stop offering the legacy Codex skills dir for new mounts
+- Ui
+
+### Documentation
+
+- Add i18n handoff notes
 
 ### Features
 
 - Manage skills MCP and plugins by agent
 - Preview and pin single-skill update targets
 - Add mount matrix and skill auto-update
+- Add Chinese and English UI copy across the app
 
 ### Refactor
 
