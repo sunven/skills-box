@@ -232,7 +232,10 @@ mod tests {
             let expected = format!(
                 "{}npx -y skills@latest add 'owner/repo#release/v2'{} -s alpha -a claude-code -a universal -y --json",
                 if project {
-                    format!("cd {} && ", spec.cwd.display())
+                    format!(
+                        "cd {} && ",
+                        crate::cli::commands::shell_quote(&spec.cwd.to_string_lossy())
+                    )
                 } else {
                     String::new()
                 },
@@ -254,9 +257,10 @@ mod tests {
             &["alpha".into()],
             &["universal".into()],
         );
+        let expected_dir = tmp.path().join("O'Brien skills");
         assert!(display.starts_with(&format!(
-            "cd '{}/O'\\''Brien skills' && npx ",
-            tmp.path().display()
+            "cd {} && npx ",
+            crate::cli::commands::shell_quote(&expected_dir.to_string_lossy())
         )));
         assert!(!display.contains(" -g "));
     }

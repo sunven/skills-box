@@ -134,20 +134,28 @@ pub fn is_git_tree_hash(hash: &str) -> bool {
 mod tests {
     use std::collections::BTreeMap;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
     use crate::update::github::{RemoteTree, RemoteTreeEntry};
 
+    #[cfg(unix)]
     const ROOT: &str = "794d9f8160440397d6bb1132a68fa7e75b0ac4ed";
+    #[cfg(unix)]
     const SKILL_MD: &str = "882a458e7b47d67722f6aeccb51f16b1842f1a19";
+    #[cfg(unix)]
     const LINK: &str = "d69512cfc83b99237b23cf465aecb450d8df1a73";
+    #[cfg(unix)]
     const RUN_SH: &str = "1a2485251c33a70432394c93fb89330ef214bfc9";
+    #[cfg(unix)]
     const SUB_TREE: &str = "640ba63b141ba35b527fee65e78140148c8d0a5b";
+    #[cfg(unix)]
     const NOTE: &str = "ce013625030ba8dba906f756967f9e9ca394464a";
 
     /// Generated with `git add -A -f . && git write-tree` for:
     /// SKILL.md, link -> SKILL.md, run.sh (100755), sub/note.txt.
+    #[cfg(unix)]
     #[test]
     fn local_and_remote_adapters_agree_with_git() {
         let tmp = tempfile::tempdir().unwrap();

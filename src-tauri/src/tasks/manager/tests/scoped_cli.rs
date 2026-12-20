@@ -28,7 +28,7 @@ impl Fixture {
         fs::write(global_canonical.join("SKILL.md"), GLOBAL_CONTENT).unwrap();
         let global_agent_dir = paths.home().join(".qoder/skills");
         fs::create_dir_all(&global_agent_dir).unwrap();
-        std::os::unix::fs::symlink(&global_canonical, global_agent_dir.join("find-skills"))
+        crate::fsutil::test_symlink(&global_canonical, global_agent_dir.join("find-skills"))
             .unwrap();
         write_pre_lock(&paths, &["find-skills"]);
         let global_lock = fs::read(paths.lock_path()).unwrap();
@@ -54,7 +54,7 @@ impl Fixture {
                 let canonical = written_root.join(".agents/skills/find-skills");
                 fs::create_dir_all(&canonical).unwrap();
                 fs::write(canonical.join("SKILL.md"), PROJECT_CONTENT).unwrap();
-                std::os::unix::fs::symlink(
+                crate::fsutil::test_symlink(
                     &canonical,
                     written_root.join(".qoder/skills/find-skills"),
                 )
@@ -128,8 +128,8 @@ impl Fixture {
         );
         assert_eq!(fs::read(self.paths.lock_path()).unwrap(), self.global_lock);
         assert_eq!(
-            fs::canonicalize(self.paths.home().join(".qoder/skills/find-skills")).unwrap(),
-            fs::canonicalize(self.paths.canonical_skills_dir().join("find-skills")).unwrap()
+            crate::fsutil::canonicalize(self.paths.home().join(".qoder/skills/find-skills")).unwrap(),
+            crate::fsutil::canonicalize(self.paths.canonical_skills_dir().join("find-skills")).unwrap()
         );
         assert_eq!(
             BaselineStore::new(&self.paths).load("find-skills").unwrap(),
@@ -217,7 +217,7 @@ async fn project_install_command_verification_backup_and_baseline_share_scope() 
         PROJECT_CONTENT
     );
     assert_eq!(
-        fs::canonicalize(fixture.root.join(".qoder/skills/find-skills")).unwrap(),
+        crate::fsutil::canonicalize(fixture.root.join(".qoder/skills/find-skills")).unwrap(),
         canonical
     );
     let baseline = BaselineStore::for_scope(&fixture.paths, &fixture.scope)

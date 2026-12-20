@@ -372,11 +372,23 @@ fn project(
         rt.root.join("managed-settings.json"),
     )?);
     if !rt.isolated {
+        #[cfg(target_os = "macos")]
         layers.push(read_layer(
             "managed",
             None,
             PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json"),
         )?);
+        #[cfg(target_os = "windows")]
+        {
+            let program_data = std::env::var_os("ProgramData")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+            layers.push(read_layer(
+                "managed",
+                None,
+                program_data.join("ClaudeCode").join("managed-settings.json"),
+            )?);
+        }
     }
     // Preserve declarations without a cache and enabled settings without an
     // installation. Missing native content must not look like empty state.

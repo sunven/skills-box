@@ -6,9 +6,8 @@
 //! must never block or fail the operation, so callers ignore the returned
 //! error.
 
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -128,12 +127,7 @@ impl OperationLog {
         }
         rotate(&self.path, serialized.len() as u64 + 1)
             .map_err(|e| log_write_failed(&self.path, e))?;
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.path)
+        let mut file = crate::fsutil::open_no_follow_append(&self.path)
             .map_err(|error| log_write_failed(&self.path, error))?;
         file.write_all(serialized.as_bytes())
             .and_then(|_| file.write_all(b"\n"))
@@ -161,10 +155,7 @@ fn rotate(path: &Path, incoming: u64) -> std::io::Result<()> {
     // Existing unbounded files predate rotation. Keep only the newest whole
     // records that fit one segment before admitting that file into rotation.
     if length > MAX_LOG_BYTES {
-        let mut source = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)?;
+        let mut source = crate::fsutil::open_no_follow_read(path)?;
         source.seek(SeekFrom::End(-(MAX_LOG_BYTES as i64)))?;
         let mut tail = Vec::new();
         source.take(MAX_LOG_BYTES).read_to_end(&mut tail)?;
@@ -375,7 +366,7 @@ mod tests {
             b"{\"recent\":true}\n"
         );
         for i in 0..7 {
-            let file = OpenOptions::new().write(true).open(&path).unwrap();
+            let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
             file.set_len(MAX_LOG_BYTES).unwrap();
             log.append(&entry(&format!("new-{i}"), None)).unwrap();
         }
@@ -401,7 +392,7 @@ mod tests {
         fs::write(outside.join(OPERATIONS_LOG_FILE), b"keep").unwrap();
         let paths = AppPaths::new(tmp.path().join("home"), tmp.path().join("app"));
         fs::create_dir_all(paths.app_data()).unwrap();
-        std::os::unix::fs::symlink(&outside, paths.logs_dir()).unwrap();
+        crate::fsutil::create_dir_link(&outside, &paths.logs_dir()).unwrap();
         assert!(
             OperationLog::new(&paths)
                 .append(&entry("new", None))

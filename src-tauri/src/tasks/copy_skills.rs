@@ -470,7 +470,7 @@ fn agent_copy_exists(catalog: &inventory::Catalog, name: &str, directory: &str) 
 }
 
 fn ensure_inside(layout: &ScopeLayout, path: &Path) -> Result<PathBuf, AppError> {
-    let physical_root = fs::canonicalize(&layout.root)
+    let physical_root = crate::fsutil::canonicalize(&layout.root)
         .map_err(|error| AppError::path_invalid(error.to_string()))?;
     let facts = project_path::lexical(&layout.root, path)
         .and_then(|_| project_path::resolve(path, &physical_root, Existence::AllowMissing))
@@ -522,17 +522,10 @@ fn ensure_lock_path(layout: &ScopeLayout) -> Result<PathBuf, AppError> {
 }
 
 fn identity(path: &Path) -> Result<String, AppError> {
-    let physical =
-        fs::canonicalize(path).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
-    #[cfg(unix)]
-    let file_identity = {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = fs::symlink_metadata(path)
-            .map_err(|e| AppError::batch_target_changed(e.to_string()))?;
-        (metadata.dev(), metadata.ino())
-    };
-    #[cfg(not(unix))]
-    let file_identity = ();
+    let physical = crate::fsutil::canonicalize(path)
+        .map_err(|e| AppError::batch_target_changed(e.to_string()))?;
+    let file_identity = crate::fsutil::file_id(path)
+        .map_err(|e| AppError::batch_target_changed(e.to_string()))?;
     Ok(format!(
         "{path:?}|{physical:?}|{:?}|{file_identity:?}",
         fs::read_link(path).ok()
@@ -546,8 +539,7 @@ enum TreeCheck<'a> {
 }
 
 fn tree_fingerprint(root: &Path, check: TreeCheck<'_>) -> Result<String, AppError> {
-    let physical =
-        fs::canonicalize(root).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
+    let physical = crate::fsutil::canonicalize(root).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
     if !physical.is_dir() {
         return Err(AppError::batch_target_changed(tr!(
             "task.copy.skill_not_directory"
@@ -599,7 +591,7 @@ fn visit(
                     .is_some_and(|target| target.starts_with(base))
             };
             if link.is_absolute()
-                || !fs::canonicalize(path).is_ok_and(|resolved| resolved.starts_with(root))
+                || !crate::fsutil::canonicalize(path).is_ok_and(|resolved| resolved.starts_with(root))
                 || !stays_inside(root)
                 || (destination != root && !link_resolves_in_copy(root, destination, parent, &link))
             {

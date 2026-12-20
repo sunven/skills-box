@@ -884,7 +884,7 @@ mod tests {
     use crate::error::ErrorCode;
     use crate::inventory::AgentDir;
     use crate::lock::LockFile;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     fn global_layout(paths: &AppPaths, agents: &[AgentDir]) -> crate::scope_layout::ScopeLayout {
         crate::scope_layout::ScopeLayout::global(paths, agents.to_vec())
@@ -1104,7 +1104,7 @@ mod tests {
         // Gemini is universal-by-catalog and mounted as a real copy. It must
         // stay out of the explicit `-a` list and out of the copy-conversion
         // warning while still appearing in the backup manifest.
-        fs::remove_file(fixture.gemini.join("alpha")).unwrap();
+        crate::fsutil::remove_symlink(&fixture.gemini.join("alpha")).unwrap();
         fs::create_dir_all(fixture.gemini.join("alpha")).unwrap();
         fs::write(fixture.gemini.join("alpha/SKILL.md"), "# gemini copy\n").unwrap();
 
@@ -1134,7 +1134,7 @@ mod tests {
     #[test]
     fn detached_agents_are_not_reattached_and_no_attachment_means_universal_only() {
         let fixture = Fixture::new(&[("alpha", "acme/skills", None)]);
-        fs::remove_file(fixture.qoder.join("alpha")).unwrap();
+        crate::fsutil::remove_symlink(&fixture.qoder.join("alpha")).unwrap();
         fs::remove_dir_all(fixture.claude.join("alpha")).unwrap();
         let plan = plan(&fixture, &["alpha"]);
         let item = &plan.items[0];
@@ -2119,7 +2119,7 @@ mod project_update_tests {
         EventSink, TaskEvent, TaskManager, TaskManagerConfig, TaskOverall, TaskPhase,
         TaskSkillStatus,
     };
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
     use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -2188,7 +2188,7 @@ mod project_update_tests {
                 .to_string(),
             )
             .unwrap();
-            let root = fs::canonicalize(root).unwrap();
+            let root = crate::fsutil::canonicalize(root).unwrap();
             let project = Project {
                 id: uuid::Uuid::new_v4(),
                 root,
@@ -2425,16 +2425,16 @@ mod project_update_tests {
             "# alpha project v2\n"
         );
         assert_eq!(
-            fs::canonicalize(fixture.qoder.join("alpha")).unwrap(),
-            fs::canonicalize(&fixture.canonical).unwrap()
+            crate::fsutil::canonicalize(fixture.qoder.join("alpha")).unwrap(),
+            crate::fsutil::canonicalize(&fixture.canonical).unwrap()
         );
         assert_eq!(
-            fs::canonicalize(fixture.claude.join("alpha")).unwrap(),
-            fs::canonicalize(&fixture.canonical).unwrap()
+            crate::fsutil::canonicalize(fixture.claude.join("alpha")).unwrap(),
+            crate::fsutil::canonicalize(&fixture.canonical).unwrap()
         );
         assert_eq!(
-            fs::canonicalize(fixture.acme.join("alpha")).unwrap(),
-            fs::canonicalize(&fixture.canonical).unwrap(),
+            crate::fsutil::canonicalize(fixture.acme.join("alpha")).unwrap(),
+            crate::fsutil::canonicalize(&fixture.canonical).unwrap(),
             "extra link is recreated against the canonical folder"
         );
         assert!(!fixture.windsurf.join("alpha").exists());

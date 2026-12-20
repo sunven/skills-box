@@ -217,8 +217,7 @@ mod tests {
         fs::create_dir_all(paths.canonical_skills_dir()).unwrap();
         fs::create_dir_all(&agent.skills_dir).unwrap();
         fs::write(paths.canonical_skills_dir().join("my-skill"), "local file").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink("missing", agent.skills_dir.join("other-skill")).unwrap();
+        crate::fsutil::test_symlink("missing", agent.skills_dir.join("other-skill")).unwrap();
         let layout = ScopeLayout::global(&paths, vec![agent]);
         let conflicts =
             super::find_conflicts(&paths, &layout, &["My Skill".into(), "Other Skill".into()])

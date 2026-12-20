@@ -25,6 +25,7 @@ fn spec() -> CommandSpec {
     spec
 }
 
+#[cfg(unix)]
 #[test]
 fn quoted_command_round_trips_through_a_shell_without_expanding_arguments() {
     let tmp = tempfile::tempdir().unwrap();

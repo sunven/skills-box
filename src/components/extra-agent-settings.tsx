@@ -20,6 +20,15 @@ interface ExtraAgentSettingsProps {
   onChanged: () => void;
 }
 
+function isAbsoluteSkillsDir(trimmed: string): boolean {
+  return (
+    trimmed.startsWith("~/") ||
+    trimmed.startsWith("~\\") ||
+    trimmed.startsWith("/") ||
+    /^[A-Za-z]:[\\/]/.test(trimmed)
+  );
+}
+
 /**
  * Client-side mirror of the backend's project-directory rules. An empty value
  * means "unconfigured"; anything else must be relative, traversal-free and not
@@ -28,14 +37,14 @@ interface ExtraAgentSettingsProps {
 function validateProjectSkillsDir(raw: string): AppError | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith("/")) {
+  if (trimmed.startsWith("/") || trimmed.startsWith("\\") || /^[A-Za-z]:/.test(trimmed)) {
     return {
       message: i18n.t("extraAgent.validation.relative", { ns: "settings" }),
       hint: i18n.t("extraAgent.validation.relativeHint", { ns: "settings" }),
       retryable: false,
     };
   }
-  if (trimmed.split("/").includes("..")) {
+  if (trimmed.split(/[\\/]/).includes("..")) {
     return {
       message: i18n.t("extraAgent.validation.traversal", { ns: "settings" }),
       hint: i18n.t("extraAgent.validation.traversalHint", { ns: "settings" }),
@@ -43,7 +52,7 @@ function validateProjectSkillsDir(raw: string): AppError | null {
     };
   }
   const normalized = trimmed
-    .split("/")
+    .split(/[\\/]/)
     .filter((part) => part && part !== ".")
     .join("/");
   if (!normalized) {
@@ -151,7 +160,7 @@ export function ExtraAgentSettings({
       setAddError(fallbackError(t("extraAgent.validation.name")));
       return;
     }
-    if (!trimmedDir.startsWith("~/") && !trimmedDir.startsWith("/")) {
+    if (!isAbsoluteSkillsDir(trimmedDir)) {
       setAddError({
         message: t("extraAgent.validation.dir"),
         hint: t("extraAgent.validation.dirHint"),

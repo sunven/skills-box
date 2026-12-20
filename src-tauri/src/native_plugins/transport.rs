@@ -39,35 +39,70 @@ impl Runtime {
             home.join(".local/bin"),
             home.join(".npm-global/bin"),
             home.join(".volta/bin"),
+        ]);
+        #[cfg(not(windows))]
+        dirs.extend([
             PathBuf::from("/opt/homebrew/bin"),
             PathBuf::from("/usr/local/bin"),
             PathBuf::from("/usr/bin"),
             PathBuf::from("/bin"),
         ]);
-        let mut executable = dirs
-            .iter()
-            .map(|p| p.join(host.command()))
-            .find(|p| executable_file(p));
+        #[cfg(windows)]
+        {
+            if let Some(appdata) = std::env::var_os("APPDATA") {
+                dirs.push(PathBuf::from(appdata).join("npm"));
+            }
+            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+                let local = PathBuf::from(local);
+                dirs.push(local.join("Volta").join("bin"));
+                dirs.push(local.join("Programs").join("claude-code"));
+            }
+            dirs.push(home.join("scoop").join("shims"));
+        }
+        #[allow(unused_mut)]
+        let mut executable = find_host_executable(&dirs, host.command());
+        #[cfg(unix)]
         if executable.is_none() {
             let shell = crate::env::login_shell_from(std::env::var("SHELL").ok().as_deref());
             dirs.extend(read_login_shell_paths(
                 &shell,
                 crate::timeouts::PROBE_TIMEOUT,
             )?);
-            executable = dirs
-                .iter()
-                .map(|p| p.join(host.command()))
-                .find(|p| executable_file(p));
+            executable = find_host_executable(&dirs, host.command());
         }
         let executable = executable
             .ok_or_else(|| tr!("transport.cli_not_found", command = host.command()))?;
-        let executable =
-            fs::canonicalize(executable).map_err(|e| tr!("transport.cli_path_resolve_failed", error = e))?;
+        let executable = crate::fsutil::canonicalize(&executable)
+            .map_err(|e| tr!("transport.cli_path_resolve_failed", error = e))?;
         let mut env = BTreeMap::new();
         // Host CLIs must never inherit the app's environment: it carries the
         // saved GitHub token, the SSH agent socket, proxies and NODE_OPTIONS.
         // Forward only identity and locale so they find files and render text.
         for key in ["USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"] {
+            if let Some(value) = std::env::var(key).ok().filter(|v| !v.trim().is_empty()) {
+                env.insert(key.to_string(), value);
+            }
+        }
+        #[cfg(windows)]
+        for key in [
+            "SYSTEMROOT",
+            "WINDIR",
+            "COMSPEC",
+            "PATHEXT",
+            "SYSTEMDRIVE",
+            "TEMP",
+            "TMP",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "COMMONPROGRAMFILES",
+            "PROGRAMDATA",
+            "OS",
+            "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS",
+            "USERNAME",
+        ] {
             if let Some(value) = std::env::var(key).ok().filter(|v| !v.trim().is_empty()) {
                 env.insert(key.to_string(), value);
             }
@@ -79,12 +114,22 @@ impl Runtime {
                 .to_string_lossy()
                 .into(),
         );
+        let cwd = if cfg!(windows) {
+            let cli_cwd = paths.cli_cwd();
+            if cli_cwd.is_dir() {
+                cli_cwd
+            } else {
+                home.clone()
+            }
+        } else {
+            PathBuf::from("/")
+        };
         Ok(Self {
             host,
             home,
             root,
             executable,
-            cwd: PathBuf::from("/"),
+            cwd,
             env,
             isolated: false,
         })
@@ -113,6 +158,10 @@ impl Runtime {
             .env("SSH_ASKPASS_REQUIRE", "never")
             .env("DISABLE_AUTOUPDATER", "1")
             .stdin(Stdio::null());
+        #[cfg(windows)]
+        {
+            c.env("USERPROFILE", &self.home);
+        }
         if self.host == Host::Claude
             && !self.isolated
             && same_path(&self.root, &self.home.join(".claude"))
@@ -198,6 +247,7 @@ impl Runtime {
         result
     }
     pub fn mcp_status(&self, name: &str, cancel: &AtomicBool) -> Result<Value, String> {
+        #[allow(unused_mut)]
         let mut command = self.command(&["app-server".into()]);
         #[cfg(unix)]
         {
@@ -239,6 +289,7 @@ impl Runtime {
     /// MCP checks and interactive authorization are explicitly cancellable.
     /// The caller keeps the mutation guard until this child is reaped.
     pub fn run_mcp(&self, args: &[String], cancel: &AtomicBool) -> Result<(bool, String), String> {
+        #[allow(unused_mut)]
         let mut command = self.command(args);
         if self.host == Host::Claude && args.iter().any(|arg| arg == "login") {
             return run_mcp_terminal(command, cancel);
@@ -270,6 +321,7 @@ impl Runtime {
 }
 /// Claude's native OAuth command requires a TTY even when browser callbacks are
 /// used. The terminal is private to this worker and reaped before releasing it.
+#[cfg(unix)]
 fn run_mcp_terminal(mut command: Command, cancel: &AtomicBool) -> Result<(bool, String), String> {
     use std::os::{
         fd::{AsRawFd, FromRawFd},
@@ -334,7 +386,11 @@ fn run_mcp_terminal(mut command: Command, cancel: &AtomicBool) -> Result<(bool, 
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[cfg(unix)]
 struct TerminalChild(Child);
+
+#[cfg(unix)]
 impl Drop for TerminalChild {
     fn drop(&mut self) {
         // The child has its own session and process group.
@@ -346,6 +402,59 @@ impl Drop for TerminalChild {
     }
 }
 
+#[cfg(not(unix))]
+fn run_mcp_terminal(command: Command, cancel: &AtomicBool) -> Result<(bool, String), String> {
+    let mut process = Process::start(command, false)?;
+    let start = Instant::now();
+    let result = (|| {
+        loop {
+            if let Some(status) = process.child.try_wait().map_err(|e| e.to_string())? {
+                let stdout = read(&mut process.stdout)?;
+                let stderr = read(&mut process.stderr)?;
+                let combined = if stderr.is_empty() {
+                    stdout
+                } else if stdout.is_empty() {
+                    stderr
+                } else {
+                    format!("{stdout}\n{stderr}")
+                };
+                return Ok((status.success(), combined));
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return Err(tr!("transport.cancelled").into());
+            }
+            if start.elapsed() > Duration::from_secs(300) {
+                return Err(tr!("transport.auth_wait_timeout").into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    })();
+    process.stop_group();
+    result
+}
+
+fn find_host_executable(dirs: &[PathBuf], command: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let candidates = [
+            format!("{command}.exe"),
+            format!("{command}.cmd"),
+            format!("{command}.bat"),
+            command.to_string(),
+        ];
+        dirs.iter()
+            .flat_map(|dir| candidates.iter().map(move |name| dir.join(name)))
+            .find(|p| executable_file(p))
+    }
+    #[cfg(not(windows))]
+    {
+        dirs.iter()
+            .map(|p| p.join(command))
+            .find(|p| executable_file(p))
+    }
+}
+
+#[cfg(unix)]
 fn read_login_shell_paths(shell: &Path, timeout: Duration) -> Result<Vec<PathBuf>, String> {
     let mut command = Command::new(shell);
     command
@@ -409,6 +518,8 @@ struct Process {
     child: Child,
     stdout: fs::File,
     stderr: fs::File,
+    #[cfg(windows)]
+    job: Option<crate::process::win_job::JobHandle>,
 }
 impl Process {
     fn start(mut command: Command, input: bool) -> Result<Self, String> {
@@ -420,12 +531,27 @@ impl Process {
         if input {
             command.stdin(Stdio::piped());
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+        #[cfg(windows)]
+        let job = crate::process::win_job::JobHandle::new().ok();
+        let child = command
+            .spawn()
+            .map_err(|e| tr!("transport.cli_run_failed", error = e))?;
+        #[cfg(windows)]
+        if let Some(job) = &job {
+            let _ = job.assign_pid(child.id());
+        }
         Ok(Self {
-            child: command
-                .spawn()
-                .map_err(|e| tr!("transport.cli_run_failed", error = e))?,
+            child,
             stdout,
             stderr,
+            #[cfg(windows)]
+            job,
         })
     }
     fn send(&mut self, v: Value) -> Result<(), String> {
@@ -439,6 +565,10 @@ impl Process {
         #[cfg(unix)]
         unsafe {
             libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
         }
         let _ = self.child.kill();
         let _ = self.child.wait();

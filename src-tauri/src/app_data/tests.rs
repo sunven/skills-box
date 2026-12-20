@@ -4,7 +4,7 @@ use crate::{
     settings::SettingsService,
     tasks::{TaskAction, TaskOverall, TaskResult, TaskSkillResult, TaskSkillStatus},
 };
-use std::os::unix::fs::symlink;
+use crate::fsutil::test_symlink as symlink;
 
 fn fixture() -> (tempfile::TempDir, AppPaths, DataService) {
     let tmp = tempfile::tempdir().unwrap();
@@ -215,7 +215,7 @@ fn symbolic_links_are_not_followed_for_statistics_or_deletion() {
             )
             .is_err()
     );
-    fs::remove_file(paths.cache_dir().join("archives")).unwrap();
+    crate::fsutil::remove_symlink(&paths.cache_dir().join("archives")).unwrap();
     fs::create_dir(paths.cache_dir().join("archives")).unwrap();
     symlink(&outside, paths.cache_dir().join("archives/link")).unwrap();
     let preview = service

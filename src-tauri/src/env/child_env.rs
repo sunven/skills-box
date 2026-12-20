@@ -25,6 +25,28 @@ const FORWARDED_VARS: &[&str] = &[
     "SARVAM_HOME",
 ];
 
+#[cfg(windows)]
+const WINDOWS_FORWARDED_VARS: &[&str] = &[
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATHEXT",
+    "SYSTEMDRIVE",
+    "TEMP",
+    "TMP",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "PROGRAMDATA",
+    "OS",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "USERNAME",
+];
+
+#[cfg(not(windows))]
 const BASE_PATH_DIRS: &[&str] = &[
     "/opt/homebrew/bin",
     "/usr/local/bin",
@@ -41,21 +63,53 @@ pub struct ChildEnvParams<'a> {
     pub parent: &'a BTreeMap<String, String>,
 }
 
+fn lookup_parent<'a>(parent: &'a BTreeMap<String, String>, key: &str) -> Option<&'a String> {
+    if let Some(value) = parent.get(key) {
+        return Some(value);
+    }
+    #[cfg(windows)]
+    {
+        parent
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(key))
+            .map(|(_, v)| v)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 pub fn build_child_env(params: ChildEnvParams<'_>) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
 
-    env.insert(
-        "HOME".to_string(),
-        params.home.to_string_lossy().into_owned(),
-    );
+    let home_str = params.home.to_string_lossy().into_owned();
+    env.insert("HOME".to_string(), home_str.clone());
+    #[cfg(windows)]
+    {
+        env.insert("USERPROFILE".to_string(), home_str);
+    }
 
     for key in FORWARDED_VARS {
-        if let Some(value) = params
-            .parent
-            .get(*key)
+        if let Some(value) = lookup_parent(params.parent, key)
             .filter(|value| !value.trim().is_empty())
         {
             env.insert((*key).to_string(), value.clone());
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        for key in WINDOWS_FORWARDED_VARS {
+            if let Some(value) = lookup_parent(params.parent, key)
+                .filter(|value| !value.trim().is_empty())
+            {
+                env.insert((*key).to_string(), value.clone());
+            } else if let Ok(value) = std::env::var(key)
+                && !value.trim().is_empty()
+            {
+                env.insert((*key).to_string(), value);
+            }
         }
     }
 
@@ -92,19 +146,50 @@ pub fn build_path(node_dir: Option<&Path>, git_dir: Option<&Path>) -> String {
     if let Some(git_dir) = git_dir {
         dirs.push(git_dir.to_path_buf());
     }
-    for dir in BASE_PATH_DIRS {
-        dirs.push(PathBuf::from(dir));
+    #[cfg(not(windows))]
+    {
+        for dir in BASE_PATH_DIRS {
+            dirs.push(PathBuf::from(dir));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let system_root = std::env::var_os("SystemRoot")
+            .or_else(|| std::env::var_os("WINDIR"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        dirs.push(system_root.join("System32"));
+        dirs.push(system_root.clone());
+        dirs.push(system_root.join(r"System32\Wbem"));
+        dirs.push(system_root.join(r"System32\WindowsPowerShell\v1.0"));
     }
 
     let mut seen = std::collections::HashSet::new();
-    let mut rendered = Vec::new();
+    let mut deduped = Vec::new();
     for dir in dirs {
-        let key = dir.to_string_lossy().into_owned();
-        if seen.insert(key.clone()) {
-            rendered.push(key);
+        let key = {
+            #[cfg(windows)]
+            {
+                dir.to_string_lossy().to_ascii_lowercase()
+            }
+            #[cfg(not(windows))]
+            {
+                dir.to_string_lossy().into_owned()
+            }
+        };
+        if seen.insert(key) {
+            deduped.push(dir);
         }
     }
-    rendered.join(":")
+    std::env::join_paths(&deduped)
+        .map(|joined| joined.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| {
+            deduped
+                .iter()
+                .map(|d| d.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(if cfg!(windows) { ";" } else { ":" })
+        })
 }
 
 #[cfg(test)]
@@ -191,19 +276,32 @@ mod tests {
     #[test]
     fn node_dir_leads_path_for_npx_shebang_and_npm_exec() {
         let parent = parent_env();
+        #[cfg(unix)]
+        let (node_dir, git_dir, expected_sys) = (
+            "/Users/tester/.nvm/versions/node/v24.15.0/bin",
+            "/usr/bin",
+            "/opt/homebrew/bin",
+        );
+        #[cfg(windows)]
+        let (node_dir, git_dir, expected_sys) = (
+            r"C:\Users\tester\.volta\bin",
+            r"C:\Program Files\Git\cmd",
+            r"System32",
+        );
         let env = build_child_env(ChildEnvParams {
             home: Path::new("/Users/tester"),
-            node_dir: Some(Path::new("/Users/tester/.nvm/versions/node/v24.15.0/bin")),
-            git_dir: Some(Path::new("/usr/bin")),
+            node_dir: Some(Path::new(node_dir)),
+            git_dir: Some(Path::new(git_dir)),
             parent: &parent,
         });
         let path = &env["PATH"];
-        assert!(path.starts_with("/Users/tester/.nvm/versions/node/v24.15.0/bin:"));
-        assert!(path.contains("/usr/bin"));
-        assert!(path.contains("/opt/homebrew/bin"));
-        let parts = path.split(':').collect::<Vec<_>>();
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        assert!(path.starts_with(&format!("{node_dir}{sep}")), "{path}");
+        assert!(path.contains(git_dir), "{path}");
+        assert!(path.contains(expected_sys), "{path}");
+        let parts = path.split(sep).collect::<Vec<_>>();
         assert_eq!(
-            parts.iter().filter(|part| **part == "/usr/bin").count(),
+            parts.iter().filter(|part| **part == git_dir).count(),
             1,
             "PATH entries must be de-duplicated"
         );

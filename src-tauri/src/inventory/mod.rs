@@ -763,7 +763,7 @@ fn read_entries(
 }
 
 pub(crate) fn same_dir(left: &Path, right: &Path) -> bool {
-    match (fs::canonicalize(left), fs::canonicalize(right)) {
+    match (crate::fsutil::canonicalize(left), crate::fsutil::canonicalize(right)) {
         (Ok(left), Ok(right)) => left == right,
         _ => left == right,
     }
@@ -785,7 +785,7 @@ fn expand_tilde(raw: &str, home: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use crate::error::ErrorCode;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     struct Fixture {
         _tmp: tempfile::TempDir,
@@ -1042,7 +1042,7 @@ mod tests {
         // Managed skill with one dangling link.
         let epsilon = fixture.canonical_skill("epsilon", "broken link");
         fixture.link(&fixture.claude, "epsilon", &epsilon);
-        fs::remove_file(fixture.claude.join("epsilon")).unwrap();
+        crate::fsutil::remove_symlink(&fixture.claude.join("epsilon")).unwrap();
         symlink(
             fixture.claude.join("missing-target"),
             fixture.claude.join("epsilon"),
@@ -1354,6 +1354,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn unreadable_skill_md_degrades_only_that_row() {
         use std::os::unix::fs::PermissionsExt;
@@ -1390,6 +1391,7 @@ mod tests {
         assert!(beta.warnings.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn unreadable_agent_dir_degrades_to_a_warning_and_other_rows_survive() {
         use std::os::unix::fs::PermissionsExt;

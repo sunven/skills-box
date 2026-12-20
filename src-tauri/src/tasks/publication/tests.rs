@@ -55,7 +55,7 @@ impl Fixture {
 
     fn scoped(project: bool) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -223,13 +223,13 @@ fn update_rejects_changed_records_content_attachments_and_physical_paths() {
                 }
                 "content" => fs::write(canonical.join("notes.txt"), "local edit").unwrap(),
                 "attachment" => {
-                    fs::remove_file(&attachment).unwrap();
+                    crate::fsutil::remove_symlink(&attachment).unwrap();
                     crate::backup::copy_tree(&canonical, &attachment).unwrap();
                 }
                 "canonical" => {
                     let moved = plan.layout.canonical_dir.join("moved");
                     fs::rename(&canonical, &moved).unwrap();
-                    std::os::unix::fs::symlink(&moved, &canonical).unwrap();
+                    crate::fsutil::test_symlink(&moved, &canonical).unwrap();
                 }
                 _ => unreachable!(),
             }
@@ -409,7 +409,7 @@ fn install_rejects_redirected_canonical_and_agent_directories() {
             if directory.exists() {
                 fs::remove_dir(&directory).unwrap();
             }
-            std::os::unix::fs::symlink(&destination, &directory).unwrap();
+            crate::fsutil::test_symlink(&destination, &directory).unwrap();
             assert_eq!(
                 fixture.check().unwrap_err().code,
                 if canonical && project {

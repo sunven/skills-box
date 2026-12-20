@@ -20,7 +20,7 @@ struct Fixture {
 impl Fixture {
     fn new(project: bool) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -86,7 +86,7 @@ impl Fixture {
         }
     }
     fn downloaded(&self, plan: &Plan) -> ExecOutput {
-        let root = fs::canonicalize(plan.stage.path())
+        let root = crate::fsutil::canonicalize(plan.stage.path())
             .unwrap()
             .join(plan.publication.coordinate.canonical());
         fs::create_dir_all(&root).unwrap();
@@ -125,6 +125,7 @@ impl Fixture {
         plan
     }
 }
+#[cfg(unix)]
 #[test]
 fn update_restores_the_previous_folder_when_record_save_fails() {
     use std::os::unix::fs::PermissionsExt;
@@ -265,6 +266,7 @@ async fn marketplace_install_is_managed_scoped_and_preserves_confirmed_version_w
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn publication_baseline_and_attachment_failures_preserve_results_and_backups() {
     use std::os::unix::fs::PermissionsExt;
@@ -427,6 +429,7 @@ async fn publication_baseline_and_attachment_failures_preserve_results_and_backu
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn publication_record_failure_stops_before_baseline_and_attachments() {
     use std::os::unix::fs::PermissionsExt;
@@ -623,14 +626,14 @@ fn marketplace_rejects_forged_success_wrong_content_and_symlink_packages_before_
     for failure in ["coordinate", "content", "symlink", "requested-version"] {
         let f = Fixture::new(false);
         let mut output = f.downloaded(&f.plan);
-        let root = fs::canonicalize(f.plan.stage.path())
+        let root = crate::fsutil::canonicalize(f.plan.stage.path())
             .unwrap()
             .join(f.plan.publication.coordinate.canonical());
         match failure {
             "coordinate" => output.stdout = output.stdout.replace("@publisher/public-slug", "@other/public-slug"),
             "content" => fs::write(root.join("SKILL.md"), "---\nname: renamed\n---\n").unwrap(),
             "requested-version" => fs::write(f.plan.stage.path().join(".skills_store_lock.json"), r#"{"skills":{"@publisher/public-slug":{"zip_url":"https://api.skillhub.cn/api/v1/download?slug=public-slug&namespace=publisher&version=latest"}}}"#).unwrap(),
-            _ => std::os::unix::fs::symlink("/tmp", root.join("escape")).unwrap(),
+            _ => crate::fsutil::test_symlink("/tmp", root.join("escape")).unwrap(),
         }
         assert!(publish(&f.paths, &f.plan, &output).result.is_err());
         assert!(
@@ -672,7 +675,7 @@ fn marketplace_record_changes_invalidate_inventory_and_stale_cleanup_never_write
             .as_deref(),
         Some("2.0.0-longer")
     );
-    fs::remove_file(f.plan.publication.targets[0].skills_dir.join(f.plan.name())).unwrap();
+    crate::fsutil::remove_symlink(&f.plan.publication.targets[0].skills_dir.join(f.plan.name())).unwrap();
     fs::remove_dir_all(f.plan.publication.layout.canonical_dir.join(f.plan.name())).unwrap();
     let stale = crate::tasks::stale_records::list(&f.paths, &f.plan.publication.layout).unwrap();
     assert!(stale[0].clean_reason.is_none(), "{:?}", stale);
@@ -747,7 +750,7 @@ fn removed_or_redirected_marketplace_stage_returns_a_changed_preview_error() {
             .code,
         crate::error::ErrorCode::CliCommandChanged
     );
-    std::os::unix::fs::symlink(f.paths.home(), f.plan.stage.path()).unwrap();
+    crate::fsutil::test_symlink(f.paths.home(), f.plan.stage.path()).unwrap();
     assert!(f.plan.check(&f.paths, &f.plan.publication.layout).is_err());
-    fs::remove_file(f.plan.stage.path()).unwrap();
+    crate::fsutil::remove_symlink(f.plan.stage.path()).unwrap();
 }

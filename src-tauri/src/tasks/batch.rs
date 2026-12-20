@@ -654,7 +654,7 @@ fn inspect_inner(
 
 fn ensure_readable(layout: &ScopeLayout, path: &Path) -> Result<(), AppError> {
     if layout.project.is_some() {
-        let root = fs::canonicalize(&layout.root)
+        let root = crate::fsutil::canonicalize(&layout.root)
             .map_err(|_| {
                 AppError::project_root_unavailable(
                     &tr!("task.copy.scope_project_label"),
@@ -662,7 +662,7 @@ fn ensure_readable(layout: &ScopeLayout, path: &Path) -> Result<(), AppError> {
                 )
             })?;
         let physical =
-            fs::canonicalize(path).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
+            crate::fsutil::canonicalize(path).map_err(|e| AppError::batch_target_changed(e.to_string()))?;
         if !physical.starts_with(root) {
             return Err(AppError::path_invalid(tr!("task.batch.target_outside")));
         }

@@ -54,10 +54,39 @@ pub fn isolated_runtime(rt: &Runtime, root: &std::path::Path) -> Result<Runtime,
         rt.env
             .get("PATH")
             .cloned()
-            .unwrap_or_else(|| "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin".into()),
+            .unwrap_or_else(|| crate::env::child_env::build_path(None, None)),
     );
+    #[cfg(windows)]
+    for key in [
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "PATHEXT",
+        "SYSTEMDRIVE",
+        "TEMP",
+        "TMP",
+        "LOCALAPPDATA",
+        "APPDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "COMMONPROGRAMFILES",
+        "PROGRAMDATA",
+        "OS",
+        "PROCESSOR_ARCHITECTURE",
+        "NUMBER_OF_PROCESSORS",
+        "USERNAME",
+    ] {
+        if let Some(value) = rt.env.get(key) {
+            env.insert(key.into(), value.clone());
+        } else if let Ok(value) = std::env::var(key)
+            && !value.trim().is_empty()
+        {
+            env.insert(key.into(), value);
+        }
+    }
+    let null_device = if cfg!(windows) { "NUL" } else { "/dev/null" };
     for (key, value) in [
-        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_GLOBAL", null_device),
         ("GIT_CONFIG_NOSYSTEM", "1"),
         ("DISABLE_TELEMETRY", "1"),
         ("DISABLE_ERROR_REPORTING", "1"),

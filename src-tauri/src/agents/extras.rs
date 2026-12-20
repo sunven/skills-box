@@ -408,14 +408,14 @@ pub fn normalize_project_skills_dir(raw: &str) -> Result<String, String> {
             path = &trimmed
         ));
     }
-    let mut normalized = PathBuf::new();
+    let mut parts: Vec<String> = Vec::new();
     for component in path.components() {
         match component {
             Component::CurDir => {}
             Component::ParentDir => {
                 return Err(tr!("agent.extra.project_dir_parent", path = &trimmed));
             }
-            Component::Normal(part) => normalized.push(part),
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
             Component::RootDir | Component::Prefix(_) => {
                 return Err(tr!(
                     "agent.extra.project_dir_relative",
@@ -424,13 +424,14 @@ pub fn normalize_project_skills_dir(raw: &str) -> Result<String, String> {
             }
         }
     }
-    if normalized.as_os_str().is_empty() {
+    if parts.is_empty() {
         return Err(tr!("agent.extra.project_dir_root"));
     }
-    if normalized == Path::new(".agents/skills") {
+    let rendered = parts.join("/");
+    if rendered == ".agents/skills" {
         return Err(tr!("agent.extra.project_dir_canonical"));
     }
-    Ok(normalized.to_string_lossy().into_owned())
+    Ok(rendered)
 }
 
 /// Normalize a skills directory template to `~/...` (when under home) or an
@@ -441,12 +442,15 @@ pub fn normalize_skills_dir(paths: &AppPaths, raw: &str) -> Result<String, Strin
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         return Err(tr!("agent.extra.global_dir_empty"));
     }
-    let expanded: PathBuf = if let Some(rest) = trimmed.strip_prefix("~/") {
+    let expanded: PathBuf = if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
         if rest.is_empty() {
             return Err(tr!("agent.extra.global_dir_home"));
         }
         paths.home().join(rest)
-    } else if trimmed.starts_with('/') {
+    } else if Path::new(trimmed).is_absolute() {
         PathBuf::from(trimmed)
     } else {
         return Err(tr!(

@@ -107,7 +107,7 @@ fn fixture(post: impl FnOnce(PathBuf, PathBuf) + Send + 'static) -> Fixture {
     fs::write(canonical.join("SKILL.md"), LOCAL_SKILL).unwrap();
     let qoder = paths.home().join(".qoder/skills");
     fs::create_dir_all(&qoder).unwrap();
-    std::os::unix::fs::symlink(&canonical, qoder.join("alpha")).unwrap();
+    crate::fsutil::test_symlink(&canonical, qoder.join("alpha")).unwrap();
     fs::write(
         paths.lock_path(),
         serde_json::json!({

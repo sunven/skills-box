@@ -103,7 +103,7 @@ impl ProcessExecutor for Executor {
                             if metadata.is_dir() && !metadata.file_type().is_symlink() {
                                 fs::remove_dir_all(path).unwrap();
                             } else {
-                                fs::remove_file(path).unwrap();
+                                crate::fsutil::remove_symlink(&path).unwrap();
                             }
                         }
                     }
@@ -124,7 +124,7 @@ impl ProcessExecutor for Executor {
                         };
                         fs::create_dir_all(&dir).unwrap();
                         if fs::symlink_metadata(dir.join(&name)).is_err() {
-                            std::os::unix::fs::symlink(canonical.join(&name), dir.join(&name))
+                            crate::fsutil::test_symlink(canonical.join(&name), dir.join(&name))
                                 .unwrap();
                         }
                     }
@@ -270,7 +270,7 @@ impl Fixture {
         }
     }
     fn link(&self, name: &str, dir: &str) {
-        std::os::unix::fs::symlink(
+        crate::fsutil::test_symlink(
             self.paths.canonical_skills_dir().join(name),
             self.paths.home().join(dir).join(name),
         )
@@ -725,6 +725,7 @@ impl Fixture {
 
 mod copy_to_global;
 
+#[cfg(unix)]
 #[tokio::test]
 async fn copy_to_global_publishes_an_unmanaged_project_agent_skill() {
     let f = Fixture::new();
@@ -733,7 +734,7 @@ async fn copy_to_global_publishes_an_unmanaged_project_agent_skill() {
     fs::create_dir_all(source.join("references")).unwrap();
     fs::write(source.join("SKILL.md"), "# Project review\n").unwrap();
     fs::write(source.join("references/checklist.md"), "Project checklist\n").unwrap();
-    std::os::unix::fs::symlink("../../review/references/checklist.md", source.join("references/latest.md")).unwrap();
+    crate::fsutil::test_symlink("../../review/references/checklist.md", source.join("references/latest.md")).unwrap();
     let scope = f.manager.inner.projects.add(root.to_str().unwrap()).unwrap().project.scope();
     let original_lock = fs::read(f.paths.lock_path()).unwrap();
     let request = serde_json::from_value(serde_json::json!({
@@ -819,8 +820,8 @@ async fn copy_to_project_preview_is_read_only_and_copy_is_independent_and_manage
         let canonical = root.join(".agents/skills").join(name);
         assert!(fs::symlink_metadata(&canonical).unwrap().is_dir());
         assert_eq!(
-            fs::canonicalize(root.join(".claude/skills").join(name)).unwrap(),
-            fs::canonicalize(&canonical).unwrap()
+            crate::fsutil::canonicalize(root.join(".claude/skills").join(name)).unwrap(),
+            crate::fsutil::canonicalize(&canonical).unwrap()
         );
         let entry = project_lock.get(name).unwrap();
         assert_eq!(entry.source, "vercel-labs/skills");
@@ -894,7 +895,7 @@ async fn copy_to_project_preserves_unmanaged_destinations_and_rejects_external_l
     let root = f.project_root();
     fs::create_dir_all(root.join(".agents/skills/alpha")).unwrap();
     fs::write(root.join(".agents/skills/alpha/SKILL.md"), "# alpha\n").unwrap();
-    std::os::unix::fs::symlink(
+    crate::fsutil::test_symlink(
         "/etc/hosts",
         f.paths.canonical_skills_dir().join("beta/outside"),
     )
@@ -939,10 +940,10 @@ async fn copy_to_project_preserves_internal_relative_links_and_root_link_content
     let f = Fixture::new();
     let root = f.project_root();
     let source = f.paths.canonical_skills_dir().join("alpha");
-    std::os::unix::fs::symlink("SKILL.md", source.join("reference.md")).unwrap();
+    crate::fsutil::test_symlink("SKILL.md", source.join("reference.md")).unwrap();
     let actual = f._tmp.path().join("linked-source");
     fs::rename(&source, &actual).unwrap();
-    std::os::unix::fs::symlink(&actual, &source).unwrap();
+    crate::fsutil::test_symlink(&actual, &source).unwrap();
     let preview = f.preview(f.copy_request(&root, &["alpha"], &[])).await;
     assert_eq!(
         statuses(&f.execute_preview(&preview).await),
@@ -1000,6 +1001,7 @@ async fn copy_to_project_skips_changed_agent_targets_and_retains_its_copy() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn copy_to_project_retains_copy_when_attach_fails_and_retry_only_attaches() {
     use std::os::unix::fs::PermissionsExt;
@@ -1536,7 +1538,7 @@ async fn source_path_missing_skills_with_copy_links_uninstall_in_one_batch() {
             fs::write(copy.join("SKILL.md"), format!("# {name} copy\n")).unwrap();
         }
         for dir in [".codex/skills", ".gemini/skills"] {
-            std::os::unix::fs::symlink(
+            crate::fsutil::test_symlink(
                 format!("../../.claude/skills/{name}"),
                 f.paths.home().join(dir).join(name),
             )
@@ -1615,7 +1617,7 @@ async fn selecting_an_outside_copy_dependency_does_not_expand_uninstall_authoriz
     fs::write(copy.join("SKILL.md"), "# alpha copy\n").unwrap();
     let legacy = f.paths.home().join(".codex/skills");
     fs::create_dir_all(&legacy).unwrap();
-    std::os::unix::fs::symlink(&copy, legacy.join("beta")).unwrap();
+    crate::fsutil::test_symlink(&copy, legacy.join("beta")).unwrap();
     let preview = f
         .preview(Fixture::request(
             BatchAction::Uninstall,
@@ -1717,8 +1719,8 @@ async fn uninstall_agents_checks_confirmation_and_freezes_selected_paths() {
         ErrorCode::BatchConfirmationNeeded
     );
     let link = f.paths.home().join(".claude/skills/alpha");
-    fs::remove_file(&link).unwrap();
-    std::os::unix::fs::symlink(f.paths.canonical_skills_dir().join("beta"), &link).unwrap();
+    crate::fsutil::remove_symlink(&link).unwrap();
+    crate::fsutil::test_symlink(f.paths.canonical_skills_dir().join("beta"), &link).unwrap();
     assert_eq!(
         f.manager
             .start_batch(ScopeId::Global, Fixture::confirmation(&preview), sink().0)
@@ -1792,7 +1794,7 @@ async fn uninstall_agents_runs_selected_dependency_links_before_last_copy() {
     let f = Fixture::new();
     let copy = f.paths.home().join(".claude/skills/alpha");
     fs::rename(f.paths.canonical_skills_dir().join("alpha"), &copy).unwrap();
-    std::os::unix::fs::symlink(&copy, f.paths.home().join(".workbuddy/skills/alpha")).unwrap();
+    crate::fsutil::test_symlink(&copy, f.paths.home().join(".workbuddy/skills/alpha")).unwrap();
     let preview = f
         .preview(Fixture::request(
             BatchAction::UninstallAgents,
@@ -2152,8 +2154,8 @@ async fn project_attach_can_create_missing_agent_directory_and_keeps_global_skil
     assert_eq!(result.scope, scope);
     assert_eq!(statuses(&result), [BatchStatus::Success]);
     assert_eq!(
-        fs::canonicalize(root.join(".claude/skills/alpha")).unwrap(),
-        fs::canonicalize(canonical).unwrap()
+        crate::fsutil::canonicalize(root.join(".claude/skills/alpha")).unwrap(),
+        crate::fsutil::canonicalize(canonical).unwrap()
     );
     assert_eq!(
         fs::read_to_string(f.paths.canonical_skills_dir().join("alpha/SKILL.md")).unwrap(),
@@ -2169,12 +2171,12 @@ async fn project_workbuddy_attach_and_detach_preserve_codebuddy_and_global_skill
     fs::create_dir_all(&canonical).unwrap();
     fs::write(canonical.join("SKILL.md"), "# project alpha\n").unwrap();
     fs::write(root.join("skills-lock.json"), serde_json::json!({"version":1,"skills":{"alpha":{"source":"vercel-labs/skills","sourceType":"github","sourceUrl":"https://github.com/vercel-labs/skills.git","skillPath":"skills/alpha/SKILL.md","computedHash":"a".repeat(40)}}}).to_string()).unwrap();
-    let root = fs::canonicalize(root).unwrap();
+    let root = crate::fsutil::canonicalize(root).unwrap();
     fs::create_dir_all(root.join(".codebuddy/skills")).unwrap();
-    std::os::unix::fs::symlink(&canonical, root.join(".codebuddy/skills/alpha")).unwrap();
+    crate::fsutil::test_symlink(&canonical, root.join(".codebuddy/skills/alpha")).unwrap();
     for dir in [".codebuddy/skills", ".workbuddy/skills"] {
         fs::create_dir_all(f.paths.home().join(dir)).unwrap();
-        std::os::unix::fs::symlink(
+        crate::fsutil::test_symlink(
             f.paths.canonical_skills_dir().join("alpha"),
             f.paths.home().join(dir).join("alpha"),
         )
@@ -2227,7 +2229,9 @@ async fn project_workbuddy_attach_and_detach_preserve_codebuddy_and_global_skill
         assert_eq!(
             preview.targets[0].paths,
             vec![
-                root.join(".workbuddy/skills/alpha")
+                root.join(".workbuddy")
+                    .join("skills")
+                    .join("alpha")
                     .to_string_lossy()
                     .into_owned()
             ]
@@ -2240,8 +2244,8 @@ async fn project_workbuddy_attach_and_detach_preserve_codebuddy_and_global_skill
         assert_eq!(statuses(&finished(&mut rx).await), [BatchStatus::Success]);
         if action == BatchAction::Attach {
             assert_eq!(
-                fs::canonicalize(root.join(".workbuddy/skills/alpha")).unwrap(),
-                fs::canonicalize(&canonical).unwrap()
+                crate::fsutil::canonicalize(root.join(".workbuddy/skills/alpha")).unwrap(),
+                crate::fsutil::canonicalize(&canonical).unwrap()
             );
             let attached = model.snapshot(&scope).unwrap();
             assert_eq!(attached.skills[0].attachments.len(), 2);
@@ -2258,15 +2262,15 @@ async fn project_workbuddy_attach_and_detach_preserve_codebuddy_and_global_skill
             assert_eq!(detached.skills[0].attachments[0].agent_id, "codebuddy");
         }
         assert_eq!(
-            fs::canonicalize(root.join(".codebuddy/skills/alpha")).unwrap(),
-            fs::canonicalize(&canonical).unwrap()
+            crate::fsutil::canonicalize(root.join(".codebuddy/skills/alpha")).unwrap(),
+            crate::fsutil::canonicalize(&canonical).unwrap()
         );
     }
     assert!(f.executor.calls.lock().unwrap().is_empty());
     for dir in [".codebuddy/skills", ".workbuddy/skills"] {
         assert_eq!(
-            fs::canonicalize(f.paths.home().join(dir).join("alpha")).unwrap(),
-            fs::canonicalize(f.paths.canonical_skills_dir().join("alpha")).unwrap()
+            crate::fsutil::canonicalize(f.paths.home().join(dir).join("alpha")).unwrap(),
+            crate::fsutil::canonicalize(f.paths.canonical_skills_dir().join("alpha")).unwrap()
         );
     }
     assert_eq!(fs::read(f.paths.lock_path()).unwrap(), global_lock);
@@ -2369,7 +2373,13 @@ async fn update_runs_each_clean_candidate_and_does_not_expand_original_skips() {
     assert!(!p.targets[1].eligible);
     assert_eq!(
         p.targets[0].command.as_deref(),
-        Some(format!("cd {} && /test/node/npx -y skills@latest add vercel-labs/skills -g -s alpha -a universal -y --json", f.paths.cli_cwd().display()).as_str())
+        Some(
+            format!(
+                "cd {} && /test/node/npx -y skills@latest add vercel-labs/skills -g -s alpha -a universal -y --json",
+                crate::cli::commands::shell_quote(&f.paths.cli_cwd().to_string_lossy())
+            )
+            .as_str()
+        )
     );
     assert!(p.targets[1].command.is_none());
     let paths = f.paths.clone();

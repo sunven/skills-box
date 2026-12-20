@@ -445,17 +445,14 @@ fn ensure_extra_link(
     }
     match resolved.target_state {
         TargetState::SymlinkToCanonical => Ok(()),
-        TargetState::Absent =>
-        {
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(canonical, &resolved.target).map_err(|error| {
+        TargetState::Absent => crate::fsutil::create_dir_link(canonical, &resolved.target)
+            .map_err(|error| {
                 AppError::agent_attach_failed(tr!(
                     "task.install.create_failed",
                     path = resolved.target.display(),
                     error = error
                 ))
-            })
-        }
+            }),
         TargetState::Other => Err(AppError::agent_attach_failed(tr!(
             "task.install.target_exists",
             path = resolved.target.display()
@@ -766,7 +763,7 @@ fn verify_installed(
         }
     }
 
-    let canonical_resolved = fs::canonicalize(&canonical).unwrap_or_else(|_| canonical.clone());
+    let canonical_resolved = crate::fsutil::canonicalize(&canonical).unwrap_or_else(|_| canonical.clone());
     for target in plan.targets.iter().filter(|target| !target.universal) {
         let attachment = target.skills_dir.join(&directory);
         match fs::symlink_metadata(&attachment) {
@@ -778,7 +775,7 @@ fn verify_installed(
                 ));
             }
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                match fs::canonicalize(&attachment) {
+                match crate::fsutil::canonicalize(&attachment) {
                     Ok(resolved) if resolved == canonical_resolved => {}
                     Ok(resolved) => {
                         return Err(AppError::verify_attachment_mode(
@@ -1139,8 +1136,7 @@ mod tests {
             if copy {
                 fs::create_dir_all(&attachment).unwrap();
             } else {
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(&canonical, &attachment).unwrap();
+                crate::fsutil::test_symlink(&canonical, &attachment).unwrap();
             }
         }
     }
@@ -1398,16 +1394,14 @@ mod tests {
 
         let _ = fs::remove_dir_all(&agent_dir);
         fs::create_dir_all(&agent_dir).unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(paths.home().join("missing"), agent_dir.join("find-skills"))
+        crate::fsutil::test_symlink(paths.home().join("missing"), agent_dir.join("find-skills"))
             .unwrap();
         let result = verify_install(&paths, &plan, &cli);
         assert_eq!(
             result.results[0].error.as_ref().unwrap().code,
             ErrorCode::VerifyAttachmentMode
         );
-        #[cfg(unix)]
-        fs::remove_file(agent_dir.join("find-skills")).unwrap();
+        crate::fsutil::remove_symlink(&agent_dir.join("find-skills")).unwrap();
 
         let result = verify_install(&paths, &plan, &cli);
         assert_eq!(
@@ -1600,8 +1594,8 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(
-            fs::canonicalize(&link).unwrap(),
-            fs::canonicalize(paths.canonical_skills_dir().join("find-skills")).unwrap()
+            crate::fsutil::canonicalize(&link).unwrap(),
+            crate::fsutil::canonicalize(paths.canonical_skills_dir().join("find-skills")).unwrap()
         );
 
         // Idempotent on the second run.
@@ -1751,8 +1745,8 @@ mod tests {
         let errors = super::ensure_extra_attachments(&layout, &plan, &["alpha".to_string()]);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
-            fs::read_link(layout.root.join(".workbuddy/skills/alpha")).unwrap(),
-            canonical
+            crate::fsutil::canonicalize(&layout.root.join(".workbuddy/skills/alpha")).unwrap(),
+            crate::fsutil::canonicalize(&canonical).unwrap()
         );
         assert!(!layout.root.join(".codebuddy/skills").exists());
     }
@@ -1940,8 +1934,8 @@ mod tests {
                 .is_symlink()
         );
         assert_eq!(
-            fs::canonicalize(&link).unwrap(),
-            fs::canonicalize(&canonical).unwrap()
+            crate::fsutil::canonicalize(&link).unwrap(),
+            crate::fsutil::canonicalize(&canonical).unwrap()
         );
         assert!(
             !paths.canonical_skills_dir().exists(),
@@ -1972,7 +1966,7 @@ mod tests {
 
     #[test]
     fn regression_project_install_rejects_escaping_store_and_lock() {
-        use std::os::unix::fs::symlink;
+        use crate::fsutil::test_symlink as symlink;
 
         for relative in [".agents/skills", ".agents", "skills-lock.json"] {
             let (tmp, paths) = fixture();

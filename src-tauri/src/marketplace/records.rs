@@ -381,10 +381,13 @@ mod tests {
             assert!(records.save(&lock).is_err());
             assert_eq!(std::fs::read(path(&lock)).unwrap(), bytes);
         }
-        std::fs::remove_file(path(&lock)).unwrap();
-        std::os::unix::fs::symlink(&lock, path(&lock)).unwrap();
-        assert!(Records::read(&lock).is_err());
-        assert!(records.save(&lock).is_err());
-        assert_eq!(std::fs::read_to_string(&lock).unwrap(), git);
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(path(&lock)).unwrap();
+            std::os::unix::fs::symlink(&lock, path(&lock)).unwrap();
+            assert!(Records::read(&lock).is_err());
+            assert!(records.save(&lock).is_err());
+            assert_eq!(std::fs::read_to_string(&lock).unwrap(), git);
+        }
     }
 }

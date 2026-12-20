@@ -67,25 +67,37 @@ pub fn validate_skill_id(skill_id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Lexically normalize an absolute path (`/a/./b/../c` -> `/a/c`). Returns
-/// `None` when the path is relative or traversal escapes the root.
+/// Lexically normalize an absolute path (`/a/./b/../c` -> `/a/c`, or
+/// `C:\a\.\b\..\c` -> `C:\a\c` on Windows). Returns `None` when the path is
+/// relative or traversal escapes the root.
 pub fn normalize_absolute(path: &Path) -> Option<PathBuf> {
     if !path.is_absolute() {
         return None;
     }
-    let mut normalized = PathBuf::new();
+    let mut root = std::ffi::OsString::new();
+    let mut parts: Vec<&std::ffi::OsStr> = Vec::new();
     for component in path.components() {
         match component {
-            Component::RootDir => normalized.push(Path::new("/")),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !normalized.pop() {
+            Component::Prefix(prefix) => {
+                #[cfg(windows)]
+                root.push(prefix.as_os_str());
+                #[cfg(not(windows))]
+                {
+                    let _ = prefix;
                     return None;
                 }
             }
-            Component::Normal(part) => normalized.push(part),
-            Component::Prefix(_) => return None,
+            Component::RootDir => root.push(Component::RootDir.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts.pop()?;
+            }
+            Component::Normal(part) => parts.push(part),
         }
+    }
+    let mut normalized = PathBuf::from(root);
+    for part in parts {
+        normalized.push(part);
     }
     Some(normalized)
 }
@@ -148,7 +160,7 @@ pub fn ensure_allowed(candidate: &Path, roots: &[AllowedRoot]) -> Result<Allowed
     }
 
     if candidate.exists() {
-        let resolved = fs::canonicalize(candidate).map_err(|error| {
+        let resolved = crate::fsutil::canonicalize(candidate).map_err(|error| {
             AppError::path_invalid(tr!(
                 "security.path_resolve_failed",
                 path = candidate.display(),
@@ -156,7 +168,7 @@ pub fn ensure_allowed(candidate: &Path, roots: &[AllowedRoot]) -> Result<Allowed
             ))
         })?;
         let physically_allowed = roots.iter().any(|root| {
-            fs::canonicalize(&root.path)
+            crate::fsutil::canonicalize(&root.path)
                 .map(|root_path| resolved.starts_with(&root_path))
                 .unwrap_or(false)
         });
@@ -188,7 +200,7 @@ pub fn is_within(candidate: &Path, roots: &[AllowedRoot]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     fn setup() -> (tempfile::TempDir, PathBuf, PathBuf, Vec<AllowedRoot>) {
         let tmp = tempfile::tempdir().unwrap();
@@ -336,23 +348,31 @@ mod tests {
 
     #[test]
     fn normalization_and_within_helpers_are_lexical() {
-        let roots = vec![AllowedRoot::canonical("/Users/tester/.agents/skills")];
-        assert!(is_within(
-            Path::new("/Users/tester/.agents/skills/alpha"),
-            &roots
-        ));
-        assert!(!is_within(
-            Path::new("/Users/tester/.agents/skills/../evil"),
-            &roots
-        ));
-        assert!(!is_within(
-            Path::new("/Users/tester/.agents/skills-other/alpha"),
-            &roots
-        ));
-        assert_eq!(
-            normalize_absolute(Path::new("/a/./b/../c")),
-            Some(PathBuf::from("/a/c"))
+        #[cfg(unix)]
+        let (canonical, alpha, evil, other, unnorm, norm) = (
+            "/Users/tester/.agents/skills",
+            "/Users/tester/.agents/skills/alpha",
+            "/Users/tester/.agents/skills/../evil",
+            "/Users/tester/.agents/skills-other/alpha",
+            "/a/./b/../c",
+            "/a/c",
         );
+        #[cfg(windows)]
+        let (canonical, alpha, evil, other, unnorm, norm) = (
+            r"C:\Users\tester\.agents\skills",
+            r"C:\Users\tester\.agents\skills\alpha",
+            r"C:\Users\tester\.agents\skills\..\evil",
+            r"C:\Users\tester\.agents\skills-other\alpha",
+            r"C:\a\.\b\..\c",
+            r"C:\a\c",
+        );
+        let roots = vec![AllowedRoot::canonical(canonical)];
+        assert!(is_within(Path::new(alpha), &roots));
+        assert!(!is_within(Path::new(evil), &roots));
+        assert!(!is_within(Path::new(other), &roots));
+        assert_eq!(normalize_absolute(Path::new(unnorm)), Some(PathBuf::from(norm)));
         assert_eq!(normalize_absolute(Path::new("relative/path")), None);
+        #[cfg(windows)]
+        assert_eq!(normalize_absolute(Path::new(r"C:\..")), None);
     }
 }

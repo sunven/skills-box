@@ -138,12 +138,13 @@ pub(crate) fn write_attachment(
     }
 
     before_write()?;
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(canonical, target).map_err(|error| {
-            AppError::agent_attach_failed(tr!("attach.symlink_create_failed", path = target.display(), error = error))
-        })?;
-    }
+    crate::fsutil::create_dir_link(canonical, target).map_err(|error| {
+        AppError::agent_attach_failed(tr!(
+            "attach.symlink_create_failed",
+            path = target.display(),
+            error = error
+        ))
+    })?;
 
     let created = fs::symlink_metadata(target)
         .map(|metadata| metadata.file_type().is_symlink())

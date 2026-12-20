@@ -10,7 +10,17 @@ permissions:
 
 jobs:
   build-tauri:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            args: '--target aarch64-apple-darwin --bundles dmg,app'
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            args: '--target x86_64-pc-windows-msvc --bundles nsis'
+    runs-on: ${{ matrix.os }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -31,6 +41,7 @@ jobs:
 
       - name: Validate release version
         run: node scripts/release-version.mjs "$GITHUB_REF_NAME"
+        shell: bash
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -38,13 +49,13 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: tauri-aarch64-apple-darwin
+          shared-key: tauri-${{ matrix.target }}
           cache-on-failure: true
 
       - name: Test frontend
@@ -57,7 +68,7 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked
 
-      - name: Build and publish
+      - name: Build and upload artifacts
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -70,28 +81,38 @@ jobs:
             ## Skills Box v__VERSION__
 
             本次更新说明见 [CHANGELOG](https://github.com/sunven/skills-box/blob/main/CHANGELOG.md)。
-          releaseDraft: false
+          releaseDraft: true
           prerelease: false
           generateReleaseNotes: true
-          uploadUpdaterJson: true
+          uploadUpdaterJson: false
           retryAttempts: 2
-          args: '--target aarch64-apple-darwin --bundles dmg,app'
+          args: ${{ matrix.args }}
 
-      - name: Publish and verify public updater links
+  publish-release:
+    needs: build-tauri
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build, verify, and publish multi-platform updater manifest
         shell: bash
         run: |
           work=$(mktemp -d)
-          gh release download "$GITHUB_REF_NAME" -p latest.json -D "$work/original"
+          mkdir -p "$work/sigs"
+          gh release download "$GITHUB_REF_NAME" -p '*.sig' -D "$work/sigs"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > "$work/release.json"
-          node scripts/updater-manifest.mjs "$work/original/latest.json" "$work/release.json" \
+          node scripts/updater-manifest.mjs --build "$work/release.json" "$work/sigs" \
             "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$work/latest.json"
 
-          if ! cmp -s "$work/original/latest.json" "$work/latest.json"; then
-            # --clobber deletes the old asset before uploading the replacement.
-            if ! gh release upload "$GITHUB_REF_NAME" "$work/latest.json" --clobber; then
-              gh release upload "$GITHUB_REF_NAME" "$work/original/latest.json"
-              exit 1
-            fi
-          fi
+          gh release upload "$GITHUB_REF_NAME" "$work/latest.json" --clobber
           gh release download "$GITHUB_REF_NAME" -p latest.json -O "$work/published.json"
           cmp "$work/latest.json" "$work/published.json"
+          gh release edit "$GITHUB_REF_NAME" --draft=false

@@ -55,7 +55,7 @@ impl<'a> TargetContext<'a> {
         // Preserve attachment's historical root-resolution fallback. Missing
         // targets still require their nearest existing ancestor to stay inside.
         let root = normalize_absolute(root).expect("root checked by lexical containment");
-        let root_real = fs::canonicalize(&root).unwrap_or(root);
+        let root_real = crate::fsutil::canonicalize(&root).unwrap_or(root);
         project_path::resolve(&target, &root_real, Existence::AllowMissing).map_err(|error| {
             match error {
                 PathError::Inspect { path, error } => {
@@ -486,8 +486,8 @@ fn attach_target_state(target: &Path) -> Result<TargetState, AppError> {
 fn detach_target_state(target: &Path, canonical: &Path) -> TargetState {
     match fs::symlink_metadata(target) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            let expected = fs::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
-            match fs::canonicalize(target) {
+            let expected = crate::fsutil::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
+            match crate::fsutil::canonicalize(target) {
                 Ok(resolved) if resolved == expected => TargetState::SymlinkToCanonical,
                 _ => TargetState::Other,
             }
@@ -501,8 +501,8 @@ fn detach_target_state(target: &Path, canonical: &Path) -> TargetState {
 fn install_target_state(target: &Path, canonical: &Path) -> Result<TargetState, AppError> {
     match fs::symlink_metadata(target) {
         Ok(metadata) if metadata.file_type().is_symlink() => {
-            let expected = fs::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
-            match fs::canonicalize(target) {
+            let expected = crate::fsutil::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
+            match crate::fsutil::canonicalize(target) {
                 Ok(resolved) if resolved == expected => Ok(TargetState::SymlinkToCanonical),
                 Ok(resolved) => Err(AppError::agent_attach_failed(tr!(
                     "attachment.path.target_exists_points",
@@ -534,7 +534,7 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
     use crate::paths::AppPaths;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     // Test shims keep the pre-scope call shape where the context is global.
     fn resolve_attach(
@@ -789,7 +789,7 @@ mod tests {
         assert_eq!(resolved.target_state, TargetState::SymlinkToCanonical);
         assert_eq!(resolved.existing.unwrap().mode, AttachmentMode::Link);
 
-        fs::remove_file(fixture.agent_dir.join("alpha")).unwrap();
+        crate::fsutil::remove_symlink(&fixture.agent_dir.join("alpha")).unwrap();
         fs::create_dir_all(fixture.agent_dir.join("alpha")).unwrap();
         let copy = fixture.located(
             ManagementState::Managed,
@@ -879,7 +879,7 @@ mod tests {
         assert_eq!(resolved.target_state, TargetState::SymlinkToCanonical);
         assert_eq!(resolved.directory_state, AgentDirectoryState::Ready);
 
-        fs::remove_file(&link).unwrap();
+        crate::fsutil::remove_symlink(&link).unwrap();
         let resolved = resolve_install_link(&fixture.canonical, &fixture.agent, "alpha").unwrap();
         assert_eq!(resolved.target_state, TargetState::Absent);
 
@@ -898,14 +898,14 @@ mod tests {
         let error = resolve_install_link(&fixture.canonical, &fixture.agent, "alpha").unwrap_err();
         assert_eq!(error.code, ErrorCode::AgentAttachFailed);
 
-        fs::remove_file(&link).unwrap();
+        crate::fsutil::remove_symlink(&link).unwrap();
         let other = fixture.paths.home().join("other");
         fs::create_dir_all(&other).unwrap();
         symlink(&other, &link).unwrap();
         let error = resolve_install_link(&fixture.canonical, &fixture.agent, "alpha").unwrap_err();
         assert_eq!(error.code, ErrorCode::AgentAttachFailed);
 
-        fs::remove_file(&link).unwrap();
+        crate::fsutil::remove_symlink(&link).unwrap();
         symlink(fixture.paths.home().join("missing"), &link).unwrap();
         let error = resolve_install_link(&fixture.canonical, &fixture.agent, "alpha").unwrap_err();
         assert_eq!(error.code, ErrorCode::AgentAttachFailed);

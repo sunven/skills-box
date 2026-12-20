@@ -86,6 +86,7 @@ fn binary_content_stays_listed_with_a_reason() {
     assert!(file.note.as_deref().unwrap().contains("二进制"));
 }
 
+#[cfg(unix)]
 #[test]
 fn executable_bit_change_is_metadata_even_when_content_matches() {
     let (local, target) = temp_dirs();
@@ -108,8 +109,8 @@ fn symlink_target_change_is_metadata() {
     let (local, target) = temp_dirs();
     write(&local.path().join("real.md"), b"same\n");
     write(&target.path().join("real.md"), b"same\n");
-    std::os::unix::fs::symlink("real.md", local.path().join("link.md")).unwrap();
-    std::os::unix::fs::symlink("other.md", target.path().join("link.md")).unwrap();
+    crate::fsutil::test_symlink("real.md", local.path().join("link.md")).unwrap();
+    crate::fsutil::test_symlink("other.md", target.path().join("link.md")).unwrap();
     let diff = diff_folders(local.path(), target.path()).unwrap();
     let file = &diff.files[0];
     assert_eq!(file.path, "link.md");
@@ -235,13 +236,17 @@ fn extracted_archive_matches_the_folder_fingerprint() {
     );
     assert!(root.join("scripts/run.sh").exists());
     assert!(!root.join("..").join("other").exists());
-    let executable = fs::metadata(root.join("scripts/run.sh"))
-        .unwrap()
-        .permissions()
-        .mode()
-        & 0o111
-        != 0;
-    assert!(executable);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let executable = fs::metadata(root.join("scripts/run.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o111
+            != 0;
+        assert!(executable);
+    }
     assert_eq!(
         fs::read_link(root.join("notes/link.md")).unwrap(),
         PathBuf::from("notes/target.md")

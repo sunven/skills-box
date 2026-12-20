@@ -2,7 +2,6 @@
 //! store, lock and baselines are never written by this action.
 use std::collections::HashSet;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use super::batch::{self, BatchTarget, PlannedTarget};
@@ -94,8 +93,7 @@ pub(super) fn inspect(
     let (located, attachment) = resolve(paths, layout, &target)?;
     let parent = attachment.path.parent().expect("validated direct child");
     let physical_parent =
-        fs::canonicalize(parent).map_err(|e| AppError::path_invalid(e.to_string()))?;
-    let directory = fs::metadata(parent).map_err(|e| AppError::path_invalid(e.to_string()))?;
+        crate::fsutil::canonicalize(parent).map_err(|e| AppError::path_invalid(e.to_string()))?;
     let metadata = fs::symlink_metadata(&attachment.path)
         .map_err(|e| AppError::path_invalid(e.to_string()))?;
     target.deletes_copy = !metadata.file_type().is_symlink();
@@ -117,16 +115,20 @@ pub(super) fn inspect(
             };
         }
     }
+    let (dir_dev, dir_ino) = crate::fsutil::file_id(parent)
+        .map_err(|e| AppError::path_invalid(e.to_string()))?;
+    let (att_dev, att_ino) = crate::fsutil::file_id(&attachment.path)
+        .map_err(|e| AppError::path_invalid(e.to_string()))?;
     // Do not fingerprint other selected attachments: earlier successful units
     // must not invalidate later ones. Raw link destinations survive link->broken.
     let fingerprint = batch::digest(&format!(
         "{:?}|{:?}|{}|{}|{}|{}|{}",
         located.lock_entry,
         physical_parent,
-        directory.dev(),
-        directory.ino(),
-        metadata.dev(),
-        metadata.ino(),
+        dir_dev,
+        dir_ino,
+        att_dev,
+        att_ino,
         batch::path_fingerprint(layout, &attachment.path, target.deletes_copy)?
     ));
     Ok(PlannedTarget {
@@ -167,7 +169,7 @@ fn removes_all_content(located: &LocatedSkill, removed_copies: &HashSet<PathBuf>
         .canonical_path
         .iter()
         .chain(located.attachments.iter().map(|a| &a.path))
-        .filter_map(|path| fs::canonicalize(path).ok())
+        .filter_map(|path| crate::fsutil::canonicalize(path).ok())
         .filter(|path| path.is_dir())
         .collect();
     !contents.is_empty() && contents.iter().all(|path| removed_copies.contains(path))
@@ -204,7 +206,7 @@ pub(super) fn finalize(
             .filter(|t| t.target.skill_id == skill_id && t.target.eligible && t.target.deletes_copy)
             .map(|t| {
                 resolve(paths, layout, &t.target).and_then(|(_, a)| {
-                    fs::canonicalize(a.path).map_err(|e| AppError::path_invalid(e.to_string()))
+                    crate::fsutil::canonicalize(a.path).map_err(|e| AppError::path_invalid(e.to_string()))
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -241,7 +243,7 @@ pub(crate) fn verify(
     }
     if planned.target.deletes_copy {
         dependencies(paths, layout, &attachment, &HashSet::new())?;
-        let copies = HashSet::from([fs::canonicalize(&attachment.path)
+        let copies = HashSet::from([crate::fsutil::canonicalize(&attachment.path)
             .map_err(|e| AppError::path_invalid(e.to_string()))?]);
         if planned.target.removes_last_copy != Some(true) && removes_all_content(&located, &copies)
         {
@@ -287,7 +289,7 @@ pub(crate) fn execute(
         if planned.target.deletes_copy {
             fs::remove_dir_all(&attachment.path)
         } else {
-            fs::remove_file(&attachment.path)
+            crate::fsutil::remove_symlink(&attachment.path)
         }
         .map_err(|e| AppError::agent_detach_failed(e.to_string()))?;
         match fs::symlink_metadata(&attachment.path) {

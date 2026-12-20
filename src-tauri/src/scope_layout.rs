@@ -12,6 +12,7 @@
 //! mark an anomaly and content commands can refuse them.
 
 use std::collections::BTreeSet;
+#[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -61,7 +62,7 @@ impl ScopeLayout {
     }
 
     pub fn project(paths: &AppPaths, project: Project) -> Self {
-        let root = fs::canonicalize(&project.root).unwrap_or_else(|_| project.root.clone());
+        let root = crate::fsutil::canonicalize(&project.root).unwrap_or_else(|_| project.root.clone());
         let canonical_dir = root.join(".agents").join("skills");
         let lock_path = root.join("skills-lock.json");
         let extras = extras::load(paths);
@@ -305,7 +306,7 @@ fn project_target_dir(
     }
     // Unlike attachment targets, Install target selection requires the root
     // itself to resolve and silently excludes any failed path.
-    let physical_root = fs::canonicalize(root).ok()?;
+    let physical_root = crate::fsutil::canonicalize(root).ok()?;
     project_path::resolve(&dir, &physical_root, Existence::AllowMissing).ok()?;
     Some(dir)
 }
@@ -546,7 +547,7 @@ fn register_project_agent_dir(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
     use uuid::Uuid;
 
     struct Fixture {
@@ -566,7 +567,7 @@ mod tests {
             Self {
                 tmp,
                 paths,
-                root: fs::canonicalize(root).unwrap(),
+                root: crate::fsutil::canonicalize(root).unwrap(),
             }
         }
 

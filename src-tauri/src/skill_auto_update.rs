@@ -4,10 +4,7 @@
 //! identity from the Lock entry and expose the state view. Scheduling and the
 //! unattended update run are separate; nothing in this module writes Skills.
 
-use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -681,11 +678,7 @@ fn view(inner: &Inner, lock: &ScopedLock) -> StateView {
 }
 
 fn load(path: &Path) -> Result<StateFile, String> {
-    let mut file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
+    let mut file = match crate::fsutil::open_no_follow_read(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(StateFile::default());
@@ -698,7 +691,7 @@ fn load(path: &Path) -> Result<StateFile, String> {
     if !metadata.is_file() || metadata.len() > MAX_STATE_BYTES {
         return Err(tr!("auto_update.policy_not_regular"));
     }
-    file.set_permissions(fs::Permissions::from_mode(0o600))
+    crate::fsutil::set_private_permissions(&file)
         .map_err(|error| tr!("auto_update.policy_permissions_failed", error = error))?;
     let mut raw = String::new();
     (&mut file)
@@ -728,6 +721,8 @@ fn persist(paths: &AppPaths, state: &StateFile) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use crate::error::ErrorCode;
+    use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     fn fixture() -> (tempfile::TempDir, AppPaths) {
@@ -796,7 +791,10 @@ mod tests {
         );
 
         let metadata = fs::metadata(paths.skill_auto_update_path()).unwrap();
+        #[cfg(unix)]
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+        #[cfg(not(unix))]
+        let _ = metadata;
 
         let restarted = Service::new(paths.clone());
         let state = restarted.state(&ScopeId::global()).unwrap();

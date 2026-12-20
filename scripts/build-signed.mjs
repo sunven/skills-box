@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 const directory = process.env.SKILLS_BOX_SIGNING_DIR ?? join(homedir(), ".local/share/skills-box/signing");
 const result = spawnSync("pnpm", ["tauri", "build", ...process.argv.slice(2)], {
   stdio: "inherit",
+  shell: process.platform === "win32",
   env: {
     ...process.env,
     TAURI_SIGNING_PRIVATE_KEY: readFileSync(join(directory, "updater.key"), "utf8").trim(),

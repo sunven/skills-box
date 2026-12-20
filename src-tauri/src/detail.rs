@@ -115,14 +115,14 @@ pub(crate) fn read_skill_md(directory: &Path) -> SkillMdRead {
     };
 
     if link_metadata.file_type().is_symlink() {
-        let resolved = match fs::canonicalize(&path) {
+        let resolved = match crate::fsutil::canonicalize(&path) {
             Ok(resolved) => resolved,
             Err(error) => {
                 return SkillMdRead::unreadable(tr!("detail.symlink_unresolvable", error = error));
             }
         };
         let directory_resolved =
-            fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
+            crate::fsutil::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
         if !resolved.starts_with(&directory_resolved) {
             return SkillMdRead::unreadable(tr!("detail.symlink_outside"));
         }
@@ -191,7 +191,9 @@ mod tests {
     use super::*;
     use crate::baseline::git_tree_hash;
     use crate::error::ErrorCode;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use crate::fsutil::test_symlink as symlink;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     struct Fixture {
         _tmp: tempfile::TempDir,
@@ -570,6 +572,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn skill_md_file_permissions_do_not_affect_readability() {
         let fixture = Fixture::new();
@@ -581,6 +584,7 @@ mod tests {
         assert_eq!(read_skill_md(&dir).status, SkillMdStatus::Ok);
     }
 
+    #[cfg(unix)]
     #[test]
     fn unreadable_skill_md_returns_a_degraded_detail_without_failing_other_skills() {
         use std::os::unix::fs::PermissionsExt;

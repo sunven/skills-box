@@ -19,7 +19,6 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::tr;
@@ -196,8 +195,9 @@ impl BaselineStore {
             }
         };
 
-        let path_key = path.to_string_lossy();
-        let existing = self.load(name).filter(|baseline| baseline.path == path_key);
+        let existing = self
+            .load(name)
+            .filter(|baseline| Path::new(&baseline.path) == path);
         let unchanged = existing
             .as_ref()
             .map(|baseline| baseline.content_hash == fingerprint.content_hash)
@@ -350,7 +350,7 @@ fn update_blob(hasher: &mut Sha256, bytes: &[u8]) {
 }
 
 fn executable_marker(metadata: &fs::Metadata) -> u8 {
-    if metadata.permissions().mode() & 0o111 != 0 {
+    if crate::fsutil::is_executable_metadata(metadata) {
         b'x'
     } else {
         b'f'
@@ -397,7 +397,7 @@ fn hash_git_tree(dir: &Path, ignore: fn(&str, bool) -> bool) -> io::Result<Optio
             }
         } else if file_type.is_file() {
             let metadata = entry.metadata()?;
-            let mode = if metadata.permissions().mode() & 0o111 != 0 {
+            let mode = if crate::fsutil::is_executable_metadata(&metadata) {
                 GitMode::Executable
             } else {
                 GitMode::Blob
@@ -502,6 +502,7 @@ mod tests {
         assert_ne!(fingerprint_folder(&skill).unwrap(), first);
     }
 
+    #[cfg(unix)]
     #[test]
     fn fingerprint_notices_executable_bit_changes() {
         use std::os::unix::fs::PermissionsExt;

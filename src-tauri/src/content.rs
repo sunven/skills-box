@@ -132,7 +132,7 @@ pub fn list(paths: &AppPaths, root: &Path, relative: &str) -> Result<SkillDirLis
         let (kind, size_bytes) = if symlink {
             match fs::metadata(item.path()) {
                 Ok(target) => {
-                    let inside = fs::canonicalize(item.path())
+                    let inside = crate::fsutil::canonicalize(item.path())
                         .map(|path| path.starts_with(&root_canonical))
                         .unwrap_or(false);
                     if !inside {
@@ -371,7 +371,7 @@ pub fn resolve_open_path(root: &Path, relative: &str) -> Result<PathBuf, AppErro
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, AppError> {
-    fs::canonicalize(root)
+    crate::fsutil::canonicalize(root)
         .map_err(|error| AppError::path_invalid(tr!("content.skill_dir_resolve_failed", error = error)))
 }
 
@@ -384,7 +384,7 @@ fn resolve_segments(
     for segment in segments {
         candidate.push(segment);
     }
-    let resolved = fs::canonicalize(&candidate).map_err(|error| {
+    let resolved = crate::fsutil::canonicalize(&candidate).map_err(|error| {
         AppError::path_invalid(tr!("content.content_path_resolve_failed", path = candidate.display(), error = error))
     })?;
     if !resolved.starts_with(root_canonical) {
@@ -504,7 +504,9 @@ fn file_value(
 mod tests {
     use super::*;
     use crate::error::ErrorCode;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use crate::fsutil::test_symlink as symlink;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     struct Fixture {
         _tmp: tempfile::TempDir,
@@ -866,6 +868,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn unreadable_files_report_a_readable_status() {
         let fixture = Fixture::new();
@@ -889,7 +892,7 @@ mod tests {
         let opened = resolve_open_path(&fixture.root("alpha"), "references/api.md").unwrap();
         assert_eq!(
             opened,
-            fs::canonicalize(dir.join("references/api.md")).unwrap()
+            crate::fsutil::canonicalize(dir.join("references/api.md")).unwrap()
         );
 
         for relative in ["", "references", "../alpha", ".git/config"] {

@@ -34,7 +34,7 @@ impl StagingDirectory {
             .prefix("skills-box-skillhub-")
             .tempdir()
             .map_err(AppError::marketplace_unavailable)?;
-        let path = fs::canonicalize(directory.path()).map_err(AppError::marketplace_unavailable)?;
+        let path = crate::fsutil::canonicalize(directory.path()).map_err(AppError::marketplace_unavailable)?;
         Ok(Arc::new(Self {
             _directory: directory,
             path,
@@ -45,7 +45,7 @@ impl StagingDirectory {
     }
     fn check(&self) -> Result<(), AppError> {
         if !fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_dir())
-            || fs::canonicalize(&self.path).ok().as_ref() != Some(&self.path)
+            || crate::fsutil::canonicalize(&self.path).ok().as_ref() != Some(&self.path)
         {
             return Err(AppError::cli_command_changed());
         }
@@ -159,9 +159,13 @@ pub(crate) fn validate_staged(
     let result: serde_json::Value = serde_json::from_str(output.stdout.trim())
         .map_err(|e| AppError::cli_invalid_json(e.to_string()))?;
     let root = staged_root(plan)?;
+    let target_matches = result["targetDir"]
+        .as_str()
+        .and_then(|dir| crate::fsutil::canonicalize(dir).ok())
+        .is_some_and(|dir| dir == root);
     if result["success"] != true
         || result["slug"] != plan.publication.coordinate.canonical()
-        || result["targetDir"].as_str() != root.to_str()
+        || !target_matches
     {
         return Err(AppError::verify_failed(
             tr!("task.marketplace.coordinate_mismatch"),
@@ -195,10 +199,10 @@ pub(crate) fn validate_staged(
 /// validated when the preview ran the CLI; execution still verifies the
 /// staged bytes against the confirmed release.
 fn staged_root(plan: &Plan) -> Result<std::path::PathBuf, AppError> {
-    let root = fs::canonicalize(plan.stage.path())
+    let root = crate::fsutil::canonicalize(plan.stage.path())
         .map_err(|e| AppError::verify_failed(e.to_string()))?
         .join(plan.publication.coordinate.canonical());
-    if fs::canonicalize(&root).map_err(|e| AppError::verify_failed(e.to_string()))? != root {
+    if crate::fsutil::canonicalize(&root).map_err(|e| AppError::verify_failed(e.to_string()))? != root {
         return Err(AppError::verify_failed(tr!("task.marketplace.staging_indirect_path")));
     }
     // Never trust CLI JSON version or _meta.json: both can report latest even

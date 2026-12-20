@@ -149,7 +149,7 @@ fn readable_directory(dir: &Path, layout: &ScopeLayout) -> Result<bool, AppError
         }
     }
     if exists {
-        fs::canonicalize(dir).map_err(|e| AppError::path_invalid(e.to_string()))?;
+        crate::fsutil::canonicalize(dir).map_err(|e| AppError::path_invalid(e.to_string()))?;
     }
     Ok(exists)
 }
@@ -230,7 +230,7 @@ fn baseline_bytes(
 ) -> Result<Option<Vec<u8>>, AppError> {
     let path = BaselineStore::for_scope(paths, &layout.scope).baseline_path(name);
     let root =
-        fs::canonicalize(paths.app_data()).map_err(|e| AppError::backup_failed(e.to_string()))?;
+        crate::fsutil::canonicalize(paths.app_data()).map_err(|e| AppError::backup_failed(e.to_string()))?;
     crate::project_path::resolve(&path, &root, crate::project_path::Existence::AllowMissing)
         .map_err(|e| AppError::backup_failed(tr!("task.stale.baseline_unsafe", error = format!("{e:?}"))))?;
     match fs::symlink_metadata(&path) {
@@ -759,7 +759,9 @@ impl MutationAction for RestoreAction {
 mod tests {
     use super::super::batch::{self, BatchRequest};
     use super::*;
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use crate::fsutil::test_symlink as symlink;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     fn fixture() -> (tempfile::TempDir, AppPaths, ScopeLayout) {
         let tmp = tempfile::tempdir().unwrap();
@@ -846,6 +848,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn cleanup_preserves_unknown_fields_files_permissions_and_advances_own_document() {
         let (_tmp, paths, layout) = fixture();
@@ -907,13 +910,13 @@ mod tests {
         let target = dir.join("alpha");
         fs::write(&target, b"file").unwrap();
         assert!(absence(&paths, &layout, "alpha").is_err());
-        fs::remove_file(&target).unwrap();
+        crate::fsutil::remove_symlink(&target).unwrap();
         fs::create_dir(&target).unwrap();
         assert!(absence(&paths, &layout, "alpha").is_err());
         fs::remove_dir(&target).unwrap();
         symlink("missing", &target).unwrap();
         assert!(absence(&paths, &layout, "alpha").is_err());
-        fs::remove_file(&target).unwrap();
+        crate::fsutil::remove_symlink(&target).unwrap();
         fs::remove_dir(&dir).unwrap();
         symlink("missing", &dir).unwrap();
         assert!(absence(&paths, &layout, "alpha").is_err());
@@ -973,6 +976,7 @@ mod tests {
         assert!(read_lock(&layout).is_err());
     }
 
+    #[cfg(unix)]
     #[test]
     fn temporary_file_and_atomic_replace_failures_preserve_the_original_lock() {
         for block_publish in [false, true] {
@@ -1006,6 +1010,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn baseline_cleanup_failure_is_a_warning_after_the_lock_was_removed() {
         let (_tmp, paths, layout) = fixture();

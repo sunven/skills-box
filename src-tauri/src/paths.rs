@@ -20,9 +20,7 @@ pub struct AppPaths {
 
 impl AppPaths {
     pub fn discover() -> Self {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/"));
+        let home = discover_home();
         let root = std::env::var_os("SKILLS_BOX_ROOT");
         Self::from_env_values(home, root, cfg!(debug_assertions))
     }
@@ -154,17 +152,101 @@ impl AppPaths {
 
 /// Abbreviate a path that starts with `home` using `~` for display.
 pub(crate) fn abbreviate_home(home: &Path, path: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
+    let stripped = path.strip_prefix(home).ok().or_else(|| {
+        #[cfg(windows)]
+        {
+            strip_prefix_case_insensitive(home, path)
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    });
+    match stripped {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => {
+            let mut rendered = String::from("~");
+            for component in rest.components() {
+                rendered.push('/');
+                rendered.push_str(&component.as_os_str().to_string_lossy());
+            }
+            rendered
+        }
+        None => path.display().to_string(),
+    }
+}
+
+#[cfg(windows)]
+fn strip_prefix_case_insensitive<'a>(home: &Path, path: &'a Path) -> Option<&'a Path> {
+    let home_components: Vec<String> = home
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let mut iter = path.components();
+    for expected in &home_components {
+        let actual = iter.next()?;
+        if actual.as_os_str().to_string_lossy().to_ascii_lowercase() != *expected {
+            return None;
+        }
+    }
+    Some(iter.as_path())
+}
+
+fn discover_home() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(profile) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+            return PathBuf::from(profile);
+        }
+        if let (Some(drive), Some(path)) = (
+            std::env::var_os("HOMEDRIVE").filter(|v| !v.is_empty()),
+            std::env::var_os("HOMEPATH").filter(|v| !v.is_empty()),
+        ) {
+            let mut combined = drive;
+            combined.push(path);
+            return PathBuf::from(combined);
+        }
+        if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+            return PathBuf::from(home);
+        }
+        PathBuf::from("C:\\")
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/"))
     }
 }
 
 pub fn default_app_data_root(home: &Path) -> PathBuf {
-    home.join("Library")
-        .join("Application Support")
-        .join(APP_IDENTIFIER)
+    #[cfg(target_os = "macos")]
+    {
+        home.join("Library")
+            .join("Application Support")
+            .join(APP_IDENTIFIER)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+            let appdata = PathBuf::from(appdata);
+            // Only honor process APPDATA when home matches the process user
+            // profile; tests constructing AppPaths::from_env_values with a
+            // synthetic home keep their app_data under that synthetic home.
+            if std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .is_some_and(|profile| profile.as_os_str().eq_ignore_ascii_case(home.as_os_str()))
+            {
+                return appdata.join(APP_IDENTIFIER);
+            }
+        }
+        home.join("AppData").join("Roaming").join(APP_IDENTIFIER)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        home.join(".local").join("share").join(APP_IDENTIFIER)
+    }
 }
 
 #[cfg(test)]
@@ -178,9 +260,15 @@ mod tests {
     #[test]
     fn default_app_data_lives_under_application_support() {
         let paths = AppPaths::from_env_values(home(), None, true);
+        #[cfg(target_os = "macos")]
         assert_eq!(
             paths.app_data(),
             Path::new("/Users/tester/Library/Application Support/com.sunven.skills-box")
+        );
+        #[cfg(target_os = "windows")]
+        assert_eq!(
+            paths.app_data(),
+            home().join("AppData").join("Roaming").join(APP_IDENTIFIER)
         );
         assert_eq!(paths.home(), home());
     }

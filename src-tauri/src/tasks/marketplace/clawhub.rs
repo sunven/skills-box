@@ -625,7 +625,7 @@ mod tests {
     fn native_publication_installs_into_global_and_project_scopes_with_attachments() {
         for project in [false, true] {
             let tmp = tempfile::tempdir().unwrap();
-            let root = fs::canonicalize(tmp.path()).unwrap();
+            let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
             let paths = AppPaths::new(root.join("home"), root.join("data"));
             paths.ensure_dirs().unwrap();
             fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -711,7 +711,7 @@ mod tests {
     #[test]
     fn scopes_stay_independent_and_unmanaged_name_conflicts_block_install() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -799,7 +799,7 @@ mod tests {
     #[test]
     fn native_update_replaces_canonical_and_record_and_keeps_the_attachment() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -913,7 +913,7 @@ mod tests {
     #[ignore = "live ClawHub install preview; requires network and optional system proxy"]
     async fn clawhub_live_install_preview_resolves_the_latest_archive() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -944,7 +944,7 @@ mod tests {
 
         for project in [false, true] {
             let tmp = tempfile::tempdir().unwrap();
-            let root = fs::canonicalize(tmp.path()).unwrap();
+            let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
             let paths = AppPaths::new(root.join("home"), root.join("data"));
             paths.ensure_dirs().unwrap();
             fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();

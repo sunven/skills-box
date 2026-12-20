@@ -799,7 +799,7 @@ fn push_unique(values: &mut Vec<String>, value: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     struct Fixture {
         _tmp: tempfile::TempDir,
@@ -856,7 +856,7 @@ mod tests {
         fs::create_dir_all(fixture.paths.home().join(".workbuddy")).unwrap();
         let root = fixture._tmp.path().join("project");
         fs::create_dir_all(&root).unwrap();
-        let root = fs::canonicalize(root).unwrap();
+        let root = crate::fsutil::canonicalize(root).unwrap();
         let registry = Arc::new(ProjectRegistry::new(fixture.paths.clone()));
         let scope = registry
             .add(root.to_str().unwrap())
@@ -920,7 +920,7 @@ mod tests {
             fs::create_dir_all(root.join(name).join("skills")).unwrap();
             symlink(&canonical, root.join(name).join("skills/alpha")).unwrap();
         }
-        let root = fs::canonicalize(root).unwrap();
+        let root = crate::fsutil::canonicalize(root).unwrap();
         let registry = Arc::new(ProjectRegistry::new(fixture.paths.clone()));
         let scope = registry
             .add(root.to_str().unwrap())
@@ -950,8 +950,8 @@ mod tests {
                 .unwrap();
             assert_eq!(attachment.agent_name, name);
             assert_eq!(
-                attachment.path,
-                root.join(format!(".{id}/skills/alpha")).to_string_lossy()
+                Path::new(&attachment.path),
+                root.join(format!(".{id}")).join("skills").join("alpha")
             );
         }
 

@@ -480,7 +480,7 @@ impl ProjectRegistry {
                 error = error
             ))
         })?;
-        let canonical = fs::canonicalize(candidate).map_err(|error| {
+        let canonical = crate::fsutil::canonicalize(candidate).map_err(|error| {
             AppError::project_invalid_root(tr!(
                 "projects.directory_parse_failed",
                 path = candidate.display(),
@@ -488,7 +488,7 @@ impl ProjectRegistry {
             ))
         })?;
 
-        if canonical == Path::new("/") {
+        if canonical.parent().is_none() {
             return Err(AppError::project_invalid_root(tr!(
                 "projects.root_directory_rejected"
             )));
@@ -571,7 +571,7 @@ fn project_lock_error(root: &Path) -> Option<String> {
 }
 
 fn canonical_or_raw(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    crate::fsutil::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn warning_message(path: &Path, detail: &str) -> String {
@@ -592,8 +592,9 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
     use crate::update::state::UpdateCheckStateStore;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     struct TestClock {
         now: Mutex<u64>,
@@ -679,7 +680,7 @@ mod tests {
 
         let entry = fixture.add(&root);
 
-        assert_eq!(entry.project.root, fs::canonicalize(&root).unwrap());
+        assert_eq!(entry.project.root, crate::fsutil::canonicalize(&root).unwrap());
         assert_eq!(entry.project.display_name, "my-app");
         assert_eq!(entry.project.added_at, 2_000);
         assert_eq!(entry.project.last_opened_at, 2_000);
@@ -765,6 +766,7 @@ mod tests {
         assert!(!fixture.paths.projects_path().exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn rejects_unreadable_directories() {
         let fixture = Fixture::new();
@@ -1047,7 +1049,7 @@ mod tests {
 
         assert_eq!(relocated.project.id, entry.project.id);
         assert_eq!(relocated.project.added_at, added_at);
-        assert_eq!(relocated.project.root, fs::canonicalize(&new_root).unwrap());
+        assert_eq!(relocated.project.root, crate::fsutil::canonicalize(&new_root).unwrap());
         assert_eq!(relocated.project.display_name, "new-name");
         assert!(relocated.project.last_opened_at > entry.project.last_opened_at);
         assert_eq!(fixture.scope(), relocated.project.scope());
@@ -1087,7 +1089,7 @@ mod tests {
             .into_iter()
             .find(|entry| entry.project.id == relocated.project.id)
             .unwrap();
-        assert_eq!(current.project.root, fs::canonicalize(&new_root).unwrap());
+        assert_eq!(current.project.root, crate::fsutil::canonicalize(&new_root).unwrap());
 
         // Relocating to the project's current root is a no-op update, not a
         // duplicate of itself.

@@ -213,12 +213,12 @@ async fn previews_same_name_and_project_source_conflicts_without_overwriting() {
     }
     fs::write(root.join(".agents/skills/beta/extra.md"), "An extra file").unwrap();
     fs::write(root.join("README.md"), "Project content").unwrap();
-    std::os::unix::fs::symlink(
+    crate::fsutil::test_symlink(
         "../../../README.md",
         root.join(".agents/skills/external/outside"),
     )
     .unwrap();
-    std::os::unix::fs::symlink(
+    crate::fsutil::test_symlink(
         root.join(".agents/skills/linked"),
         fixture.paths.canonical_skills_dir().join("linked"),
     )
@@ -242,7 +242,7 @@ async fn previews_same_name_and_project_source_conflicts_without_overwriting() {
     ).unwrap();
     let nonportable = root.join(".claude/skills/nonportable");
     write_skill(&nonportable, "# Link\n");
-    std::os::unix::fs::symlink(
+    crate::fsutil::test_symlink(
         "../../../.claude/skills/nonportable/SKILL.md",
         nonportable.join("link.md"),
     )
@@ -250,7 +250,7 @@ async fn previews_same_name_and_project_source_conflicts_without_overwriting() {
     let peer_dependent = root.join(".agents/skills/peer-dependent");
     write_skill(&peer_dependent, "# Link\n");
     fs::create_dir(root.join(".agents/skills/helper")).unwrap();
-    std::os::unix::fs::symlink(
+    crate::fsutil::test_symlink(
         "../helper/../peer-dependent/SKILL.md",
         peer_dependent.join("link.md"),
     )
@@ -341,7 +341,7 @@ async fn copies_into_an_independent_symlinked_global_store() {
     let canonical = fixture.paths.canonical_skills_dir();
     let shared = fixture.paths.home().join("global-skills");
     fs::rename(&canonical, &shared).unwrap();
-    std::os::unix::fs::symlink(&shared, canonical).unwrap();
+    crate::fsutil::test_symlink(&shared, canonical).unwrap();
     let scope = register(&fixture, &root);
     let preview = fixture
         .manager
@@ -409,6 +409,7 @@ async fn replacing_the_source_project_stops_the_global_batch() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn retry_attaches_after_a_failed_mount_without_copying_again() {
     use std::os::unix::fs::PermissionsExt;

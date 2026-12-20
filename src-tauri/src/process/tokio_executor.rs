@@ -41,28 +41,60 @@ fn fake_cli_override(
     if mode.is_empty() || !invokes_skills_cli(spec) {
         return None;
     }
-    let script = match mode {
-        "slow" => "sleep 30; printf 'fake skills CLI finished slowly\\n'; exit 0".to_string(),
-        "fail" => "echo 'fake skills CLI injected failure' >&2; exit 1".to_string(),
-        "invalid-json" => "printf 'fake skills output that is not json\\n'; exit 0".to_string(),
-        "cancel" => "while true; do sleep 1; done".to_string(),
-        other => {
-            let seconds = other.strip_prefix("slow:")?;
-            let seconds: u64 = seconds.parse().ok()?;
-            format!("sleep {seconds}; printf 'fake skills CLI finished slowly\\n'; exit 0")
-        }
-    };
-    Some((PathBuf::from("/bin/sh"), vec!["-c".to_string(), script]))
+    #[cfg(unix)]
+    {
+        let script = match mode {
+            "slow" => "sleep 30; printf 'fake skills CLI finished slowly\\n'; exit 0".to_string(),
+            "fail" => "echo 'fake skills CLI injected failure' >&2; exit 1".to_string(),
+            "invalid-json" => {
+                "printf 'fake skills output that is not json\\n'; exit 0".to_string()
+            }
+            "cancel" => "while true; do sleep 1; done".to_string(),
+            other => {
+                let seconds = other.strip_prefix("slow:")?;
+                let seconds: u64 = seconds.parse().ok()?;
+                format!("sleep {seconds}; printf 'fake skills CLI finished slowly\\n'; exit 0")
+            }
+        };
+        Some((PathBuf::from("/bin/sh"), vec!["-c".to_string(), script]))
+    }
+    #[cfg(windows)]
+    {
+        let script = match mode {
+            "slow" => "ping -n 31 127.0.0.1 >nul & echo fake skills CLI finished slowly & exit /b 0"
+                .to_string(),
+            "fail" => "echo fake skills CLI injected failure 1>&2 & exit /b 1".to_string(),
+            "invalid-json" => "echo fake skills output that is not json & exit /b 0".to_string(),
+            "cancel" => "ping -n 3600 127.0.0.1 >nul".to_string(),
+            other => {
+                let seconds = other.strip_prefix("slow:")?;
+                let seconds: u64 = seconds.parse().ok()?;
+                let pings = seconds.saturating_add(1);
+                format!(
+                    "ping -n {pings} 127.0.0.1 >nul & echo fake skills CLI finished slowly & exit /b 0"
+                )
+            }
+        };
+        let comspec = std::env::var_os("COMSPEC")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("cmd.exe"));
+        Some((comspec, vec!["/C".to_string(), script]))
+    }
 }
 
 fn invokes_skills_cli(spec: &CommandSpec) -> bool {
     let program = spec
         .program
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    program == "npx"
-        || program == "skills"
+    let stem = program
+        .strip_suffix(".cmd")
+        .or_else(|| program.strip_suffix(".exe"))
+        .or_else(|| program.strip_suffix(".bat"))
+        .unwrap_or(&program);
+    stem == "npx"
+        || stem == "skills"
         || spec
             .args
             .iter()
@@ -101,14 +133,29 @@ impl ProcessExecutor for TokioExecutor {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .process_group(0);
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        {
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        #[cfg(windows)]
+        let job = super::win_job::JobHandle::new().ok();
 
         let mut child = command.spawn().map_err(|error| ExecError::Spawn {
             program: spec.program.display().to_string(),
             message: error.to_string(),
         })?;
         let pid = child.id();
+        #[cfg(windows)]
+        if let (Some(job), Some(pid)) = (&job, pid) {
+            let _ = job.assign_pid(pid);
+        }
         let mut stdout_pipe = child
             .stdout
             .take()
@@ -145,27 +192,44 @@ impl ProcessExecutor for TokioExecutor {
                 // The leader is done, but a descendant that closed its pipes
                 // can still be running. Nothing may outlive the command we
                 // reported as finished, so clear the group.
+                #[cfg(unix)]
                 terminate_group(pid, libc::SIGKILL);
+                #[cfg(windows)]
+                if let Some(job) = &job {
+                    job.terminate();
+                }
                 (status, stdout, stderr)
             }
             WaitOutcome::Cancelled => {
+                #[cfg(unix)]
                 stop_child(&mut child, pid).await;
+                #[cfg(windows)]
+                stop_child_windows(&mut child, job.as_ref()).await;
                 return Err(ExecError::Cancelled);
             }
             WaitOutcome::TimedOut => {
+                #[cfg(unix)]
                 stop_child(&mut child, pid).await;
+                #[cfg(windows)]
+                stop_child_windows(&mut child, job.as_ref()).await;
                 return Err(ExecError::Timeout(spec.timeout));
             }
             WaitOutcome::Io(error) => {
+                #[cfg(unix)]
                 stop_child(&mut child, pid).await;
+                #[cfg(windows)]
+                stop_child_windows(&mut child, job.as_ref()).await;
                 return Err(ExecError::Io(error.to_string()));
             }
         };
 
+        #[cfg(unix)]
         let signal = {
             use std::os::unix::process::ExitStatusExt;
             status.signal()
         };
+        #[cfg(not(unix))]
+        let signal = None;
 
         Ok(ExecOutput {
             code: status.code(),
@@ -182,6 +246,7 @@ impl ProcessExecutor for TokioExecutor {
 /// child the group leader, so npx → npm → skills → git descendants are all
 /// covered. The leader may exit on SIGTERM while a descendant ignores it, so
 /// the grace period probes the group itself instead of only `child.wait()`.
+#[cfg(unix)]
 async fn stop_child(child: &mut Child, pid: Option<u32>) {
     terminate_group(pid, libc::SIGTERM);
     let Some(pid) = pid else {
@@ -214,6 +279,7 @@ async fn stop_child(child: &mut Child, pid: Option<u32>) {
     let _ = child.wait().await;
 }
 
+#[cfg(unix)]
 fn terminate_group(pid: Option<u32>, signal: i32) {
     if let Some(pid) = pid {
         // Safe: killpg only signals the child's own process group (set above
@@ -225,9 +291,26 @@ fn terminate_group(pid: Option<u32>, signal: i32) {
 }
 
 /// True while at least one process in the group still exists.
+#[cfg(unix)]
 fn group_alive(pid: u32) -> bool {
     // Safe: signal 0 only performs existence/permission checks.
     unsafe { libc::killpg(pid as libc::pid_t, 0) == 0 }
+}
+
+#[cfg(windows)]
+async fn stop_child_windows(child: &mut Child, job: Option<&super::win_job::JobHandle>) {
+    if let Some(job) = job {
+        job.terminate();
+        for _ in 0..40 {
+            let _ = child.try_wait();
+            if !job.has_active_processes() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+    let _ = child.kill().await;
+    let _ = child.wait().await;
 }
 
 #[cfg(test)]
@@ -236,17 +319,28 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn spec(program: &str, args: &[&str], env: &[(&str, &str)], timeout_ms: u64) -> CommandSpec {
+        let mut map = env
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect::<BTreeMap<_, _>>();
+        #[cfg(windows)]
+        for key in ["SYSTEMROOT", "COMSPEC", "PATH"] {
+            if !map.contains_key(key)
+                && let Ok(val) = std::env::var(key)
+            {
+                map.insert(key.to_string(), val);
+            }
+        }
         CommandSpec::new(
             program,
             args.iter().map(|arg| arg.to_string()).collect(),
-            "/tmp",
-            env.iter()
-                .map(|(key, value)| (key.to_string(), value.to_string()))
-                .collect::<BTreeMap<_, _>>(),
+            std::env::temp_dir(),
+            map,
             Duration::from_millis(timeout_ms),
         )
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn captures_stdout_and_exit_code() {
         let output = TokioExecutor
@@ -261,6 +355,7 @@ mod tests {
         assert_eq!(output.code, Some(0));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn reports_non_zero_exit_as_output_not_error() {
         let output = TokioExecutor
@@ -275,6 +370,7 @@ mod tests {
         assert_eq!(output.stderr_trimmed(), "boom");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn env_is_cleared_and_only_spec_env_is_visible() {
         let output = TokioExecutor
@@ -292,6 +388,7 @@ mod tests {
         assert_eq!(output.stdout, "/bin||bar");
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn times_out_and_kills_the_process_group() {
         let started = std::time::Instant::now();
@@ -309,6 +406,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn regression_timeout_covers_output_after_the_leader_exits() {
         let error = TokioExecutor
@@ -321,6 +419,7 @@ mod tests {
         assert_eq!(error, ExecError::Timeout(Duration::from_millis(100)));
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn regression_cancellation_covers_output_after_the_leader_exits() {
         let tmp = tempfile::tempdir().unwrap();
@@ -352,6 +451,7 @@ mod tests {
         assert_eq!(task.await.unwrap().unwrap_err(), ExecError::Cancelled);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn cancellation_kills_the_process_group_without_residue() {
         let tmp = tempfile::tempdir().unwrap();
@@ -404,6 +504,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn cancellation_escalates_to_sigkill_when_descendants_ignore_sigterm() {
         let tmp = tempfile::tempdir().unwrap();
@@ -513,9 +614,17 @@ mod tests {
     #[test]
     fn fake_cli_only_rewrites_the_skills_cli_and_only_in_debug() {
         let rewritten = apply_fake_cli(npx_spec(5_000), Some("fail"), true);
-        assert_eq!(rewritten.program, PathBuf::from("/bin/sh"));
-        assert_eq!(rewritten.args[0], "-c");
-        assert!(rewritten.args[1].contains("exit 1"));
+        #[cfg(unix)]
+        {
+            assert_eq!(rewritten.program, PathBuf::from("/bin/sh"));
+            assert_eq!(rewritten.args[0], "-c");
+            assert!(rewritten.args[1].contains("exit 1"));
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(rewritten.args[0], "/C");
+            assert!(rewritten.args[1].contains("exit /b 1"));
+        }
         assert_eq!(rewritten.timeout, Duration::from_secs(5));
 
         // Release builds and non-CLI probes are never rewritten.
@@ -527,12 +636,21 @@ mod tests {
         let probe = spec("/fake/bin/node", &["--version"], &[], 5_000);
         assert_eq!(apply_fake_cli(probe.clone(), Some("fail"), true), probe);
 
-        for (value, needle) in [
+        #[cfg(unix)]
+        let cases = [
             ("slow", "sleep 30"),
             ("slow:2", "sleep 2"),
             ("cancel", "while true"),
             ("invalid-json", "not json"),
-        ] {
+        ];
+        #[cfg(windows)]
+        let cases = [
+            ("slow", "ping -n 31"),
+            ("slow:2", "ping -n 3"),
+            ("cancel", "ping -n 3600"),
+            ("invalid-json", "not json"),
+        ];
+        for (value, needle) in cases {
             let rewritten = apply_fake_cli(npx_spec(5_000), Some(value), true);
             assert!(
                 rewritten
@@ -547,6 +665,54 @@ mod tests {
             apply_fake_cli(untouched.clone(), Some("nonsense"), true),
             untouched
         );
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_executor_captures_output_isolates_env_and_kills_job_on_timeout() {
+        let comspec = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string());
+        let ok = TokioExecutor
+            .run(spec(&comspec, &["/C", "echo hello"], &[], 5_000), CancelToken::new())
+            .await
+            .unwrap();
+        assert!(ok.success());
+        assert_eq!(ok.stdout_trimmed(), "hello");
+
+        let fail = TokioExecutor
+            .run(
+                spec(&comspec, &["/C", "echo boom 1>&2 & exit /b 7"], &[], 5_000),
+                CancelToken::new(),
+            )
+            .await
+            .unwrap();
+        assert!(!fail.success());
+        assert_eq!(fail.code, Some(7));
+        assert!(fail.stderr_trimmed().contains("boom"));
+
+        let isolated = TokioExecutor
+            .run(
+                spec(
+                    &comspec,
+                    &["/C", "echo %FOO%:%UNRELATED_VAR%"],
+                    &[("FOO", "bar")],
+                    5_000,
+                ),
+                CancelToken::new(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(isolated.stdout_trimmed(), "bar:%UNRELATED_VAR%");
+
+        let started = std::time::Instant::now();
+        let timeout = TokioExecutor
+            .run(
+                spec(&comspec, &["/C", "ping -n 20 127.0.0.1 >nul"], &[], 200),
+                CancelToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(timeout, ExecError::Timeout(Duration::from_millis(200)));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 
     #[tokio::test]

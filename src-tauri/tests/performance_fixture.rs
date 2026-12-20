@@ -12,7 +12,7 @@
 //! acceptance record.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use skills_box_lib::fsutil::test_symlink as symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};

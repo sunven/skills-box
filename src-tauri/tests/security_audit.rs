@@ -3,7 +3,7 @@
 //! environment hooks. Runtime behavior is covered by the module tests.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use skills_box_lib::fsutil::test_symlink as symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -281,7 +281,7 @@ fn project_scope_grants_only_the_registered_root_and_rejects_escapes() {
     assert_eq!(roots[0].kind, RootKind::Project);
     assert_eq!(
         roots[0].path,
-        fs::canonicalize(&root).unwrap(),
+        skills_box_lib::fsutil::canonicalize(&root).unwrap(),
         "the allowed root is the registered project root"
     );
     // No global canonical/agent root leaks into a project scope.

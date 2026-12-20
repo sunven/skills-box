@@ -37,6 +37,18 @@ pub struct SearchEnv {
 
 impl SearchEnv {
     pub fn from_values(home: &Path, vars: &BTreeMap<String, String>) -> Self {
+        #[cfg(windows)]
+        {
+            Self::from_values_windows(home, vars)
+        }
+        #[cfg(not(windows))]
+        {
+            Self::from_values_unix(home, vars)
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn from_values_unix(home: &Path, vars: &BTreeMap<String, String>) -> Self {
         let volta_home = non_empty(vars, "VOLTA_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".volta"));
@@ -86,6 +98,90 @@ impl SearchEnv {
                 PathBuf::from("/usr/local/bin/git"),
                 PathBuf::from("/usr/bin/git"),
             ],
+        }
+    }
+
+    #[cfg(windows)]
+    fn from_values_windows(home: &Path, vars: &BTreeMap<String, String>) -> Self {
+        let local_appdata = non_empty_ci(vars, "LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Local"));
+        let appdata = non_empty_ci(vars, "APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"));
+        let program_files = non_empty_ci(vars, "PROGRAMFILES")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+        let program_files_x86 = non_empty_ci(vars, "PROGRAMFILES(X86)")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+
+        let volta_home = non_empty_ci(vars, "VOLTA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| local_appdata.join("Volta"));
+
+        let mut fnm_bases = Vec::new();
+        if let Some(dir) = non_empty_ci(vars, "FNM_DIR") {
+            fnm_bases.push(PathBuf::from(dir));
+        }
+        fnm_bases.push(appdata.join("fnm"));
+        fnm_bases.push(local_appdata.join("fnm"));
+        fnm_bases.push(home.join(".fnm"));
+        dedupe_paths(&mut fnm_bases);
+
+        let nvm_dir = non_empty_ci(vars, "NVM_HOME")
+            .or_else(|| non_empty_ci(vars, "NVM_DIR"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| appdata.join("nvm"));
+
+        let mut system_nodes = Vec::new();
+        if let Some(symlink_dir) = non_empty_ci(vars, "NVM_SYMLINK") {
+            system_nodes.push(Path::new(symlink_dir).join("node.exe"));
+        }
+        if let Some(path_var) = non_empty_ci(vars, "PATH") {
+            for dir in std::env::split_paths(path_var).filter(|p| p.is_absolute()) {
+                system_nodes.push(dir.join("node.exe"));
+            }
+        }
+        system_nodes.push(program_files.join("nodejs").join("node.exe"));
+        system_nodes.push(local_appdata.join("Programs").join("nodejs").join("node.exe"));
+        system_nodes.push(home.join("scoop").join("shims").join("node.exe"));
+        system_nodes.push(
+            home.join("scoop")
+                .join("apps")
+                .join("nodejs")
+                .join("current")
+                .join("node.exe"),
+        );
+        dedupe_paths(&mut system_nodes);
+
+        let mut git_candidates = Vec::new();
+        if let Some(path_var) = non_empty_ci(vars, "PATH") {
+            for dir in std::env::split_paths(path_var).filter(|p| p.is_absolute()) {
+                git_candidates.push(dir.join("git.exe"));
+            }
+        }
+        git_candidates.push(program_files.join("Git").join("cmd").join("git.exe"));
+        git_candidates.push(program_files.join("Git").join("bin").join("git.exe"));
+        git_candidates.push(program_files_x86.join("Git").join("cmd").join("git.exe"));
+        git_candidates.push(
+            local_appdata
+                .join("Programs")
+                .join("Git")
+                .join("cmd")
+                .join("git.exe"),
+        );
+        git_candidates.push(home.join("scoop").join("shims").join("git.exe"));
+        dedupe_paths(&mut git_candidates);
+
+        Self {
+            volta_home: Some(volta_home),
+            fnm_bases,
+            nvm_dir: Some(nvm_dir),
+            homebrew_nodes: Vec::new(),
+            system_nodes,
+            login_shell: PathBuf::new(),
+            git_candidates,
         }
     }
 }
@@ -329,18 +425,30 @@ impl EnvResolver {
 
         let mut candidates = Vec::new();
         if let Some(volta_home) = &self.config.search.volta_home {
-            candidates.push(NodeCandidate {
-                path: volta_home.join("bin/node"),
-                source: PathSource::Volta,
-                detail: "Volta".to_string(),
-            });
+            for bin in node_candidate_paths(&volta_home.join("bin")) {
+                candidates.push(NodeCandidate {
+                    path: bin,
+                    source: PathSource::Volta,
+                    detail: "Volta".to_string(),
+                });
+            }
         }
         for base in &self.config.search.fnm_bases {
-            candidates.push(NodeCandidate {
-                path: base.join("aliases/default/bin/node"),
-                source: PathSource::Fnm,
-                detail: tr!("env.node_source.fnm_default").to_string(),
-            });
+            #[cfg(windows)]
+            for bin in node_candidate_paths(&base.join("aliases").join("default")) {
+                candidates.push(NodeCandidate {
+                    path: bin,
+                    source: PathSource::Fnm,
+                    detail: tr!("env.node_source.fnm_default").to_string(),
+                });
+            }
+            for bin in node_candidate_paths(&base.join("aliases").join("default").join("bin")) {
+                candidates.push(NodeCandidate {
+                    path: bin,
+                    source: PathSource::Fnm,
+                    detail: tr!("env.node_source.fnm_default").to_string(),
+                });
+            }
         }
         if let Some(nvm_dir) = &self.config.search.nvm_dir {
             candidates.extend(nvm_candidates(nvm_dir));
@@ -377,21 +485,28 @@ impl EnvResolver {
             if dir.as_os_str().is_empty() {
                 continue;
             }
-            let path = dir.join("node");
-            if known.contains(path.as_path()) {
-                continue;
+            for path in node_candidate_paths(dir) {
+                if known.contains(path.as_path()) {
+                    continue;
+                }
+                candidates.push(NodeCandidate {
+                    path,
+                    source: PathSource::LoginShell,
+                    detail: tr!("env.node_source.login_shell_path", path = dir.display()),
+                });
             }
-            candidates.push(NodeCandidate {
-                path,
-                source: PathSource::LoginShell,
-                detail: tr!("env.node_source.login_shell_path", path = dir.display()),
-            });
         }
         dedupe_candidates(&mut candidates);
         candidates
     }
 
     async fn login_shell_paths(&self) -> LoginShellOutcome {
+        if self.config.search.login_shell.as_os_str().is_empty() {
+            return LoginShellOutcome {
+                dirs: Vec::new(),
+                warning: None,
+            };
+        }
         let mut env = self.base_child_env(None, None);
         env.insert(
             "PATH".to_string(),
@@ -469,7 +584,7 @@ impl EnvResolver {
                     }
 
                     let node_dir = candidate.path.parent().unwrap_or(Path::new("/"));
-                    let npx_path = node_dir.join("npx");
+                    let npx_path = find_npx_in(node_dir);
                     if !is_executable_file(&npx_path) {
                         result.record_failure(NodeFailure {
                             kind: NodeFailureKind::NpxMissing,
@@ -693,7 +808,7 @@ impl EnvResolver {
         };
 
         let node_dir = node.path.parent().unwrap_or(Path::new("/"));
-        let expected = node_dir.join("npx");
+        let expected = find_npx_in(node_dir);
         match result.failure.as_ref().map(|failure| failure.kind) {
             Some(NodeFailureKind::NpxProbeFailed) => {
                 let detail = result
@@ -731,7 +846,7 @@ impl EnvResolver {
     async fn resolve_git(&self, extra_dirs: &[PathBuf]) -> GitOutcome {
         let mut candidates = self.config.search.git_candidates.clone();
         for dir in extra_dirs {
-            candidates.push(dir.join("git"));
+            candidates.extend(git_candidate_paths(dir));
         }
         dedupe_paths(&mut candidates);
 
@@ -1053,17 +1168,31 @@ pub fn node_override_from_env(vars: &BTreeMap<String, String>, debug: bool) -> O
 }
 
 fn nvm_candidates(nvm_dir: &Path) -> Vec<NodeCandidate> {
-    let versions_dir = nvm_dir.join("versions/node");
-    let mut versions: Vec<(Version, PathBuf)> = std::fs::read_dir(&versions_dir)
+    let mut versions: Vec<(Version, PathBuf)> = Vec::new();
+    let unix_versions_dir = nvm_dir.join("versions").join("node");
+    for entry in std::fs::read_dir(&unix_versions_dir)
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let version = Version::parse(name.trim_start_matches('v')).ok()?;
-            Some((version, entry.path().join("bin/node")))
-        })
-        .collect();
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Ok(version) = Version::parse(name.trim_start_matches('v')) {
+            for bin in node_candidate_paths(&entry.path().join("bin")) {
+                versions.push((version.clone(), bin));
+            }
+        }
+    }
+    #[cfg(windows)]
+    for entry in std::fs::read_dir(nvm_dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Ok(version) = Version::parse(name.trim_start_matches('v')) {
+            versions.push((version, entry.path().join("node.exe")));
+        }
+    }
     versions.sort_by(|left, right| right.0.cmp(&left.0));
 
     let alias = std::fs::read_to_string(nvm_dir.join("alias/default"))
@@ -1079,15 +1208,19 @@ fn nvm_candidates(nvm_dir: &Path) -> Vec<NodeCandidate> {
             .next()
             .map(|character| character.is_ascii_digit())
             .unwrap_or(false)
-            && let Some((_, path)) = versions
+            && let Some((matched_version, _)) = versions
                 .iter()
                 .find(|(version, _)| version_matches_alias(version, prefix))
         {
-            candidates.push(NodeCandidate {
-                path: path.clone(),
-                source: PathSource::Nvm,
-                detail: tr!("env.node_source.nvm_default", alias = alias),
-            });
+            for (version, path) in &versions {
+                if version == matched_version {
+                    candidates.push(NodeCandidate {
+                        path: path.clone(),
+                        source: PathSource::Nvm,
+                        detail: tr!("env.node_source.nvm_default", alias = alias),
+                    });
+                }
+            }
         }
     }
     for (version, path) in versions {
@@ -1141,22 +1274,66 @@ fn parse_login_path(raw: &str) -> Option<Vec<PathBuf>> {
     // A relative entry would resolve against whatever directory a command
     // runs in — the registered project root for project installs — so a shell
     // profile could make the app run a `node` or `git` from inside that repo.
-    let mut dirs: Vec<PathBuf> = value
-        .split(':')
-        .filter(|part| !part.is_empty())
-        .map(PathBuf::from)
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(value)
+        .filter(|part| !part.as_os_str().is_empty())
         .filter(|part| part.is_absolute())
         .collect();
     dedupe_paths(&mut dirs);
     Some(dirs)
 }
 
+fn node_candidate_paths(dir: &Path) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        vec![dir.join("node.exe"), dir.join("node")]
+    }
+    #[cfg(not(windows))]
+    {
+        vec![dir.join("node")]
+    }
+}
+
+fn find_npx_in(dir: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        for name in ["npx.cmd", "npx.exe", "npx"] {
+            let candidate = dir.join(name);
+            if is_executable_file(&candidate) {
+                return candidate;
+            }
+        }
+        dir.join("npx.cmd")
+    }
+    #[cfg(not(windows))]
+    {
+        dir.join("npx")
+    }
+}
+
+fn git_candidate_paths(dir: &Path) -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        vec![dir.join("git.exe"), dir.join("git.cmd"), dir.join("git")]
+    }
+    #[cfg(not(windows))]
+    {
+        vec![dir.join("git")]
+    }
+}
+
 fn is_executable_file(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return false;
-    };
-    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return false;
+        };
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+    }
 }
 
 fn dedupe_paths(paths: &mut Vec<PathBuf>) {
@@ -1175,6 +1352,15 @@ fn non_empty<'a>(vars: &'a BTreeMap<String, String>, key: &str) -> Option<&'a st
         .filter(|value| !value.is_empty())
 }
 
+#[cfg(windows)]
+fn non_empty_ci<'a>(vars: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    non_empty(vars, key).or_else(|| {
+        vars.iter()
+            .find(|(k, v)| k.eq_ignore_ascii_case(key) && !v.is_empty())
+            .map(|(_, v)| v.as_str())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1182,6 +1368,7 @@ mod tests {
     use crate::process::fake::{ScriptedExecutor, ScriptedResponse};
     use std::collections::BTreeMap;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
     struct Fixture {
@@ -1232,9 +1419,12 @@ mod tests {
     fn make_executable(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "#!/bin/sh\n").unwrap();
-        let mut permissions = fs::metadata(path).unwrap().permissions();
-        permissions.set_mode(0o755);
-        fs::set_permissions(path, permissions).unwrap();
+        #[cfg(unix)]
+        {
+            let mut permissions = fs::metadata(path).unwrap().permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(path, permissions).unwrap();
+        }
     }
 
     fn make_node_bin(dir: &Path) -> PathBuf {
@@ -1242,6 +1432,10 @@ mod tests {
         make_executable(&node);
         make_executable(&dir.join("npx"));
         node
+    }
+
+    fn fnm_default_bin(tmp: &Path) -> PathBuf {
+        tmp.join("fnm").join("aliases").join("default").join("bin")
     }
 
     fn make_git(dir: &Path) -> PathBuf {
@@ -1358,7 +1552,7 @@ mod tests {
         let mut fixture = Fixture::new();
         fs::create_dir_all(fixture.paths.app_data()).unwrap();
         fs::write(fixture.paths.projects_path(), "{not json").unwrap();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -1385,8 +1579,17 @@ mod tests {
     #[tokio::test]
     async fn discovers_volta_before_nvm() {
         let mut fixture = Fixture::new();
-        let volta_node = make_node_bin(&fixture._tmp.path().join("volta/bin"));
-        let nvm_node = make_node_bin(&fixture._tmp.path().join("nvm/versions/node/v24.15.0/bin"));
+        let volta_node = make_node_bin(&fixture._tmp.path().join("volta").join("bin"));
+        let nvm_node = make_node_bin(
+            &fixture
+                ._tmp
+                .path()
+                .join("nvm")
+                .join("versions")
+                .join("node")
+                .join("v24.15.0")
+                .join("bin"),
+        );
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.volta_home = Some(fixture._tmp.path().join("volta"));
         fixture.search.nvm_dir = Some(fixture._tmp.path().join("nvm"));
@@ -1413,7 +1616,7 @@ mod tests {
     #[tokio::test]
     async fn uses_fnm_default_alias() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -1432,9 +1635,9 @@ mod tests {
         let nvm = fixture._tmp.path().join("nvm");
         fs::create_dir_all(nvm.join("alias")).unwrap();
         fs::write(nvm.join("alias/default"), "24\n").unwrap();
-        let high = make_node_bin(&nvm.join("versions/node/v24.15.0/bin"));
-        let low = make_node_bin(&nvm.join("versions/node/v24.9.0/bin"));
-        let _too_old = make_node_bin(&nvm.join("versions/node/v20.11.0/bin"));
+        let high = make_node_bin(&nvm.join("versions").join("node").join("v24.15.0").join("bin"));
+        let low = make_node_bin(&nvm.join("versions").join("node").join("v24.9.0").join("bin"));
+        let _too_old = make_node_bin(&nvm.join("versions").join("node").join("v20.11.0").join("bin"));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.nvm_dir = Some(nvm);
         fixture.search.git_candidates = vec![git.clone()];
@@ -1559,7 +1762,7 @@ mod tests {
     #[tokio::test]
     async fn finds_login_only_git_after_finding_node_statically() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         let login_bin = fixture._tmp.path().join("custom-git/bin");
         let git = make_git(&login_bin);
@@ -1592,7 +1795,7 @@ mod tests {
     #[tokio::test]
     async fn node_below_minimum_is_reported_as_too_old() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
 
         let executor = Arc::new(login_rule(
@@ -1657,7 +1860,7 @@ mod tests {
     #[tokio::test]
     async fn missing_git_is_reported_while_node_stays_usable() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
 
         let executor = Arc::new(standard_executor(
@@ -1678,7 +1881,7 @@ mod tests {
     #[tokio::test]
     async fn unavailable_cli_is_reported_with_stderr_detail() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -1719,7 +1922,7 @@ mod tests {
     async fn latest_cli_accepts_the_resolved_version_without_pinning_execution() {
         for version in ["1.8.0", "2.0.0"] {
             let mut fixture = Fixture::new();
-            let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+            let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
             let git = make_git(&fixture._tmp.path().join("git-bin"));
             fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
             fixture.search.git_candidates = vec![git.clone()];
@@ -1750,7 +1953,7 @@ mod tests {
     async fn latest_cli_rejects_missing_or_invalid_version_output() {
         for version in ["", "not-a-version"] {
             let mut fixture = Fixture::new();
-            let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+            let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
             let git = make_git(&fixture._tmp.path().join("git-bin"));
             fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
             fixture.search.git_candidates = vec![git.clone()];
@@ -1769,7 +1972,7 @@ mod tests {
     #[tokio::test]
     async fn exact_cli_version_mismatch_maps_to_env_version_unsupported() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -1898,7 +2101,7 @@ mod tests {
     #[tokio::test]
     async fn node_probe_timeout_is_reported() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
 
         let executor = Arc::new(login_rule(
@@ -1918,7 +2121,7 @@ mod tests {
     #[tokio::test]
     async fn cli_probe_receives_node_path_minimal_env_and_app_data_cwd() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -1946,7 +2149,12 @@ mod tests {
         let node_dir = node.parent().unwrap();
         assert_eq!(cli_call.program, node_dir.join("npx"));
         assert_eq!(cli_call.cwd, fixture.paths.cli_cwd());
-        assert!(cli_call.env["PATH"].starts_with(&format!("{}:", node_dir.display())));
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        assert!(
+            cli_call.env["PATH"].starts_with(&format!("{}{sep}", node_dir.display())),
+            "{}",
+            cli_call.env["PATH"]
+        );
         assert_eq!(cli_call.env["DISABLE_TELEMETRY"], "1");
         assert_eq!(cli_call.env["DO_NOT_TRACK"], "1");
         assert_eq!(cli_call.env["CI"], "true");
@@ -1963,7 +2171,7 @@ mod tests {
     #[tokio::test]
     async fn report_includes_detected_agents_and_lock_health() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -1990,7 +2198,7 @@ mod tests {
     #[tokio::test]
     async fn environment_service_caches_until_refresh() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -2018,7 +2226,7 @@ mod tests {
     #[tokio::test]
     async fn detailed_resolution_exposes_absolute_cli_runtime() {
         let mut fixture = Fixture::new();
-        let node = make_node_bin(&fixture._tmp.path().join("fnm/aliases/default/bin"));
+        let node = make_node_bin(&fnm_default_bin(fixture._tmp.path()));
         let git = make_git(&fixture._tmp.path().join("git-bin"));
         fixture.search.fnm_bases = vec![fixture._tmp.path().join("fnm")];
         fixture.search.git_candidates = vec![git.clone()];
@@ -2037,8 +2245,9 @@ mod tests {
         assert_eq!(runtime.home, fixture.paths.home());
         assert_eq!(runtime.pinned_version, "latest");
         assert_eq!(runtime.env["CI"], "true");
+        let sep = if cfg!(windows) { ";" } else { ":" };
         assert!(
-            runtime.env["PATH"].starts_with(&format!("{}:", node_dir.display())),
+            runtime.env["PATH"].starts_with(&format!("{}{sep}", node_dir.display())),
             "node bin must lead PATH"
         );
         assert_eq!(resolved.report.pinned_cli_version, "latest");
@@ -2073,17 +2282,46 @@ mod tests {
 
     #[test]
     fn parses_login_path_marker_and_dedupes() {
-        let dirs =
-            parse_login_path("shell noise\n__SKILLS_BOX_PATH__/a/bin:/b/bin:/a/bin:/usr/bin\n")
-                .unwrap();
-        assert_eq!(
-            dirs,
+        #[cfg(unix)]
+        let (raw, expected) = (
+            "shell noise\n__SKILLS_BOX_PATH__/a/bin:/b/bin:/a/bin:/usr/bin\n",
             vec![
                 PathBuf::from("/a/bin"),
                 PathBuf::from("/b/bin"),
-                PathBuf::from("/usr/bin")
-            ]
+                PathBuf::from("/usr/bin"),
+            ],
         );
+        #[cfg(windows)]
+        let (raw, expected) = (
+            "shell noise\n__SKILLS_BOX_PATH__C:\\a\\bin;C:\\b\\bin;C:\\a\\bin;C:\\Windows\\System32\n",
+            vec![
+                PathBuf::from(r"C:\a\bin"),
+                PathBuf::from(r"C:\b\bin"),
+                PathBuf::from(r"C:\Windows\System32"),
+            ],
+        );
+        let dirs = parse_login_path(raw).unwrap();
+        assert_eq!(dirs, expected);
         assert!(parse_login_path("no marker").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_search_env_resolves_case_insensitive_vars_and_skips_login_shell() {
+        let home = Path::new(r"C:\Users\tester");
+        let vars = BTreeMap::from([
+            ("Path".to_string(), r"C:\custom\node;C:\custom\git".to_string()),
+            ("ProgramFiles".to_string(), r"C:\Program Files".to_string()),
+            ("NVM_SYMLINK".to_string(), r"C:\nvm4w\nodejs".to_string()),
+            ("LocalAppData".to_string(), r"C:\Users\tester\AppData\Local".to_string()),
+        ]);
+        let search = SearchEnv::from_values(home, &vars);
+        assert!(search.login_shell.as_os_str().is_empty());
+        assert!(search.homebrew_nodes.is_empty());
+        assert!(search.system_nodes.contains(&PathBuf::from(r"C:\nvm4w\nodejs\node.exe")));
+        assert!(search.system_nodes.contains(&PathBuf::from(r"C:\custom\node\node.exe")));
+        assert!(search.system_nodes.contains(&PathBuf::from(r"C:\Program Files\nodejs\node.exe")));
+        assert!(search.git_candidates.contains(&PathBuf::from(r"C:\custom\git\git.exe")));
+        assert!(search.git_candidates.contains(&PathBuf::from(r"C:\Program Files\Git\cmd\git.exe")));
     }
 }

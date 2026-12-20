@@ -1,6 +1,6 @@
 # Skills Box
 
-A macOS-first desktop app for managing globally installed Agent Skills across
+A macOS and Windows desktop app for managing installed Agent Skills across
 coding agents: inventory, discover, install, update, detach, and uninstall.
 
 Install from public HTTPS Git repositories, including GitHub, GitLab, Gitee,
@@ -90,10 +90,11 @@ session and asks you to click **安装并重启** when ready. Installation preve
 new writes and closing/quitting until the restart handoff. No Skill files are
 changed by an App update.
 
-Automatic releases follow fanyifanyi and target macOS Apple Silicon, with
-ad-hoc application signing. When opening a download for the first time, macOS may
-require approval in Privacy & Security. Move the app from its DMG to Applications
-or another writable directory before updating. See [release setup](docs/releasing.md)
+Automatic releases target macOS Apple Silicon (`dmg`, `app`) and Windows x64
+(`nsis`), with updater artifacts signed by this app's updater key. On macOS,
+applications use ad-hoc signing and may require first-launch approval in Privacy
+& Security; move the app from its DMG to Applications or another writable
+directory before updating. See [release setup](docs/releasing.md)
 for signing keys, local signed builds and the complete release workflow.
 
 ## Application data

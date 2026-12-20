@@ -1,9 +1,7 @@
 //! App-level credentials. Only presence and source cross the read IPC seam.
 //! Secrets are never forwarded to CLI/Git processes or included in Debug.
 
-use std::fs::{self, OpenOptions};
 use std::io::Read;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -224,11 +222,7 @@ fn normalize_token(raw: &str) -> Result<String, AppError> {
 }
 
 fn load(path: &Path) -> Result<SettingsFile, AppError> {
-    let mut file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
+    let mut file = match crate::fsutil::open_no_follow_read(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(SettingsFile::default());
@@ -241,7 +235,7 @@ fn load(path: &Path) -> Result<SettingsFile, AppError> {
     if !metadata.is_file() || metadata.len() > 65_536 {
         return Err(AppError::settings_read_failed());
     }
-    file.set_permissions(fs::Permissions::from_mode(0o600))
+    crate::fsutil::set_private_permissions(&file)
         .map_err(|_| AppError::settings_read_failed())?;
     let mut raw = String::new();
     (&mut file)
@@ -273,7 +267,9 @@ fn persist(path: &Path, config: &SettingsFile) -> Result<(), AppError> {
 mod tests {
     use super::*;
     use crate::error::ErrorCode;
-    use std::os::unix::fs::symlink;
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn paths(tmp: &tempfile::TempDir) -> AppPaths {
         AppPaths::new(tmp.path().join("home"), tmp.path().join("app"))
@@ -347,6 +343,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn settings_and_replacement_files_are_private_without_temporary_leftovers() {
         let tmp = tempfile::tempdir().unwrap();
@@ -413,6 +410,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn symlinks_are_rejected_and_failed_save_preserves_the_original_file_and_memory() {
         let tmp = tempfile::tempdir().unwrap();

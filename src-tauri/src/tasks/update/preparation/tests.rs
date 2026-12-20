@@ -225,7 +225,7 @@ struct Fixture {
 impl Fixture {
     fn new(source: MarketplaceSource) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.canonical_skills_dir().join("sample")).unwrap();

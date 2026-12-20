@@ -1,8 +1,6 @@
 use super::history::History;
 use crate::error::AppError;
-use std::fs::OpenOptions;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -10,11 +8,7 @@ fn read_error() -> AppError {
     AppError::discovery_read_failed()
 }
 pub fn load(path: &Path) -> Result<History, AppError> {
-    let mut file = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
+    let mut file = match crate::fsutil::open_no_follow_read(path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(History::default()),
         Err(_) => return Err(read_error()),
@@ -63,12 +57,15 @@ mod tests {
             assert!(load(&path).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), raw);
         }
-        fs::remove_file(&path).unwrap();
-        let target = tmp.path().join("target");
-        fs::write(&target, "keep").unwrap();
-        std::os::unix::fs::symlink(&target, &path).unwrap();
-        assert!(load(&path).is_err());
-        assert!(persist(&path, &h).is_err());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
+        #[cfg(unix)]
+        {
+            fs::remove_file(&path).unwrap();
+            let target = tmp.path().join("target");
+            fs::write(&target, "keep").unwrap();
+            std::os::unix::fs::symlink(&target, &path).unwrap();
+            assert!(load(&path).is_err());
+            assert!(persist(&path, &h).is_err());
+            assert_eq!(fs::read_to_string(&target).unwrap(), "keep");
+        }
     }
 }

@@ -290,6 +290,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn an_unreadable_file_is_a_lock_read_failure() {
         use std::os::unix::fs::PermissionsExt;

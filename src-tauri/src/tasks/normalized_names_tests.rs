@@ -110,7 +110,7 @@ async fn finished(
 async fn original_names_survive_install_update_attachments_backup_and_project_copy() {
     for project_scope in [false, true] {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("app-data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".workbuddy")).unwrap();
@@ -156,7 +156,7 @@ async fn original_names_survive_install_update_attachments_backup_and_project_co
             paths.home()
         };
         let attachment = agent_root.join(".workbuddy/skills/my-skill");
-        assert_eq!(fs::canonicalize(&attachment).unwrap(), canonical);
+        assert_eq!(crate::fsutil::canonicalize(&attachment).unwrap(), canonical);
         let snapshot = ReadModel::with_projects(paths.clone(), registry.clone())
             .snapshot(&scope)
             .unwrap();
@@ -232,7 +232,7 @@ async fn original_names_survive_install_update_attachments_backup_and_project_co
             assert_eq!(copied.skills[0].name, "My Skill");
             assert_eq!(copied.skills[0].management, ManagementState::Managed);
         } else {
-            fs::remove_file(&attachment).unwrap();
+            crate::fsutil::remove_symlink(&attachment).unwrap();
             fs::remove_dir_all(&canonical).unwrap();
             let stale = crate::tasks::stale_records::list(&paths, &layout).unwrap();
             assert_eq!(stale.len(), 1);
@@ -253,7 +253,7 @@ async fn original_names_survive_install_update_attachments_backup_and_project_co
                     .target
                     .paths
                     .iter()
-                    .all(|path| path.ends_with("/my-skill"))
+                    .all(|path| path.replace('\\', "/").ends_with("/my-skill"))
             );
         }
     }

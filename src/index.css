@@ -273,6 +273,11 @@
   -webkit-user-select: none;
 }
 
+:root[data-platform="windows"] .app-titlebar {
+  /* Windows uses the native titlebar; no left traffic-light inset is needed. */
+  padding: 0 12px;
+}
+
 .app-titlebar-name {
   display: flex;
   flex: none;

@@ -93,7 +93,7 @@ impl Fixture {
         let mut state = AppState::new(paths.clone());
         let root = tmp.path().join("project");
         fs::create_dir_all(&root).unwrap();
-        let root = fs::canonicalize(root).unwrap();
+        let root = crate::fsutil::canonicalize(root).unwrap();
         let scope = state
             .projects
             .add(root.to_str().unwrap())

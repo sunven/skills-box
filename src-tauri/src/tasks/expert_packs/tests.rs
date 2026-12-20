@@ -38,7 +38,7 @@ impl Fixture {
 
     fn with_agents(project: bool, selected: &[&str]) -> Self {
         let tmp = tempfile::tempdir().unwrap();
-        let root = fs::canonicalize(tmp.path()).unwrap();
+        let root = crate::fsutil::canonicalize(tmp.path()).unwrap();
         let paths = AppPaths::new(root.join("home"), root.join("data"));
         paths.ensure_dirs().unwrap();
         fs::create_dir_all(paths.home().join(".claude/skills")).unwrap();
@@ -218,6 +218,7 @@ fn result(outcome: FinishOutcome) -> crate::tasks::TaskResult {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn publication_member_and_workflow_failures_retain_warnings_content_and_prior_attachments() {
     use std::os::unix::fs::PermissionsExt;
@@ -363,6 +364,7 @@ async fn publication_member_and_workflow_failures_retain_warnings_content_and_pr
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn publication_workflow_record_failure_stops_before_baseline_and_attachments() {
     use std::os::unix::fs::PermissionsExt;
@@ -422,8 +424,8 @@ async fn cursor_pack_install_and_supplement_create_required_global_attachments()
     for name in f.plan.snapshot.names() {
         assert!(cursor.join(name).is_symlink());
         assert_eq!(
-            fs::canonicalize(cursor.join(name)).unwrap(),
-            fs::canonicalize(f.plan.layout.canonical_dir.join(name)).unwrap()
+            crate::fsutil::canonicalize(cursor.join(name)).unwrap(),
+            crate::fsutil::canonicalize(f.plan.layout.canonical_dir.join(name)).unwrap()
         );
     }
     assert!(
@@ -432,8 +434,8 @@ async fn cursor_pack_install_and_supplement_create_required_global_attachments()
             .complete
     );
 
-    fs::remove_file(cursor.join("first")).unwrap();
-    fs::remove_file(cursor.join("pack")).unwrap();
+    crate::fsutil::remove_symlink(&cursor.join("first")).unwrap();
+    crate::fsutil::remove_symlink(&cursor.join("pack")).unwrap();
     let before = fs::read(f.plan.layout.canonical_dir.join("first/SKILL.md")).unwrap();
     let baselines = BaselineStore::for_scope(&f.paths, &f.plan.layout.scope);
     let baseline_bytes: Vec<_> = f
@@ -487,7 +489,7 @@ async fn cursor_pack_install_and_supplement_create_required_global_attachments()
 
 #[tokio::test]
 async fn regression_pack_completeness_rejects_links_to_other_content() {
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     for (project, agent, directory) in [
         (false, "claude-code", ".claude/skills"),
@@ -501,7 +503,7 @@ async fn regression_pack_completeness_rejects_links_to_other_content() {
             let unrelated = f.plan.layout.root.join("unrelated").join(name);
             fs::create_dir_all(&unrelated).unwrap();
             fs::write(unrelated.join("SKILL.md"), "unrelated content").unwrap();
-            fs::remove_file(&attachment).unwrap();
+            crate::fsutil::remove_symlink(&attachment).unwrap();
             symlink(&unrelated, &attachment).unwrap();
 
             let observed = state::observe(&f.paths, &f.plan.layout, &f.plan.snapshot).unwrap();
@@ -524,7 +526,7 @@ async fn regression_pack_completeness_rejects_links_to_other_content() {
                 "unrelated content"
             );
 
-            fs::remove_file(&attachment).unwrap();
+            crate::fsutil::remove_symlink(&attachment).unwrap();
             symlink(f.plan.layout.canonical_dir.join(name), &attachment).unwrap();
             assert!(
                 state::observe(&f.paths, &f.plan.layout, &f.plan.snapshot)
@@ -742,7 +744,7 @@ async fn conflicts_stale_records_and_changed_attachments_are_not_adopted() {
         vec![],
     )
     .unwrap();
-    fs::remove_file(f.paths.home().join(".claude/skills/first")).unwrap();
+    crate::fsutil::remove_symlink(&f.paths.home().join(".claude/skills/first")).unwrap();
     assert!(plan.check(&f.paths, &f.plan.layout).is_err());
     fs::remove_dir_all(f.plan.layout.canonical_dir.join("first")).unwrap();
     assert!(
@@ -911,7 +913,7 @@ async fn shared_members_retain_current_versions_and_workflows_have_independent_b
 async fn stale_workflow_cleanup_keeps_pack_snapshot_and_other_sources() {
     let f = Fixture::new(false);
     assert_eq!(f.install().await.overall, TaskOverall::Success);
-    fs::remove_file(f.paths.home().join(".claude/skills/pack")).unwrap();
+    crate::fsutil::remove_symlink(&f.paths.home().join(".claude/skills/pack")).unwrap();
     fs::remove_dir_all(f.plan.layout.canonical_dir.join("pack")).unwrap();
     let stale = crate::tasks::stale_records::list(&f.paths, &f.plan.layout).unwrap();
     assert!(
@@ -977,10 +979,10 @@ fn corrupt_pack_records_and_symlinks_are_never_overwritten() {
         assert!(records.save(&f.plan.layout.lock_path).is_err());
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
-    fs::remove_file(&path).unwrap();
+    crate::fsutil::remove_symlink(&path).unwrap();
     let unrelated = f.paths.home().join("untouched");
     fs::write(&unrelated, "keep").unwrap();
-    std::os::unix::fs::symlink(&unrelated, &path).unwrap();
+    crate::fsutil::test_symlink(&unrelated, &path).unwrap();
     assert!(Records::read(&f.plan.layout.lock_path).is_err());
     assert!(records.save(&f.plan.layout.lock_path).is_err());
     assert_eq!(fs::read_to_string(unrelated).unwrap(), "keep");

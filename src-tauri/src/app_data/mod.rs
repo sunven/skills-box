@@ -14,7 +14,6 @@ use crate::{
 pub(crate) use retention::{finish_successful_backups, remove_successful_snapshot};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::os::unix::fs::MetadataExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -538,16 +537,7 @@ fn measure(path: &Path) -> Result<(u64, String), AppError> {
                 .as_os_str()
                 .as_encoded_bytes(),
         );
-        for n in [
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.mtime() as u64,
-            m.mtime_nsec() as u64,
-            m.ctime() as u64,
-            m.ctime_nsec() as u64,
-            m.mode() as u64,
-        ] {
+        for n in crate::fsutil::metadata_fingerprint_words(entry.path(), &m) {
             hash.update(n.to_le_bytes());
         }
         if m.is_file() || m.file_type().is_symlink() {

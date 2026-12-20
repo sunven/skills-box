@@ -142,18 +142,18 @@ pub(crate) fn detach_agent_checked(
     match mode {
         AttachmentMode::Link => {
             before_write()?;
-            if let Err(error) = fs::remove_file(target) {
+            if let Err(error) = crate::fsutil::remove_symlink(target) {
                 let error = AppError::agent_detach_failed(tr!("detach.symlink_delete_failed", path = target.display(), error = error));
                 log_failure(&log, skill_id, agent_id, None, &error);
                 return Err(error);
             }
         }
         AttachmentMode::Copy => {
-            let target_real = fs::canonicalize(target).map_err(|error| {
+            let target_real = crate::fsutil::canonicalize(target).map_err(|error| {
                 AppError::agent_detach_failed(tr!("detach.copy_dir_resolve_failed", path = target.display(), error = error))
             })?;
             let canonical_real =
-                fs::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
+                crate::fsutil::canonicalize(canonical).unwrap_or_else(|_| canonical.to_path_buf());
             if target_real == canonical_real {
                 let error = AppError::path_invalid(tr!("detach.broken_target_is_canonical", path = target.display()));
                 log_failure(&log, skill_id, agent_id, None, &error);
@@ -265,7 +265,7 @@ pub fn find_copy_dependents(
     canonical_dir: &Path,
     target: &Path,
 ) -> Result<Vec<DependentLink>, AppError> {
-    let target_real = fs::canonicalize(target).map_err(|error| {
+    let target_real = crate::fsutil::canonicalize(target).map_err(|error| {
         AppError::agent_detach_failed(tr!("detach.copy_dir_resolve_failed", path = target.display(), error = error))
     })?;
 
@@ -294,7 +294,7 @@ pub fn find_copy_dependents(
         if !metadata.is_dir() {
             continue;
         }
-        let root_real = fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let root_real = crate::fsutil::canonicalize(&root).unwrap_or_else(|_| root.clone());
         if !seen_roots.insert(root_real) {
             continue;
         }
@@ -325,7 +325,7 @@ pub fn find_copy_dependents(
             if !metadata.file_type().is_symlink() {
                 continue;
             }
-            let resolved = match fs::canonicalize(&path) {
+            let resolved = match crate::fsutil::canonicalize(&path) {
                 Ok(resolved) => resolved,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => {
@@ -366,7 +366,7 @@ mod tests {
     use super::*;
     use crate::error::ErrorCode;
     use crate::inventory::{AgentDir, ManagementState};
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     struct Fixture {
         _tmp: tempfile::TempDir,
@@ -936,7 +936,7 @@ mod tests {
         assert_eq!(fs::read(&lock_path).unwrap(), lock_before);
         assert_eq!(
             result.canonical_path,
-            fs::canonicalize(&canonical).unwrap().display().to_string()
+            crate::fsutil::canonicalize(&canonical).unwrap().display().to_string()
         );
         assert!(result.unattached);
         assert!(result.remaining_agents.is_empty());

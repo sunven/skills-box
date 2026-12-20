@@ -604,27 +604,62 @@ fn fake_service() -> (tempfile::TempDir, Service, Runtime) {
         TaskManagerConfig::default(),
     );
     let service = Service::new(paths.clone(), tasks, projects);
-    let executable = temp.path().join("fake-cli");
-    fs::write(
-        &executable,
-        include_str!("../../../tests/fixtures/native-plugins/fake-cli.py"),
-    )
-    .unwrap();
     #[cfg(unix)]
-    {
+    let (executable, env) = {
+        let executable = temp.path().join("fake-cli");
+        fs::write(
+            &executable,
+            include_str!("../../../tests/fixtures/native-plugins/fake-cli.py"),
+        )
+        .unwrap();
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    }
+        let env = std::collections::BTreeMap::from([(
+            "PATH".into(),
+            "/usr/bin:/bin:/opt/homebrew/bin".into(),
+        )]);
+        (executable, env)
+    };
+    #[cfg(windows)]
+    let (executable, env) = {
+        let script = temp.path().join("fake-cli.py");
+        fs::write(
+            &script,
+            include_str!("../../../tests/fixtures/native-plugins/fake-cli.py"),
+        )
+        .unwrap();
+        let python = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .flat_map(|dir| [dir.join("python.exe"), dir.join("python3.exe")])
+            .find(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from("python.exe"));
+        let executable = temp.path().join("fake-cli.cmd");
+        fs::write(
+            &executable,
+            format!(
+                "@echo off\r\n\"{}\" \"{}\" %*\r\n",
+                python.display(),
+                script.display()
+            ),
+        )
+        .unwrap();
+        let mut env = crate::env::child_env::build_child_env(
+            crate::env::child_env::ChildEnvParams {
+                home: paths.home(),
+                node_dir: python.parent(),
+                git_dir: None,
+                parent: &std::collections::BTreeMap::new(),
+            },
+        );
+        env.insert("PYTHONUTF8".into(), "1".into());
+        (executable, env)
+    };
     let rt = Runtime {
         host: Host::Claude,
         home: paths.home().into(),
         root: paths.home().join(".claude"),
         executable,
         cwd: temp.path().into(),
-        env: std::collections::BTreeMap::from([(
-            "PATH".into(),
-            "/usr/bin:/bin:/opt/homebrew/bin".into(),
-        )]),
+        env,
         isolated: true,
     };
     fs::create_dir_all(rt.root.join("plugins")).unwrap();

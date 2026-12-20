@@ -173,7 +173,7 @@ pub fn plan_uninstall(
             let parent = path
                 .parent()
                 .ok_or_else(|| AppError::path_invalid(tr!("task.uninstall.no_parent")))?;
-            let physical_parent = fs::canonicalize(parent)
+            let physical_parent = crate::fsutil::canonicalize(parent)
                 .map_err(|_| AppError::path_invalid(tr!("task.uninstall.parent_unreadable")))?;
             let metadata = fs::symlink_metadata(path)
                 .map_err(|_| AppError::path_invalid(tr!("task.uninstall.target_unreadable")))?;
@@ -239,7 +239,7 @@ pub fn remove_extra_attachments(plan: &UninstallPlan, warnings: &mut Vec<AppErro
                 error = error
             ))),
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                if let Err(error) = fs::remove_file(&attachment.path) {
+                if let Err(error) = crate::fsutil::remove_symlink(&attachment.path) {
                     warnings.push(AppError::agent_detach_failed(tr!(
                         "task.uninstall.symlink_delete_failed",
                         path = attachment.path.display(),
@@ -627,7 +627,7 @@ fn remove_unmanaged_paths(plan: &UninstallPlan) -> Result<(), AppError> {
             }
         };
         let result = if metadata.file_type().is_symlink() {
-            fs::remove_file(path)
+            crate::fsutil::remove_symlink(path)
         } else if metadata.is_dir() {
             fs::remove_dir_all(path)
         } else {
@@ -648,7 +648,7 @@ fn lexists(path: &std::path::Path) -> bool {
 mod tests {
     use super::*;
     use crate::error::ErrorCode;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
     use std::path::Path;
 
     fn plan_uninstall(
@@ -795,7 +795,7 @@ mod tests {
     pub(super) fn remove_path(path: &Path) {
         match fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                fs::remove_file(path).unwrap();
+                crate::fsutil::remove_symlink(path).unwrap();
             }
             Ok(metadata) if metadata.is_dir() => {
                 fs::remove_dir_all(path).unwrap();
@@ -962,7 +962,7 @@ mod tests {
     #[test]
     fn uninstall_includes_links_to_its_own_copy() {
         let fixture = Fixture::new();
-        fs::remove_file(fixture.gemini.join("alpha")).unwrap();
+        crate::fsutil::remove_symlink(&fixture.gemini.join("alpha")).unwrap();
         symlink(fixture.claude.join("alpha"), fixture.gemini.join("alpha")).unwrap();
 
         let plan = fixture
@@ -1174,7 +1174,8 @@ mod tests {
         let error = verify_uninstall(&fixture.paths, &plan).unwrap_err();
         assert_eq!(error.code, ErrorCode::VerifyAttachmentPresent);
         assert!(error.message.contains("Claude Code"));
-        assert!(error.detail.unwrap().contains(".claude/skills/alpha"));
+        let detail = error.detail.unwrap().replace('\\', "/");
+        assert!(detail.contains(".claude/skills/alpha"), "{detail}");
     }
 
     #[test]
@@ -1281,7 +1282,7 @@ mod execution_tests {
     };
     use std::collections::HashMap;
     use std::fs;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1986,7 +1987,7 @@ mod execution_tests {
                     &["alpha", "copy-only", "other", "unmanaged"],
                 );
             } else {
-                fs::remove_file(&canonical).unwrap();
+                crate::fsutil::remove_symlink(&canonical).unwrap();
                 symlink(&fixture.canonical, &canonical).unwrap();
             }
             let action =
@@ -2070,7 +2071,7 @@ mod execution_tests {
             let fixture = ExecFixture::new();
             let codex = fixture.home.join(".codex/skills");
             fs::create_dir_all(&codex).unwrap();
-            fs::remove_file(fixture.gemini.join("alpha")).unwrap();
+            crate::fsutil::remove_symlink(&fixture.gemini.join("alpha")).unwrap();
             for dir in [&codex, &fixture.gemini] {
                 symlink("../../.claude/skills/alpha", dir.join("alpha")).unwrap();
             }
@@ -2103,9 +2104,11 @@ mod execution_tests {
             let backup = &fixture.backups()[0];
             assert!(backup.join("canonical/SKILL.md").is_file());
             assert!(backup.join("attachments/claude-code/SKILL.md").is_file());
-            let manifest = fs::read_to_string(backup.join(BACKUP_MANIFEST_FILE)).unwrap();
+            let manifest = fs::read_to_string(backup.join(BACKUP_MANIFEST_FILE))
+                .unwrap()
+                .replace("\\\\", "/");
             assert!(manifest.contains("codex-legacy"));
-            assert!(manifest.contains(".codex/skills/alpha"));
+            assert!(manifest.contains(".codex/skills/alpha"), "{manifest}");
             assert_eq!(fixture.executor.calls().len(), usize::from(!unmanaged));
             assert_eq!(fixture.log_lines()[0]["result"], "removed");
             assert!(
@@ -2264,7 +2267,7 @@ mod project_uninstall_tests {
         EventSink, TaskEvent, TaskManager, TaskManagerConfig, TaskOverall, TaskPhase,
         TaskSkillStatus,
     };
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
     use std::sync::{Arc, Mutex};
     use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -2358,7 +2361,7 @@ mod project_uninstall_tests {
                 .to_string(),
             )
             .unwrap();
-            let root = fs::canonicalize(root).unwrap();
+            let root = crate::fsutil::canonicalize(root).unwrap();
             let project = Project {
                 id: uuid::Uuid::new_v4(),
                 root,
@@ -2393,7 +2396,7 @@ mod project_uninstall_tests {
             .unwrap();
         assert_eq!(
             plan.canonical.as_deref(),
-            Some(fs::canonicalize(&fixture.canonical).unwrap().as_path())
+            Some(crate::fsutil::canonicalize(&fixture.canonical).unwrap().as_path())
         );
         assert!(
             plan.attachments
@@ -2500,7 +2503,7 @@ mod project_uninstall_tests {
     fn remove_tree(path: &std::path::Path) {
         match fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                fs::remove_file(path).unwrap();
+                crate::fsutil::remove_symlink(path).unwrap();
             }
             Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path).unwrap(),
             Ok(_) => fs::remove_file(path).unwrap(),

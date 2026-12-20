@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
@@ -49,18 +49,21 @@ function fixture(t) {
   git(repo, "config", "user.email", "release-test@example.com");
   git(repo, "config", "commit.gpgSign", "false");
   git(repo, "config", "tag.gpgSign", "false");
-  git(repo, "config", "core.hooksPath", "/dev/null");
+  git(repo, "config", "core.hooksPath", process.platform === "win32" ? "NUL" : "/dev/null");
   git(repo, "add", ".");
   git(repo, "commit", "--quiet", "-m", "fixture");
   git(temporary, "init", "--quiet", "--bare", remote);
   git(remote, "config", "core.hooksPath", join(remote, "hooks"));
   git(repo, "remote", "add", "origin", remote);
-  return { repo, remote, bin, head: git(repo, "rev-parse", "HEAD"), env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
+  return { repo, remote, bin, head: git(repo, "rev-parse", "HEAD"), env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` } };
 }
 
 function run(f, args = [], input = "n\n") {
-  return spawnSync(join(f.repo, "scripts/release.sh"), args, {
-    cwd: join(f.repo, "src-tauri"), input, env: f.env, encoding: "utf8", timeout: 15000,
+  const script = join(f.repo, "scripts/release.sh");
+  const command = process.platform === "win32" ? "bash" : script;
+  const argv = process.platform === "win32" ? [script, ...args] : args;
+  return spawnSync(command, argv, {
+    cwd: join(f.repo, "src-tauri"), input, env: f.env, encoding: "utf8", timeout: 30000,
   });
 }
 
@@ -165,7 +168,7 @@ test("a failed changelog generation does not create a release commit, tag or pus
   assert.equal(git(f.remote, "for-each-ref"), "");
 });
 
-test("a missing git-cliff preserves an existing manual changelog", (t) => {
+test("a missing git-cliff preserves an existing manual changelog", { skip: process.platform === "win32" }, (t) => {
   const f = fixture(t);
   rmSync(join(f.bin, "git-cliff"));
   // Supply only the tools the reference scripts need, without git-cliff.

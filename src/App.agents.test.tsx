@@ -471,4 +471,53 @@ describe("attach an existing skill", () => {
     expect(alert).toHaveTextContent("不覆盖现有内容");
     expect(screen.getByRole("dialog", { name: /挂载到 agent/ })).toBeInTheDocument();
   });
+
+  it("accepts Windows absolute skills directories and rejects Windows drive paths for project-relative dirs", async () => {
+    const calls = mockCommands({ agents: [claudeAgent, workbuddyAgent] });
+    renderApp();
+    await selectAlpha();
+    const settings = await openExtraAgentSettings();
+
+    fireEvent.change(within(settings).getByLabelText("id"), { target: { value: "win-agent" } });
+    fireEvent.change(within(settings).getByLabelText("显示名"), { target: { value: "Win Agent" } });
+    fireEvent.change(within(settings).getByLabelText("skills 目录"), {
+      target: { value: "C:\\Users\\dev\\.win-agent\\skills" },
+    });
+    fireEvent.change(within(settings).getByLabelText("项目内 skills 目录（可选）"), {
+      target: { value: "C:\\abs\\skills" },
+    });
+    fireEvent.click(within(settings).getByRole("button", { name: "添加" }));
+    expect(await within(settings).findByRole("alert")).toHaveTextContent("相对路径");
+    expect(calls.filter((call) => call.command === "add_extra_agent")).toHaveLength(0);
+
+    fireEvent.change(within(settings).getByLabelText("项目内 skills 目录（可选）"), {
+      target: { value: ".win-agent/skills" },
+    });
+    fireEvent.click(within(settings).getByRole("button", { name: "添加" }));
+    expect(await within(settings).findByTestId("manage-agents-notice")).toHaveTextContent(/Win Agent/);
+    const addCalls = calls.filter((call) => call.command === "add_extra_agent");
+    expect(addCalls).toHaveLength(1);
+    expect(addCalls[0]!.payload).toEqual({
+      agent: {
+        id: "win-agent",
+        displayName: "Win Agent",
+        skillsDir: "C:\\Users\\dev\\.win-agent\\skills",
+        projectSkillsDir: ".win-agent/skills",
+      },
+    });
+  });
+
+  it("hides the duplicate macOS titlebar name when running on Windows", async () => {
+    window.__SKILLS_BOX_PLATFORM__ = "windows";
+    try {
+      mockCommands({ agents: [claudeAgent] });
+      renderApp();
+      await selectAlpha();
+      const titlebar = screen.getByRole("toolbar", { name: "窗口标题栏" });
+      expect(within(titlebar).queryByText("Skills Box")).toBeNull();
+      expect(within(titlebar).getByRole("button", { name: "设置" })).toBeInTheDocument();
+    } finally {
+      delete window.__SKILLS_BOX_PLATFORM__;
+    }
+  });
 });

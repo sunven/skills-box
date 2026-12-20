@@ -409,7 +409,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             claude.global_skills_dir.as_deref(),
-            Some(format!("{}/skills", claude_home.display()).as_str())
+            Some(claude_home.join("skills").display().to_string().as_str())
         );
     }
 

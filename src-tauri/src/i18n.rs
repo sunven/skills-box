@@ -123,10 +123,11 @@ impl LocalePlugin {
     }
 
     fn script(&self) -> String {
-        // Tauri runs this inside its own IIFE, so the global must be explicit.
+        // Tauri runs this inside its own IIFE, so the globals must be explicit.
         format!(
-            "window.__SKILLS_BOX_LOCALE__ = {};",
-            serde_json::to_string(self.locale.as_str()).expect("locale tags are plain ASCII")
+            "window.__SKILLS_BOX_LOCALE__ = {}; window.__SKILLS_BOX_PLATFORM__ = {};",
+            serde_json::to_string(self.locale.as_str()).expect("locale tags are plain ASCII"),
+            serde_json::to_string(std::env::consts::OS).expect("OS tag is plain ASCII")
         )
     }
 }
@@ -195,7 +196,10 @@ mod tests {
         // would not reach the page.
         assert_eq!(
             LocalePlugin::new(Locale::En).script(),
-            "window.__SKILLS_BOX_LOCALE__ = \"en\";"
+            format!(
+                "window.__SKILLS_BOX_LOCALE__ = \"en\"; window.__SKILLS_BOX_PLATFORM__ = \"{}\";",
+                std::env::consts::OS
+            )
         );
     }
 

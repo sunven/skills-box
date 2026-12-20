@@ -18,8 +18,15 @@ pub const INSTRUCTIONS_URL: &str = "https://skillhub.cn/install/skillhub.md";
 /// A non-executable file must not shadow a working install: it is found first
 /// in `~/.local/bin` and then fails every spawn.
 fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::metadata(path).is_ok_and(|m| m.is_file())
+    }
 }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,17 +74,30 @@ pub async fn detect(paths: &AppPaths, executor: &dyn ProcessExecutor) -> (Status
         install_command: INSTALL_COMMAND.into(),
         instructions_url: INSTRUCTIONS_URL.into(),
     };
-    let mut dirs = vec![
-        paths.home().join(".local/bin"),
-        PathBuf::from("/opt/homebrew/bin"),
-        PathBuf::from("/usr/local/bin"),
-    ];
+    let mut dirs = vec![paths.home().join(".local/bin")];
+    #[cfg(not(windows))]
+    {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+        dirs.push(paths.home().join("scoop").join("shims"));
+    }
     if let Some(path) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&path));
     }
+    let names: &[&str] = if cfg!(windows) {
+        &["skillhub.exe", "skillhub.cmd", "skillhub"]
+    } else {
+        &["skillhub"]
+    };
     let Some(program) = dirs
         .iter()
-        .map(|p| p.join("skillhub"))
+        .flat_map(|p| names.iter().map(move |name| p.join(name)))
         .find(|p| p.is_absolute() && p.is_file() && is_executable(p))
     else {
         status.error = Some(AppError::marketplace_cli_unavailable(

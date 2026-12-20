@@ -68,7 +68,7 @@ impl ScriptedRule {
     fn matches(&self, spec: &CommandSpec) -> bool {
         let program_matches = if self.program.is_empty() {
             true
-        } else if self.program.contains('/') {
+        } else if self.program.contains('/') || self.program.contains('\\') {
             spec.program == Path::new(&self.program)
         } else {
             spec.program

@@ -2306,8 +2306,7 @@ mod tests {
                     if skill.copy {
                         fs::create_dir_all(&attachment).unwrap();
                     } else {
-                        #[cfg(unix)]
-                        std::os::unix::fs::symlink(canonical_root.join(skill.name), &attachment)
+                        crate::fsutil::test_symlink(canonical_root.join(skill.name), &attachment)
                             .unwrap();
                     }
                 }
@@ -2900,8 +2899,8 @@ mod tests {
         fs::create_dir_all(&new_root).unwrap();
         let projects = Arc::new(ProjectRegistry::new(paths.clone()));
         let entry = projects.add(old_root.to_str().unwrap()).unwrap();
-        let old_canonical = fs::canonicalize(&old_root).unwrap();
-        let new_canonical = fs::canonicalize(&new_root).unwrap();
+        let old_canonical = crate::fsutil::canonicalize(&old_root).unwrap();
+        let new_canonical = crate::fsutil::canonicalize(&new_root).unwrap();
         assert_eq!(
             projects.lookup(entry.project.id).unwrap().project.root,
             old_canonical
@@ -2988,7 +2987,7 @@ mod tests {
         fs::write(canonical.join("SKILL.md"), "# alpha\n").unwrap();
         let skills_dir = home.join(".qoder/skills");
         fs::create_dir_all(&skills_dir).unwrap();
-        std::os::unix::fs::symlink(&canonical, skills_dir.join("alpha")).unwrap();
+        crate::fsutil::test_symlink(&canonical, skills_dir.join("alpha")).unwrap();
         write_pre_lock(&paths, &["alpha"]);
         let lock_before = fs::read(paths.lock_path()).unwrap();
 

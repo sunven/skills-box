@@ -386,7 +386,7 @@ impl AppUpdateService {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod native;
 #[cfg(test)]
 mod tests;

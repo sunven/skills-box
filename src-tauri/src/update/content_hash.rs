@@ -460,7 +460,7 @@ mod tests {
         let root = tmp.path().join("alpha");
         write(&root.join("SKILL.md"), "c\n");
         fs::create_dir_all(root.join("empty/nested")).unwrap();
-        std::os::unix::fs::symlink(root.join("SKILL.md"), root.join("link.md")).unwrap();
+        crate::fsutil::test_symlink(root.join("SKILL.md"), root.join("link.md")).unwrap();
         assert_eq!(folder_hash(&root).unwrap(), GOLDEN_SINGLE);
     }
 
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn portable_folder_hash_follows_internal_links_and_skips_cycles_and_escapes() {
-        use std::os::unix::fs::symlink;
+        use crate::fsutil::test_symlink as symlink;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("alpha");
         write(&root.join("SKILL.md"), "alpha\n");

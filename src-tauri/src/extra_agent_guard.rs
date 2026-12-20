@@ -394,7 +394,7 @@ mod tests {
                 let canonical = root.join(".agents/skills/leftover");
                 if mode == "broken" {
                     write_file(&canonical.join("SKILL.md"), &skill_md("leftover"));
-                    std::os::unix::fs::symlink(root.join("missing"), &leftover).unwrap();
+                    crate::fsutil::test_symlink(root.join("missing"), &leftover).unwrap();
                 } else {
                     write_file(&leftover.join("SKILL.md"), &skill_md("leftover"));
                 }

@@ -93,22 +93,31 @@ pub(crate) fn resolve(
             }
         }
     };
-    let resolved = fs::canonicalize(ancestor).map_err(|error| PathError::Resolve {
+    let resolved = crate::fsutil::canonicalize(ancestor).map_err(|error| PathError::Resolve {
         path: ancestor.to_path_buf(),
         error,
     })?;
-    if !resolved.starts_with(physical_root) {
+    let physical_root_norm =
+        crate::fsutil::canonicalize(physical_root).unwrap_or_else(|_| physical_root.to_path_buf());
+    if !resolved.starts_with(&physical_root_norm) {
         return Err(PathError::PhysicalEscape(resolved));
     }
     let missing = path
         .strip_prefix(ancestor)
         .expect("resolved path ancestor")
         .to_path_buf();
-    Ok(PathFacts {
+    let facts = PathFacts {
         resolved,
         missing,
         metadata,
-    })
+    };
+    if !facts.missing.as_os_str().is_empty() && !facts.is_dir() {
+        return Err(PathError::Inspect {
+            path: ancestor.to_path_buf(),
+            error: io::Error::other("ancestor is not a directory"),
+        });
+    }
+    Ok(facts)
 }
 
 /// Existing read paths require both lexical and physical containment. The

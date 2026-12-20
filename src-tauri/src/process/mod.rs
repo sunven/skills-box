@@ -6,6 +6,8 @@
 
 pub mod fake;
 pub mod tokio_executor;
+#[cfg(windows)]
+pub(crate) mod win_job;
 
 use crate::tr;
 use std::collections::BTreeMap;

@@ -58,7 +58,7 @@ impl Host {
         if !root.is_absolute() {
             return Err(tr!("transport.absolute_path_required", key = key));
         }
-        match std::fs::canonicalize(&root) {
+        match crate::fsutil::canonicalize(&root) {
             Ok(path) => Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(root),
             Err(e) => Err(tr!("transport.config_dir_unreachable", error = e)),

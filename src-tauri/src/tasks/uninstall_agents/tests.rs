@@ -2,7 +2,7 @@ use super::*;
 use crate::inventory::AgentDir;
 use crate::tasks::batch::{BatchAction, BatchPlan, BatchRequest};
 use std::collections::HashMap;
-use std::os::unix::fs::symlink;
+use crate::fsutil::test_symlink as symlink;
 
 struct Fixture {
     _tmp: tempfile::TempDir,
@@ -20,7 +20,7 @@ impl Fixture {
             paths.home().to_path_buf()
         };
         fs::create_dir_all(&root).unwrap();
-        let root = fs::canonicalize(root).unwrap();
+        let root = crate::fsutil::canonicalize(root).unwrap();
         let agents: Vec<_> = [
             ("claude-code", ".claude/skills", false),
             ("gemini-cli", ".gemini/skills", true),
@@ -223,7 +223,7 @@ fn canonical_and_other_skills_dependencies_cannot_be_authorized_by_agent_selecti
     Fixture::content(&copy);
     symlink(&copy, f.canonical()).unwrap();
     assert!(!f.plan(&["claude-code"]).targets[0].target.eligible);
-    fs::remove_file(f.canonical()).unwrap();
+    crate::fsutil::remove_symlink(&f.canonical()).unwrap();
     symlink(
         &copy,
         f.attachment("gemini-cli").with_file_name("another-skill"),
@@ -290,7 +290,7 @@ fn new_dependency_or_loss_of_remaining_content_requires_new_confirmation() {
         &|| Ok(()),
     );
     assert!(result.is_err());
-    fs::remove_file(f.attachment("gemini-cli")).unwrap();
+    crate::fsutil::remove_symlink(&f.attachment("gemini-cli")).unwrap();
     fs::remove_dir_all(f.canonical()).unwrap();
     assert!(f.execute(&plan.targets[0]).is_err());
     assert!(copy.exists());
@@ -302,7 +302,7 @@ fn changing_parent_or_link_destination_invalidates_authorization() {
     let link = f.attachment("claude-code");
     symlink(f.canonical(), &link).unwrap();
     let plan = f.plan(&["claude-code"]);
-    fs::remove_file(&link).unwrap();
+    crate::fsutil::remove_symlink(&link).unwrap();
     symlink(f._tmp.path().join("elsewhere"), &link).unwrap();
     assert!(f.execute(&plan.targets[0]).is_err());
     let plan = f.plan(&["claude-code"]);

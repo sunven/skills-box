@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -444,7 +443,7 @@ fn walk(dir: &Path, relative: &Path, out: &mut BTreeMap<String, FileMeta>) -> Re
                 path,
                 FileMeta {
                     symlink: None,
-                    executable: metadata.permissions().mode() & 0o111 != 0,
+                    executable: crate::fsutil::is_executable_metadata(&metadata),
                     size: metadata.len(),
                 },
             );
@@ -765,16 +764,19 @@ pub(crate) fn extract_folder(
         } else if let Some(content) = entry.content {
             let mut file = fs::File::create_new(&path).map_err(failed)?;
             file.write_all(content).map_err(failed)?;
-            let mode = if entry.executable { 0o755 } else { 0o644 };
-            file.set_permissions(fs::Permissions::from_mode(mode))
-                .map_err(failed)?;
+            crate::fsutil::set_executable_permission(&file, entry.executable).map_err(failed)?;
         }
     }
     if !links.is_empty() {
         for (path, target) in &links {
-            std::os::unix::fs::symlink(target, path).map_err(failed)?;
+            let resolved_target = path.with_file_name(target);
+            if resolved_target.is_dir() {
+                crate::fsutil::create_dir_link(Path::new(target), path).map_err(failed)?;
+            } else {
+                crate::fsutil::create_file_link(Path::new(target), path).map_err(failed)?;
+            }
         }
-        let physical_root = root.canonicalize().map_err(failed)?;
+        let physical_root = crate::fsutil::canonicalize(root).map_err(failed)?;
         for (path, target) in links {
             let destination = path.with_file_name(target);
             project_path::resolve(&destination, &physical_root, Existence::AllowMissing)

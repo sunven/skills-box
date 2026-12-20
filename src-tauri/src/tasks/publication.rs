@@ -10,7 +10,7 @@ use crate::{
     paths::AppPaths,
     scope_layout::ScopeLayout,
 };
-use std::{fs, io, os::unix::fs::MetadataExt, path::Path};
+use std::{fs, io, path::Path};
 
 /// Confirmed local facts shared by marketplace installation and update.
 #[derive(Debug, Clone)]
@@ -231,11 +231,11 @@ fn publish_inner(
     let replacement = match publication {
         Publication::Marketplace { plan, .. } => {
             let replacement = if plan.publication().previous.is_some() {
-                let metadata = fs::symlink_metadata(&candidate)
+                let id = crate::fsutil::file_id(&candidate)
                     .map_err(|e| AppError::verify_failed(e.to_string()))?;
                 let fingerprint = fingerprint_folder(&candidate)
                     .map_err(AppError::skill_fingerprint_failed)?;
-                Some((metadata, fingerprint.content_hash))
+                Some((id, fingerprint.content_hash))
             } else {
                 None
             };
@@ -289,12 +289,12 @@ fn publish_inner(
     let (fingerprint, installed) = match committed {
         Ok(result) => result,
         Err(error) => {
-            if let Some((metadata, hash)) = &replacement
+            if let Some((expected_id, hash)) = &replacement
                 && let Err(restore_error) = restore_previous(
                     &canonical,
                     &candidate,
                     &previous,
-                    promoted.then_some((metadata, hash.as_str())),
+                    promoted.then_some((*expected_id, hash.as_str())),
                 )
             {
                 let recovery = stage.keep().join("previous");
@@ -350,12 +350,12 @@ fn restore_previous(
     canonical: &Path,
     candidate: &Path,
     previous: &Path,
-    promoted: Option<(&fs::Metadata, &str)>,
+    promoted: Option<((u64, u64), &str)>,
 ) -> io::Result<()> {
-    if let Some((expected, hash)) = promoted {
+    if let Some((expected_id, hash)) = promoted {
         let current = fs::symlink_metadata(canonical)?;
         if !current.is_dir()
-            || (current.dev(), current.ino()) != (expected.dev(), expected.ino())
+            || crate::fsutil::file_id(canonical)? != expected_id
             || fingerprint_folder(canonical)?.content_hash != hash
         {
             return Err(io::Error::other(tr!("task.publish.promoted_changed")));

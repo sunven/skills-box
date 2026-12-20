@@ -1,4 +1,6 @@
+#[cfg(target_os = "macos")]
 use std::ffi::CString;
+#[cfg(target_os = "macos")]
 use std::os::unix::ffi::OsStrExt;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -98,6 +100,7 @@ impl Release for NativeRelease {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn ensure_writable_volume() -> Result<(), AppError> {
     let exe = std::env::current_exe().map_err(AppError::app_update_install_failed)?;
     let app = exe
@@ -118,5 +121,10 @@ fn ensure_writable_volume() -> Result<(), AppError> {
     if filesystem.f_flags & libc::MNT_RDONLY as u32 != 0 {
         return Err(AppError::app_update_read_only());
     }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ensure_writable_volume() -> Result<(), AppError> {
     Ok(())
 }

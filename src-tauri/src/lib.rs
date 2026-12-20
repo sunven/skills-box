@@ -21,7 +21,7 @@ pub mod env;
 pub mod error;
 pub mod expert_packs;
 pub mod extra_agent_guard;
-mod fsutil;
+pub mod fsutil;
 pub mod git_tree;
 pub mod i18n;
 pub mod interrupted;
@@ -214,7 +214,7 @@ pub fn run() {
                 .listen(Arc::new(move |record| {
                     let _ = handle.emit("cli-command", record);
                 }));
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
             {
                 app.handle()
                     .plugin(tauri_plugin_updater::Builder::new().build())?;

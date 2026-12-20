@@ -6,7 +6,7 @@
 //! resolution, per-scope errors, cache fingerprints and forget revocation.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use skills_box_lib::fsutil::test_symlink as symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -53,7 +53,7 @@ impl Fixture {
             paths,
             registry,
             model,
-            root: fs::canonicalize(root).unwrap(),
+            root: skills_box_lib::fsutil::canonicalize(root).unwrap(),
             scope: entry.project.scope(),
         }
     }
@@ -62,7 +62,7 @@ impl Fixture {
         let root = self.tmp.path().join("projects").join(name);
         fs::create_dir_all(&root).unwrap();
         let entry = self.registry.add(root.to_str().unwrap()).unwrap();
-        (entry.project.scope(), fs::canonicalize(root).unwrap())
+        (entry.project.scope(), skills_box_lib::fsutil::canonicalize(root).unwrap())
     }
 
     fn id(&self, name: &str) -> String {
@@ -204,7 +204,7 @@ fn project_inventory_covers_canonical_catalog_and_extra_dirs_with_all_management
     // Managed with a dangling link.
     let epsilon = fixture.canonical_skill(&fixture.root, "epsilon", "broken link");
     fixture.link(&fixture.root.join(".claude/skills"), "epsilon", &epsilon);
-    fs::remove_file(fixture.root.join(".claude/skills/epsilon")).unwrap();
+    skills_box_lib::fsutil::remove_symlink(&fixture.root.join(".claude/skills/epsilon")).unwrap();
     symlink(
         fixture.root.join(".claude/skills/missing-target"),
         fixture.root.join(".claude/skills/epsilon"),
@@ -963,6 +963,7 @@ fn canonical_store_symlink_outside_the_project_is_an_escape() {
     assert_eq!(error.code, ErrorCode::SkillNotFound);
 }
 
+#[cfg(unix)]
 #[test]
 fn unreadable_lock_and_unreadable_root_are_scope_states() {
     use std::os::unix::fs::PermissionsExt;
@@ -1011,7 +1012,10 @@ fn project_cache_follows_lock_and_canonical_changes_without_global_refresh() {
     let detail = fixture.detail("beta");
     assert_eq!(detail.description.as_deref(), Some("beta"));
     let expected = fixture.paths.display(&beta);
-    assert_eq!(detail.canonical_path.as_deref(), Some(expected.as_str()));
+    assert_eq!(
+        detail.canonical_path.as_deref().map(Path::new),
+        Some(Path::new(expected.as_str()))
+    );
     assert!(beta.is_dir());
 
     // get_inventory remains the refresh point for topology changes.

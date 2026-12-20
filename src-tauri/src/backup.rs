@@ -416,7 +416,7 @@ fn io_backup_error(path: &Path, error: io::Error) -> AppError {
 mod tests {
     use super::*;
     use crate::error::ErrorCode;
-    use std::os::unix::fs::symlink;
+    use crate::fsutil::test_symlink as symlink;
 
     #[test]
     fn failed_retry_backup_cleans_the_whole_group_without_touching_skills() {

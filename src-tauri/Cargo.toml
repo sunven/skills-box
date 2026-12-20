@@ -31,7 +31,6 @@ async-trait = "0.1"
 semver = "1"
 icu_collator = { version = "2.4", features = ["compiled_data"] }
 icu_locale_core = "2.4"
-libc = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "system-proxy"] }
 sha1 = "0.10"
 sha2 = "0.10"
@@ -57,7 +56,20 @@ opt-level = 3
 panic = "abort"
 strip = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1"
+junction = "1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 tauri-plugin-updater = "2"
 
 [dev-dependencies]

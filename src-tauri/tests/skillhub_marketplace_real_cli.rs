@@ -176,8 +176,11 @@ async fn expert_pack_install_supplement_and_forget_keep_independent_skills() {
         paths.clone(),
         TaskManagerConfig::default(),
     );
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(bin.join("skillhub"), fs::Permissions::from_mode(0o700)).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(bin.join("skillhub"), fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let preview = manager
         .prepare_pack(
             ScopeId::Global,

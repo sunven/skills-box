@@ -384,7 +384,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, content).unwrap();
         }
-        std::os::unix::fs::symlink("SKILL.md", temp.path().join("linked.md")).unwrap();
+        crate::fsutil::test_symlink("SKILL.md", temp.path().join("linked.md")).unwrap();
         let raw =
             pack_checkout(temp.path(), ArchiveLimits::default(), &CancelToken::new()).unwrap();
         let archive =
@@ -428,9 +428,10 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn portable_archive_hash_matches_disk_with_nested_links_and_skill_boundaries() {
-        use std::os::unix::fs::symlink;
+        use crate::fsutil::test_symlink as symlink;
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("skills/alpha");
         for (path, content) in [

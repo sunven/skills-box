@@ -263,7 +263,7 @@ impl Fixture {
     }
     fn user(&self, host: Host) -> PathBuf {
         match host {
-            Host::Codex => self.paths.home().join(".codex/config.toml"),
+            Host::Codex => self.paths.home().join(".codex").join("config.toml"),
             Host::Claude => self.paths.home().join(".claude.json"),
         }
     }
