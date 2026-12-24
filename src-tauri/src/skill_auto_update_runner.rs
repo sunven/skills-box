@@ -14,13 +14,13 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::sync::mpsc;
 
-use crate::cli::preview::CliCommandRequest;
 use crate::error::ErrorCode;
 use crate::read_model::ReadModel;
 use crate::scope::ScopeId;
 use crate::skill_auto_update::{
     Authorization, RunEntry, RunSummary, RunTarget, Service,
 };
+use crate::tasks::manager::AutoUpdateStart;
 use crate::tasks::{
     EventSink, TaskEvent, TaskManager, TaskPhase, TaskSkillStatus,
 };
@@ -104,17 +104,26 @@ pub async fn run(
             continue;
         }
 
-        let command = match tasks
-            .preview_cli_commands(
-                scope.clone(),
-                CliCommandRequest::Update {
-                    skills: vec![target.skill_id.clone()],
-                },
-            )
+        // One module preparation produces and pins the target (commit or
+        // verified staged release) and decides content identity by fingerprint.
+        let ready = match tasks
+            .prepare_auto_update_target(scope.clone(), target.skill_id.clone())
             .await
         {
-            Ok(command) => command,
-            Err(_) => {
+            Ok(Ok(ready)) => ready,
+            Ok(Err(skip)) => {
+                entries.push(skipped(
+                    &target.skill_id,
+                    &target.skill_name,
+                    skip.reason(),
+                ));
+                continue;
+            }
+            Err(error) => {
+                if error.code == ErrorCode::TaskBusy {
+                    entries.push(skipped(&target.skill_id, &target.skill_name, "task_busy"));
+                    break;
+                }
                 entries.push(skipped(
                     &target.skill_id,
                     &target.skill_name,
@@ -123,34 +132,12 @@ pub async fn run(
                 continue;
             }
         };
-        let changes = match tasks
-            .preview_update_changes(scope.clone(), target.skill_id.clone(), command.id)
-            .await
-        {
-            Ok(changes) => changes,
-            Err(_) => {
-                entries.push(skipped(
-                    &target.skill_id,
-                    &target.skill_name,
-                    "preview_failed",
-                ));
-                continue;
-            }
-        };
-        if changes.files.is_empty() {
-            entries.push(skipped(&target.skill_id, &target.skill_name, "no_update"));
-            continue;
-        }
 
         let target_evidence = RunTarget {
-            kind: changes.evidence.kind.clone(),
-            value: changes.evidence.label.clone(),
+            kind: ready.evidence_kind.clone(),
+            value: ready.evidence_label.clone(),
         };
-        let command_text = changes
-            .command_preview
-            .entries
-            .iter()
-            .find_map(|entry| entry.command.clone());
+        let command_text = ready.command.clone();
         let (sender, mut receiver) = mpsc::unbounded_channel::<TaskEvent>();
         let sink: EventSink = Arc::new(move |event| {
             let _ = sender.send(event);
@@ -159,8 +146,7 @@ pub async fn run(
             .start_auto_update_skill(
                 scope.clone(),
                 target.skill_id.clone(),
-                changes.command_preview.id,
-                changes.id,
+                ready.handle_id.clone(),
                 Authorization {
                     service: Arc::clone(&policies),
                     identity: crate::skill_auto_update::identity_of(&target.policy),
@@ -169,17 +155,17 @@ pub async fn run(
             )
             .await;
         let task_id = match task {
-            Ok(task_id) => task_id,
-            Err(error) if error.code == ErrorCode::TaskBusy => {
+            AutoUpdateStart::Started(task_id) => task_id,
+            AutoUpdateStart::Skipped("task_busy") => {
                 entries.push(skipped(&target.skill_id, &target.skill_name, "task_busy"));
                 break;
             }
-            Err(_) => {
+            AutoUpdateStart::Skipped(reason) => {
                 entries.push(RunEntry {
                     skill_id: target.skill_id,
                     skill_name: target.skill_name,
-                    state: "failed".to_string(),
-                    reason: Some("start_failed".to_string()),
+                    state: "skipped".to_string(),
+                    reason: Some(reason.to_string()),
                     target: Some(target_evidence),
                     command: command_text,
                     backup_path: None,
@@ -269,6 +255,24 @@ fn entry_from_event(
         };
     }
     if phase == TaskPhase::Failed {
+        // `cli.command_changed` in Update paths is a pre-write guard failure
+        // (local fingerprint / check_source / command pin), never a write that
+        // changed files: report it as preview drift per spec, not a failure.
+        if error
+            .as_ref()
+            .is_some_and(|error| error.code == ErrorCode::CliCommandChanged)
+        {
+            return RunEntry {
+                skill_id: skill_id.to_string(),
+                skill_name: skill_name.to_string(),
+                state: "skipped".to_string(),
+                reason: Some("preview_drift".to_string()),
+                target: Some(target),
+                command,
+                backup_path: None,
+                log_path: result.and_then(|result| result.log_path),
+            };
+        }
         return RunEntry {
             skill_id: skill_id.to_string(),
             skill_name: skill_name.to_string(),
@@ -330,19 +334,36 @@ fn entry_from_event(
         Some(TaskSkillStatus::Failed)
         | Some(TaskSkillStatus::Installed)
         | Some(TaskSkillStatus::Removed)
-        | None => RunEntry {
-            skill_id: skill_id.to_string(),
-            skill_name: skill_name.to_string(),
-            state: "failed".to_string(),
-            reason: skill
+        | None => {
+            if skill
                 .and_then(|skill| skill.error.as_ref())
-                .map(|error| error.code.as_str().to_string())
-                .or_else(|| Some("execution_failed".to_string())),
-            target: Some(target),
-            command,
-            backup_path: backup,
-            log_path: log,
-        },
+                .is_some_and(|error| error.code == ErrorCode::CliCommandChanged)
+            {
+                return RunEntry {
+                    skill_id: skill_id.to_string(),
+                    skill_name: skill_name.to_string(),
+                    state: "skipped".to_string(),
+                    reason: Some("preview_drift".to_string()),
+                    target: Some(target),
+                    command,
+                    backup_path: backup,
+                    log_path: log,
+                };
+            }
+            RunEntry {
+                skill_id: skill_id.to_string(),
+                skill_name: skill_name.to_string(),
+                state: "failed".to_string(),
+                reason: skill
+                    .and_then(|skill| skill.error.as_ref())
+                    .map(|error| error.code.as_str().to_string())
+                    .or_else(|| Some("execution_failed".to_string())),
+                target: Some(target),
+                command,
+                backup_path: backup,
+                log_path: log,
+            }
+        }
     }
 }
 
@@ -380,5 +401,80 @@ fn summarize(started_at: u64, entries: Vec<RunEntry>) -> RunSummary {
         finished_at_epoch_ms: crate::time::now_ms(),
         outcome: outcome.to_string(),
         entries,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::AppError;
+    use crate::tasks::{TaskResult, TaskSkillResult, TaskSkillStatus};
+
+    fn envelope_for_skills(skills: Vec<TaskSkillResult>) -> crate::tasks::TaskEvent {
+        crate::tasks::TaskEvent {
+            task_id: "t1".into(),
+            phase: TaskPhase::Completed,
+            message: String::new(),
+            skill: None,
+            completed: None,
+            total: None,
+            result: Some(TaskResult {
+                action: crate::tasks::TaskAction::Update,
+                scope: ScopeId::Global,
+                overall: crate::tasks::TaskOverall::Failed,
+                skills,
+                warnings: Vec::new(),
+                backup_path: None,
+                log_path: None,
+                started_at: 0,
+                finished_at_epoch_ms: 0,
+                preview: None,
+                batch: None,
+            }),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn pre_write_command_changed_maps_to_skipped_preview_drift_not_failure() {
+        // Task-level FinishOutcome::Failed(cli.command_changed) before write.
+        let mut task_event = envelope_for_skills(Vec::new());
+        task_event.phase = TaskPhase::Failed;
+        task_event.result = None;
+        task_event.error = Some(AppError::cli_command_changed());
+        let entry = entry_from_event("alpha", "alpha", sample_target(), None, task_event);
+        assert_eq!(entry.state, "skipped");
+        assert_eq!(entry.reason.as_deref(), Some("preview_drift"));
+
+        // Per-skill failure raised by before_write / expected command guard.
+        let skill_event = envelope_for_skills(vec![TaskSkillResult {
+            name: "alpha".into(),
+            status: TaskSkillStatus::Failed,
+            error: Some(AppError::cli_command_changed()),
+            backup_path: Some("/tmp/backup".into()),
+        }]);
+        let entry = entry_from_event("alpha", "alpha", sample_target(), None, skill_event);
+        assert_eq!(entry.state, "skipped");
+        assert_eq!(entry.reason.as_deref(), Some("preview_drift"));
+    }
+
+    #[test]
+    fn post_write_verify_failed_remains_a_real_failure() {
+        let event = envelope_for_skills(vec![TaskSkillResult {
+            name: "alpha".into(),
+            status: TaskSkillStatus::Failed,
+            error: Some(AppError::verify_failed("mismatch")),
+            backup_path: Some("/tmp/backup".into()),
+        }]);
+        let entry = entry_from_event("alpha", "alpha", sample_target(), None, event);
+        assert_eq!(entry.state, "failed");
+        assert_eq!(entry.reason.as_deref(), Some("verify.failed"));
+    }
+
+    fn sample_target() -> RunTarget {
+        RunTarget {
+            kind: "git".into(),
+            value: "commit abc".into(),
+        }
     }
 }

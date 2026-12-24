@@ -1,6 +1,6 @@
 //! Command projection shares the source representation used by execution.
 use crate::tr;
-use super::{ExecutionPlan, UpdatePlan};
+use super::{ExecutionPlan, UpdateItem, UpdatePlan, UpdateSkip, UpdateTarget};
 use crate::cli::{
     CliRuntime,
     commands::display_command,
@@ -8,93 +8,115 @@ use crate::cli::{
 };
 use crate::scope_layout::ScopeLayout;
 
-fn update_preview(
+pub(crate) fn project_update_commands(
     layout: &ScopeLayout,
     runtime: Option<&CliRuntime>,
-    plan: &UpdatePlan,
+    items: &[UpdateItem],
+    skipped: &[UpdateSkip],
 ) -> CliCommandPreview {
-    let entries = plan
-        .items
+    let entries = items
         .iter()
         .map(|item| {
-            if let Some(plan) = item.clawhub() {
+            let target = item.prepared_target.as_ref();
+            if let Some(reference_label) =
+                target.and_then(UpdateTarget::clawhub_reference_label)
+            {
                 return CliCommandEntry {
                     name: item.name.clone(),
                     command: None,
                     reason: Some(tr!(
                         "task.update.commands.clawhub_native",
-                        reference = plan.reference_label()
+                        reference = reference_label
                     )),
                 };
             }
-            if let Some(plan) = item.skillhub().filter(|plan| plan.prestaged) {
+            if target.is_some_and(UpdateTarget::uses_native) {
+                let version = target
+                    .and_then(UpdateTarget::skillhub_version)
+                    .unwrap_or_default();
                 return CliCommandEntry {
                     name: item.name.clone(),
                     command: None,
                     reason: Some(tr!(
                         "task.update.commands.skillhub_prestaged",
-                        version = &plan.detail.summary.version
+                        version = version
                     )),
                 };
             }
             CliCommandEntry {
                 name: item.name.clone(),
                 command: Some(display_command(
-                    &item.skillhub().map(|p| p.command()).unwrap_or_else(|| {
-                        item.command(
-                            layout,
-                            runtime.expect("executable update runtime"),
-                            crate::timeouts::WRITE_TIMEOUT,
-                        )
-                    }),
+                    &item
+                        .prepared_target
+                        .as_ref()
+                        .and_then(UpdateTarget::independent_command)
+                        .unwrap_or_else(|| {
+                            item.command(
+                                layout,
+                                runtime.expect("executable update runtime"),
+                                crate::timeouts::WRITE_TIMEOUT,
+                            )
+                        }),
                 )),
                 reason: None,
             }
         })
-        .chain(plan.skipped.iter().map(|skip| CliCommandEntry {
+        .chain(skipped.iter().map(|skip| CliCommandEntry {
             name: skip.name.clone(),
             command: None,
             reason: Some(skip.error.message.clone()),
         }))
         .collect();
-    let mut preview = CliCommandPreview::new(&layout.scope, "update", entries);
-    preview.marketplace_cli_required = plan
-        .skipped
+    let mut preview = CliCommandPreview::new(layout_scope(layout), "update", entries);
+    preview.marketplace_cli_required = skipped
         .iter()
         .any(|s| s.error.code == crate::error::ErrorCode::MarketplaceCliUnavailable);
-    preview.marketplace_versions = plan
-        .items
+    preview.marketplace_versions = items
         .iter()
-        .filter_map(|i| {
-            i.skillhub()
-                .map(|p| (i.name.clone(), p.detail.summary.version.clone()))
-                .or_else(|| i.clawhub().map(|p| (i.name.clone(), p.reference_label())))
+        .filter_map(|item| {
+            let target = item.prepared_target.as_ref()?;
+            target
+                .skillhub_version()
+                .map(|version| (item.name.clone(), version.to_string()))
+                .or_else(|| {
+                    target
+                        .clawhub_reference_label()
+                        .map(|label| (item.name.clone(), label))
+                })
         })
         .collect();
     preview
 }
+
+fn layout_scope(layout: &ScopeLayout) -> &crate::scope::ScopeId {
+    &layout.scope
+}
+
 impl CommandPlan for UpdatePlan {
     fn needs_cli(&self) -> bool {
-        self.items.iter().any(super::UpdateItem::is_git)
+        UpdatePlan::needs_cli(self)
     }
+
     fn command_preview(
         &self,
         layout: &ScopeLayout,
         runtime: Option<&CliRuntime>,
     ) -> CliCommandPreview {
-        update_preview(layout, runtime, self)
+        project_update_commands(layout, runtime, &self.items, &self.skipped)
     }
 }
 
 impl CommandPlan for ExecutionPlan {
     fn needs_cli(&self) -> bool {
-        self.0.needs_cli()
+        self.items.iter().any(|item| item.target.is_git())
     }
+
     fn command_preview(
         &self,
         layout: &ScopeLayout,
         runtime: Option<&CliRuntime>,
     ) -> CliCommandPreview {
-        self.0.command_preview(layout, runtime)
+        let items: Vec<UpdateItem> = self.items.iter().map(|item| item.item.clone()).collect();
+        project_update_commands(layout, runtime, &items, &self.skipped)
     }
 }

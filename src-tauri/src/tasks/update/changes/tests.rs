@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
 use std::io::Write;
 use std::path::PathBuf;
 

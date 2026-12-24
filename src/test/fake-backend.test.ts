@@ -187,7 +187,7 @@ describe("fake backend", () => {
     }
   });
 
-  it("applies update and uninstall to the selected scope snapshot only", () => {
+  it("applies update and uninstall to the selected scope snapshot only", async () => {
     vi.useFakeTimers();
     try {
       const scope = "project:p1";
@@ -214,11 +214,33 @@ describe("fake backend", () => {
       const updateEvents: TaskEvent[] = [];
       const updateChannel = new Channel<TaskEvent>();
       updateChannel.onmessage = (event) => updateEvents.push(event);
+      const preview = await backend.dispatch(API_COMMANDS.previewCliCommands, {
+        scope,
+        request: { action: "update", skills: ["alpha"] },
+      });
+      expect(() =>
+        backend.dispatch(API_COMMANDS.startUpdate, {
+          skillIds: ["alpha"],
+          scope,
+          onEvent: updateChannel,
+          previewId: "unknown-handle",
+        }),
+      ).toThrow();
       backend.dispatch(API_COMMANDS.startUpdate, {
         skillIds: ["alpha"],
         scope,
         onEvent: updateChannel,
+        previewId: preview.id,
       });
+      // Consumed preview handles cannot be replayed.
+      expect(() =>
+        backend.dispatch(API_COMMANDS.startUpdate, {
+          skillIds: ["alpha"],
+          scope,
+          onEvent: updateChannel,
+          previewId: preview.id,
+        }),
+      ).toThrow();
       vi.advanceTimersByTime(50);
       expect(updateEvents[updateEvents.length - 1]?.result).toMatchObject({
         action: "update",

@@ -297,7 +297,7 @@ struct Inner {
     pack_previews: crate::preview_cache::PreviewCache<super::expert_packs::Plan>,
     marketplace_previews: crate::preview_cache::PreviewCache<super::marketplace::Plan>,
     clawhub_previews: crate::preview_cache::PreviewCache<super::marketplace::clawhub::Plan>,
-    updates: update_task::Updates,
+    update_targets: update_task::UpdateTargets,
     shutting_down: AtomicBool,
     finished_notify: Notify,
 }
@@ -410,6 +410,43 @@ fn mutation_record(task_id: &str, mutation: &MutationState) -> InterruptedMutati
     }
 }
 
+pub(crate) enum AutoUpdateStart {
+    Started(TaskId),
+    Skipped(&'static str),
+}
+
+enum UpdateStartFailure {
+    Expired,
+    Drift,
+    App(AppError),
+}
+
+impl UpdateStartFailure {
+    fn from_prep(failure: update_task::StartPrepFailure) -> Self {
+        match failure {
+            update_task::StartPrepFailure::Expired => Self::Expired,
+            update_task::StartPrepFailure::Drift => Self::Drift,
+            update_task::StartPrepFailure::Preparation(error) => Self::App(error),
+        }
+    }
+
+    fn from_bind(failure: update_task::BindFailure) -> Self {
+        match failure {
+            update_task::BindFailure::Expired => Self::Expired,
+            update_task::BindFailure::Drift => Self::Drift,
+            update_task::BindFailure::StagingInvalid(error)
+            | update_task::BindFailure::Other(error) => Self::App(error),
+        }
+    }
+
+    fn into_manual_app_error(self) -> AppError {
+        match self {
+            Self::Expired | Self::Drift => AppError::cli_command_changed(),
+            Self::App(error) => error,
+        }
+    }
+}
+
 impl TaskManager {
     pub fn new(
         runtime: Arc<dyn CliRuntimeProvider>,
@@ -451,7 +488,7 @@ impl TaskManager {
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
-                updates: update_task::Updates::new(
+                update_targets: update_task::UpdateTargets::new(
                     paths.clone(),
                     runtime.clone(),
                     executor.clone(),
@@ -1010,97 +1047,122 @@ impl TaskManager {
         .map_err(|error| AppError::extra_agent_config(tr!("task.manager.delete_extra_agent_failed", error = error)))?
     }
 
-    /// Plan and run a serialized update task. The selected ids are the
-    /// frontend's update candidates; Rust independently re-checks management,
-    /// canonical presence and lock source resolution. `skills update` and
-    /// `skills check` are never spawned: every skill is rebuilt as `add`.
-    pub async fn start_update(
+    /// Test-only unpinned entry. UI Update IPC always supplies a preview handle
+    /// via `start_update_with_preview` (ADR-0047).
+    #[cfg(test)]
+    pub(crate) async fn start_update(
         &self,
         scope: crate::scope::ScopeId,
         skill_ids: Vec<String>,
         on_event: EventSink,
     ) -> Result<TaskId, AppError> {
-        self.start_update_with_preview(scope, skill_ids, None, on_event)
-            .await
+        self.ensure_not_shutting_down()?;
+        crate::tasks::install::validate_skill_names(&skill_ids)?;
+        let planned = self
+            .plan_scoped_mutation(scope, MutationKind::Update, move |paths, layout| {
+                update_task::plan_updates(paths, layout, &skill_ids)
+                    .and_then(|plan| plan.into_execution())
+            })
+            .await?;
+        let skills = planned.plan().skill_names();
+        planned.start(skills, on_event, |layout, _| {
+            update_task::UpdateAction::new(
+                self.inner.paths.clone(),
+                layout,
+                self.inner.config.install_timeout,
+            )
+        })
     }
 
+    /// Start an Update consuming one confirmed preview handle issued by the
+    /// Update target module (Tracking or Pinned target).
     pub async fn start_update_with_preview(
         &self,
         scope: crate::scope::ScopeId,
         skill_ids: Vec<String>,
-        preview_id: Option<String>,
+        preview_id: String,
         on_event: EventSink,
     ) -> Result<TaskId, AppError> {
-        self.start_update_with_changes(scope, skill_ids, preview_id, None, on_event)
+        self.start_update_internal(scope, skill_ids, preview_id, None, on_event)
             .await
+            .map_err(UpdateStartFailure::into_manual_app_error)
     }
 
-    /// Start an update that consumes a confirmed change preview. The preview
-    /// binds the local state and target content that the session must install.
-    pub async fn start_update_with_changes(
-        &self,
-        scope: crate::scope::ScopeId,
-        skill_ids: Vec<String>,
-        preview_id: Option<String>,
-        change_preview_id: Option<String>,
-        on_event: EventSink,
-    ) -> Result<TaskId, AppError> {
-        self.start_update_internal(
-            scope,
-            skill_ids,
-            preview_id,
-            change_preview_id,
-            None,
-            on_event,
-        )
-        .await
-    }
-
-    /// One unattended update. The caller must have prepared both previews and
-    /// fixed the target; local modifications, copy attachments and broken
-    /// attachments are rejected instead of warned about or converted.
+    /// One unattended update consuming one Pinned target handle prepared by
+    /// `prepare_auto_update_target`.
     pub(crate) async fn start_auto_update_skill(
         &self,
         scope: crate::scope::ScopeId,
         skill_id: String,
-        preview_id: String,
-        change_preview_id: String,
+        handle_id: String,
         authorization: crate::skill_auto_update::Authorization,
         on_event: EventSink,
-    ) -> Result<TaskId, AppError> {
-        self.start_update_internal(
-            scope,
-            vec![skill_id],
-            Some(preview_id),
-            Some(change_preview_id),
-            Some(authorization),
-            on_event,
-        )
-        .await
+    ) -> AutoUpdateStart {
+        match self
+            .start_update_internal(
+                scope,
+                vec![skill_id],
+                handle_id,
+                Some(authorization),
+                on_event,
+            )
+            .await
+        {
+            Ok(task_id) => AutoUpdateStart::Started(task_id),
+            Err(UpdateStartFailure::Expired) => {
+                AutoUpdateStart::Skipped("preview_expired")
+            }
+            Err(UpdateStartFailure::Drift) => AutoUpdateStart::Skipped("preview_drift"),
+            Err(UpdateStartFailure::App(error)) => {
+                if error.code == crate::error::ErrorCode::TaskBusy {
+                    AutoUpdateStart::Skipped("task_busy")
+                } else {
+                    // Preparation/staging failures before a registered write are
+                    // spec skip reasons (`preview_failed`), not execution failures.
+                    AutoUpdateStart::Skipped("preview_failed")
+                }
+            }
+        }
     }
 
     async fn start_update_internal(
         &self,
         scope: crate::scope::ScopeId,
         skill_ids: Vec<String>,
-        preview_id: Option<String>,
-        change_preview_id: Option<String>,
+        preview_id: String,
         authorization: Option<crate::skill_auto_update::Authorization>,
         on_event: EventSink,
-    ) -> Result<TaskId, AppError> {
-        self.ensure_not_shutting_down()?;
-        let prepared = self
-            .inner
-            .updates
-            .prepare_start(&skill_ids, &preview_id, &change_preview_id)
-            .await?;
+    ) -> Result<TaskId, UpdateStartFailure> {
+        self.ensure_not_shutting_down()
+            .map_err(UpdateStartFailure::App)?;
+        let update_targets = self.inner.update_targets.clone();
+        let prepared = update_targets
+            .prepare_start(&scope, &skill_ids, &preview_id)
+            .await
+            .map_err(UpdateStartFailure::from_prep)?;
         let planned = self
             .plan_scoped_mutation(scope, MutationKind::Update, move |paths, layout| {
-                prepared.bind(paths, layout)
+                Ok(update_targets.bind(prepared, paths, layout))
             })
-            .await?;
-        let skills = planned.plan().skill_names();
-        let planned = planned.with_command_preview(preview_id.clone()).await?;
+            .await
+            .map_err(UpdateStartFailure::App)?;
+        let bound = match planned.plan() {
+            Ok(bound) => bound.clone(),
+            Err(failure) => return Err(UpdateStartFailure::from_bind(failure.clone())),
+        };
+        let expected = bound.expected_commands.clone();
+        let skills = bound.plan.skill_names();
+        let planned = planned
+            .map_plan(move |_| bound.plan)
+            .with_update_target_commands(&expected)
+            .await
+            .map_err(|error| {
+                if error.code == crate::error::ErrorCode::CliCommandChanged {
+                    UpdateStartFailure::Drift
+                } else {
+                    UpdateStartFailure::App(error)
+                }
+            })?;
         let result = planned.start(skills, on_event, |layout, _| {
             let mut action = update_task::UpdateAction::new(
                 self.inner.paths.clone(),
@@ -1111,8 +1173,26 @@ impl TaskManager {
             action
         });
         self.inner
-            .updates
-            .registered(preview_id.as_deref(), change_preview_id.as_deref(), result)
+            .update_targets
+            .registered(Some(&preview_id), result)
+            .map_err(UpdateStartFailure::App)
+    }
+
+    /// One-shot preparation of one Pinned update target for Skill auto-update.
+    pub(crate) async fn prepare_auto_update_target(
+        &self,
+        scope: crate::scope::ScopeId,
+        skill_id: String,
+    ) -> Result<
+        Result<update_task::AutoTargetReady, update_task::AutoTargetSkip>,
+        AppError,
+    > {
+        let layout = self.scope_layout(&scope)?;
+        Ok(self
+            .inner
+            .update_targets
+            .prepare_auto_update(layout, &skill_id)
+            .await)
     }
 
     /// Read-only preparation of the target content for one update candidate.
@@ -1124,7 +1204,7 @@ impl TaskManager {
     ) -> Result<update_task::UpdateChangePreview, AppError> {
         let layout = self.scope_layout(&scope)?;
         self.inner
-            .updates
+            .update_targets
             .preview_changes(layout, &skill_id, &command_preview_id)
             .await
     }

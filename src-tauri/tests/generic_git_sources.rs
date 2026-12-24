@@ -154,8 +154,17 @@ async fn cnb_preview_install_check_and_update_at_global_and_project_scope() {
         };
         assert_eq!(report.skills[0].state, UpdateState::Current, "{report:?}");
         let (sink, mut receiver) = events();
+        let preview = manager
+            .preview_cli_commands(
+                scope.clone(),
+                skills_box_lib::cli::preview::CliCommandRequest::Update {
+                    skills: vec![SKILL.into()],
+                },
+            )
+            .await
+            .unwrap();
         manager
-            .start_update(scope, vec![SKILL.into()], sink)
+            .start_update_with_preview(scope, vec![SKILL.into()], preview.id, sink)
             .await
             .unwrap();
         let updated = result(&mut receiver).await;

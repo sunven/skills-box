@@ -885,7 +885,7 @@ mod tests {
             .start_update_with_preview(
                 ScopeId::Global,
                 names,
-                Some(preview.id),
+                preview.id,
                 Arc::new(move |event| {
                     let _ = tx.send(event);
                 }),

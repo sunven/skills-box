@@ -407,12 +407,11 @@ export function startUpdate(
   skillIds: string[],
   onEvent: (event: TaskEvent) => void,
   scope: ScopeId,
-  commandPreviewId?: string,
-  changePreviewId?: string,
+  previewId: string,
 ): Promise<string> {
   return invokeTask(
     API_COMMANDS.startUpdate,
-    { skillIds, commandPreviewId, changePreviewId, scope },
+    { skillIds, previewId, scope },
     onEvent,
   );
 }

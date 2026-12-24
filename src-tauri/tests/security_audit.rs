@@ -318,10 +318,7 @@ fn project_scope_grants_only_the_registered_root_and_rejects_escapes() {
     // Static guard: the project branch is the only place that adds a Project
     // root, and scope resolution goes through the registry lookup.
     let scope_layout = read(manifest_dir().join("src/scope_layout.rs"));
-    let product = scope_layout
-        .split("#[cfg(test)]")
-        .next()
-        .expect("scope layout has product code");
+    let product = production_prefix(&scope_layout);
     assert!(product.contains("projects.lookup_available(*id)?"));
     assert!(product.contains("AllowedRoot::project(self.root.clone())"));
     let project_branch = product

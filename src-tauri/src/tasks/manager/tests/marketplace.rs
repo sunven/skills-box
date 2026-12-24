@@ -92,7 +92,7 @@ async fn unavailable_marketplace_cli_only_skips_its_rows_and_keeps_the_confirmed
         .start_update_with_preview(
             ScopeId::Global,
             names,
-            Some(preview.id),
+            preview.id,
             Arc::new(move |event| {
                 let _ = tx.send(event);
             }),

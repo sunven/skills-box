@@ -14,7 +14,7 @@ impl TaskManager {
         if let CliCommandRequest::Update { skills } = &request {
             return self
                 .inner
-                .updates
+                .update_targets
                 .preview(self.scope_layout(&scope)?, skills.clone())
                 .await;
         }

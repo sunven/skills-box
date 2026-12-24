@@ -656,20 +656,13 @@ pub async fn start_update(
     state: State<'_, AppState>,
     scope: ScopeId,
     skill_ids: Vec<String>,
-    command_preview_id: Option<String>,
-    change_preview_id: Option<String>,
+    preview_id: String,
     on_event: Channel<TaskEvent>,
 ) -> Result<TaskId, AppError> {
     let sink = task_event_sink(on_event);
     state
         .tasks
-        .start_update_with_changes(
-            scope,
-            skill_ids,
-            command_preview_id,
-            change_preview_id,
-            sink,
-        )
+        .start_update_with_preview(scope, skill_ids, preview_id, sink)
         .await
 }
 

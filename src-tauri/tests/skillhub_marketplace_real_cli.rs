@@ -122,7 +122,7 @@ async fn skillhub_install_update_and_native_uninstall_use_the_confirmed_release(
     let target = preview.marketplace_versions[&name].clone();
     let (sink, receiver) = events();
     manager
-        .start_update_with_preview(ScopeId::Global, vec![name.clone()], Some(preview.id), sink)
+        .start_update_with_preview(ScopeId::Global, vec![name.clone()], preview.id, sink)
         .await
         .unwrap();
     let result = completed(receiver).await;

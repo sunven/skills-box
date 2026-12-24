@@ -233,11 +233,10 @@ async fn change_preview_pins_the_commit_and_restores_the_tracking_ref() {
     let (sink, mut receiver) = sink();
     fixture
         .manager
-        .start_update_with_changes(
+        .start_update_with_preview(
             ScopeId::Global,
             vec!["alpha".into()],
-            Some(changes.command_preview.id.clone()),
-            Some(changes.id.clone()),
+            changes.command_preview.id.clone(),
             sink,
         )
         .await
@@ -279,11 +278,10 @@ async fn change_preview_pins_the_commit_and_restores_the_tracking_ref() {
     let (sink, _receiver) = super::sink();
     let replay = fixture
         .manager
-        .start_update_with_changes(
+        .start_update_with_preview(
             ScopeId::Global,
             vec!["alpha".into()],
-            Some(changes.command_preview.id),
-            Some(changes.id),
+            changes.command_preview.id,
             sink,
         )
         .await;
@@ -306,11 +304,10 @@ async fn local_changes_after_the_preview_block_the_pinned_start() {
     let (sink, _receiver) = sink();
     let error = fixture
         .manager
-        .start_update_with_changes(
+        .start_update_with_preview(
             ScopeId::Global,
             vec!["alpha".into()],
-            Some(changes.command_preview.id),
-            Some(changes.id),
+            changes.command_preview.id,
             sink,
         )
         .await
@@ -324,15 +321,16 @@ async fn local_changes_during_backup_block_git_updates() {
     for with_change_preview in [false, true] {
         let fixture = fixture(|_, _| panic!("the installer must not run"));
         let base = base_preview(&fixture).await;
-        let (preview_id, changes_id) = if with_change_preview {
-            let changes = fixture
+        let preview_id = if with_change_preview {
+            fixture
                 .manager
                 .preview_update_changes(ScopeId::Global, "alpha".into(), base.id)
                 .await
-                .unwrap();
-            (changes.command_preview.id, Some(changes.id))
+                .unwrap()
+                .command_preview
+                .id
         } else {
-            (base.id, None)
+            base.id
         };
         let (sink, mut receiver) = sink();
         let skill_file = fixture.canonical.join("SKILL.md");
@@ -344,11 +342,10 @@ async fn local_changes_during_backup_block_git_updates() {
         });
         fixture
             .manager
-            .start_update_with_changes(
+            .start_update_with_preview(
                 ScopeId::Global,
                 vec!["alpha".into()],
-                Some(preview_id),
-                changes_id,
+                preview_id,
                 edit_during_backup,
             )
             .await
@@ -382,11 +379,10 @@ async fn written_content_that_differs_from_the_preview_is_not_reported_as_succes
     let (sink, mut receiver) = sink();
     fixture
         .manager
-        .start_update_with_changes(
+        .start_update_with_preview(
             ScopeId::Global,
             vec!["alpha".into()],
-            Some(changes.command_preview.id.clone()),
-            Some(changes.id.clone()),
+            changes.command_preview.id.clone(),
             sink,
         )
         .await
@@ -399,11 +395,12 @@ async fn written_content_that_differs_from_the_preview_is_not_reported_as_succes
         result.skills[0].error.as_ref().unwrap().code,
         ErrorCode::VerifyFailed
     );
-    // The tracking ref stays at the reserved commit because the update failed.
+    // ADR-0047 (Q3): tracking ref is restored after a CLI write even though
+    // target verification failed, so later checks do not stick on the commit.
     let lock = crate::lock::LockFile::read(&fixture.paths.lock_path()).unwrap();
     assert_eq!(
         lock.get("alpha").unwrap().reference.as_deref(),
-        Some(COMMIT)
+        Some("main")
     );
 }
 
@@ -429,18 +426,18 @@ async fn strict_auto_update_runs_a_clean_pinned_target() {
         .await
         .unwrap();
     let (sink, mut receiver) = sink();
-    fixture
+    let started = fixture
         .manager
         .start_auto_update_skill(
             ScopeId::Global,
             "alpha".into(),
             changes.command_preview.id.clone(),
-            changes.id.clone(),
             fixture.enable_auto_update(),
             sink,
         )
-        .await
-        .unwrap();
+        .await;
+
+    assert!(matches!(started, crate::tasks::manager::AutoUpdateStart::Started(_)), "expected task start");
     let event = final_event(&mut receiver).await;
     assert_eq!(event.phase, TaskPhase::Completed, "{event:?}");
     assert_eq!(
@@ -464,18 +461,18 @@ async fn strict_auto_update_rejects_local_modification_before_writing() {
         .await
         .unwrap();
     let (sink, mut receiver) = sink();
-    fixture
+    let started = fixture
         .manager
         .start_auto_update_skill(
             ScopeId::Global,
             "alpha".into(),
             changes.command_preview.id.clone(),
-            changes.id.clone(),
             fixture.enable_auto_update(),
             sink,
         )
-        .await
-        .unwrap();
+        .await;
+
+    assert!(matches!(started, crate::tasks::manager::AutoUpdateStart::Started(_)), "expected task start");
     let event = final_event(&mut receiver).await;
     assert_eq!(event.phase, TaskPhase::Failed, "{event:?}");
     assert_eq!(
@@ -501,18 +498,18 @@ async fn strict_auto_update_rejects_copy_attachments_before_writing() {
         .await
         .unwrap();
     let (sink, mut receiver) = sink();
-    fixture
+    let started = fixture
         .manager
         .start_auto_update_skill(
             ScopeId::Global,
             "alpha".into(),
             changes.command_preview.id.clone(),
-            changes.id.clone(),
             fixture.enable_auto_update(),
             sink,
         )
-        .await
-        .unwrap();
+        .await;
+
+    assert!(matches!(started, crate::tasks::manager::AutoUpdateStart::Started(_)), "expected task start");
     let event = final_event(&mut receiver).await;
     assert_eq!(event.phase, TaskPhase::Failed, "{event:?}");
     assert_eq!(

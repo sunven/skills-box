@@ -464,7 +464,7 @@ async fn runtime_path_changes_reject_every_mutation_start_before_registration() 
             }
             CliCommandRequest::Update { skills } => {
                 manager
-                    .start_update_with_preview(scope, skills, Some(preview.id), sink)
+                    .start_update_with_preview(scope, skills, preview.id, sink)
                     .await
             }
             CliCommandRequest::Uninstall { skill } => {
@@ -511,7 +511,7 @@ async fn update_preview_lists_skips_without_fabricating_commands() {
         .start_update_with_preview(
             ScopeId::Global,
             vec!["find-skills".into(), "missing".into()],
-            Some(preview.id),
+            preview.id,
             sink,
         )
         .await
@@ -630,7 +630,7 @@ async fn skipped_only_update_matches_its_commandless_preview_without_resolving_c
         .start_update_with_preview(
             ScopeId::Global,
             vec!["missing".into()],
-            Some(preview.id),
+            preview.id,
             sink,
         )
         .await

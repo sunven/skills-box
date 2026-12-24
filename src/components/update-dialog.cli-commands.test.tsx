@@ -69,7 +69,7 @@ describe("update command previews and retries", () => {
     } }));
     expect(within(screen.getByRole("tooltip")).getAllByText(/已执行的命令/)).toHaveLength(2);
     for (const entry of preview.entries) expect(screen.getByText(entry.command!)).toBeInTheDocument();
-    expect(backend.callsOf("start_update")[0]!.payload.commandPreviewId).toBe(preview.id);
+    expect(backend.callsOf("start_update")[0]!.payload.previewId).toBe(preview.id);
   });
 
   it("keeps retry restricted to the failed target after a changed-command rejection", async () => {

@@ -243,7 +243,7 @@ export interface FakeCommandContract {
     result: Record<string, UpdateCheckState>;
   };
   start_update: {
-    args: { skillIds: string[]; scope: ScopeId; onEvent: Channel<TaskEvent>; commandPreviewId?: string; changePreviewId?: string };
+    args: { skillIds: string[]; scope: ScopeId; onEvent: Channel<TaskEvent>; previewId: string };
     result: string;
   };
   get_skill_auto_update_state: {
@@ -584,6 +584,7 @@ export function createFakeBackend(
   const refreshedDiscoverySources = new Set<string>();
   let batchPreviewCounter = 0;
   const pendingCopyProjects = new Map<string, ProjectEntry>();
+  const updatePreviewHandles = new Map<string, { scope: ScopeId; skillIds: string[] }>();
   const batchPreviews = new Map<
     string,
     { scope: ScopeId; request: BatchRequest; preview: BatchPreview }
@@ -1974,7 +1975,13 @@ export function createFakeBackend(
     ...nativePluginFake(() => projectList.projects),
     ...agentFake(snapshotFor, () => projectList.projects),
     get_cli_commands: () => cliRecords,
-    preview_cli_commands: ({ scope, request }) => cliPreview(scope, request),
+    preview_cli_commands: ({ scope, request }) => {
+      const preview = cliPreview(scope, request);
+      if (request.action === "update") {
+        updatePreviewHandles.set(preview.id, { scope, skillIds: [...request.skills] });
+      }
+      return preview;
+    },
     preview_update_changes: ({ scope, skillId }) => {
       throw {
         code: "verify.failed",
@@ -2091,12 +2098,21 @@ export function createFakeBackend(
     },
     get_update_check_state: ({ scope }) => checkStateFor(scope),
     get_update_check_states: () => allCheckStates(),
-    start_update: ({ skillIds, scope, onEvent, commandPreviewId, changePreviewId }) => {
-      // A change preview replaces the base command (reserved commit / staged content).
-      const commands = prepareTaskCommands(scope, { action: "update", skills: skillIds }, changePreviewId ? undefined : commandPreviewId);
+    start_update: ({ skillIds, scope, onEvent, previewId }) => {
+      const handle = updatePreviewHandles.get(previewId);
+      const known = handle && handle.scope === scope && skillIds.every((id) => handle.skillIds.includes(id));
+      if (!known) {
+        throw {
+          code: "cli.command_changed",
+          message: "执行命令已变化，请查看刷新后的命令并再次执行。",
+          retryable: true,
+        } satisfies AppError;
+      }
+      const commands = prepareTaskCommands(scope, { action: "update", skills: skillIds });
       const task = makeTask("start_update", onEvent);
       taskCommands.set(task.taskId, commands);
       scheduleAutoTask(task, "update", skillIds, scope);
+      updatePreviewHandles.delete(previewId);
       return task.taskId;
     },
     get_skill_auto_update_state: () => autoUpdateState,
@@ -2235,8 +2251,41 @@ export function createFakeBackend(
 
   const overrides = options.commands ?? {};
 
-  const handlerFor = (command: ApiCommand) =>
-    (overrides[command] ?? defaultHandlers[command]) as FakeHandler<ApiCommand>;
+  const trackUpdatePreviewResult = (command: ApiCommand, args: unknown, value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    if (command === "preview_cli_commands") {
+      const { scope, request } = args as { scope: ScopeId; request: CliCommandRequest };
+      const preview = value as CliCommandPreview;
+      if (request.action === "update" && typeof preview.id === "string") {
+        updatePreviewHandles.set(preview.id, { scope, skillIds: [...request.skills] });
+      }
+    } else if (command === "preview_update_changes") {
+      const scope = (args as { scope: ScopeId }).scope;
+      const preview = value as UpdateChangePreview;
+      if (preview.commandPreview && typeof preview.commandPreview.id === "string") {
+        updatePreviewHandles.set(preview.commandPreview.id, {
+          scope: preview.scope ?? scope,
+          skillIds: [preview.skill],
+        });
+      }
+    }
+  };
+
+  const handlerFor = (command: ApiCommand): FakeHandler<ApiCommand> => {
+    const base = (overrides[command] ?? defaultHandlers[command]) as FakeHandler<ApiCommand>;
+    if (command !== "preview_cli_commands" && command !== "preview_update_changes") return base;
+    return ((args: unknown, fake: FakeBackend) => {
+      const result = base(args as never, fake);
+      if (result instanceof Promise) {
+        return result.then((value) => {
+          trackUpdatePreviewResult(command, args, value);
+          return value;
+        });
+      }
+      trackUpdatePreviewResult(command, args, result);
+      return result;
+    }) as FakeHandler<ApiCommand>;
+  };
 
   const backend: FakeBackend = {
     calls,
@@ -2287,6 +2336,7 @@ export function createFakeBackend(
     reset() {
       cliRecords = [];
       taskCommands.clear();
+      updatePreviewHandles.clear();
       installSources.clear();
       refreshedDiscoverySources.clear();
       batchPreviews.clear();

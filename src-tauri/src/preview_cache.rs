@@ -31,10 +31,6 @@ impl<T> PreviewCache<T> {
         Self::with_policy(Some(ttl_ms), max_entries, EvictionPolicy::EvictOldest)
     }
 
-    pub(crate) fn bounded(max_entries: usize) -> Self {
-        Self::with_policy(None, max_entries, EvictionPolicy::ClearAll)
-    }
-
     fn with_policy(ttl_ms: Option<u64>, max_entries: usize, eviction: EvictionPolicy) -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
@@ -93,10 +89,6 @@ impl<T> PreviewCache<T> {
 
     pub(crate) fn replace(&self, id: String, value: T, created_at: u64) {
         self.lock().insert(id, (value, created_at));
-    }
-
-    pub(crate) fn retain_where(&self, mut predicate: impl FnMut(&str, &T) -> bool) {
-        self.lock().retain(|key, (value, _)| predicate(key, value));
     }
 
     pub(crate) fn get_fresh_at(&self, id: &str, now_ms: u64) -> Option<T>

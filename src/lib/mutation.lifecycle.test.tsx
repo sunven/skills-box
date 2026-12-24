@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import {
   API_COMMANDS,
+  previewCliCommands,
   startInstall,
   startPreview,
   startUninstall,
@@ -50,11 +51,18 @@ function setup(commands?: FakeBackendOptions["commands"]) {
   return { backend, client, wrapper };
 }
 
+const launchAlphaUpdate: TaskEventDriver["launch"] = async (onEvent) => {
+  const preview = await previewCliCommands("global", {
+    action: "update",
+    skills: ["alpha"],
+  });
+  return startUpdate(["alpha"], onEvent, "global", preview.id);
+};
+
 async function startTask(
   handle: MutationHandle,
   backend: FakeBackend,
-  launch: TaskEventDriver["launch"] = (onEvent) =>
-    startUpdate(["alpha"], onEvent, "global"),
+  launch: TaskEventDriver["launch"] = launchAlphaUpdate,
 ) {
   let finished!: ReturnType<MutationHandle["start"]>;
   await act(async () => {
@@ -477,7 +485,7 @@ describe("mutation lifecycle", () => {
       ? launchInstall
       : action === "uninstall"
         ? (onEvent) => startUninstall("alpha", onEvent, "global")
-        : (onEvent) => startUpdate(["alpha"], onEvent, "global");
+        : launchAlphaUpdate;
     const run = await startTask(hook.result.current.mutation, fixture.backend, launch);
     if (phase) act(() => run.task.emit({
       taskId: run.task.taskId,

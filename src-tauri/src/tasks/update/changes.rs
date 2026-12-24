@@ -2,7 +2,7 @@
 //!
 //! A preview binds the local skill folder, source target and a verified copy of
 //! the target content. The returned file set is display-only; execution relies
-//! on the target fingerprint recorded in `TargetBinding`.
+//! on the target fingerprint stored on the Pinned update target.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -34,26 +34,6 @@ const MAX_DIFF_LINES_TOTAL: usize = 20_000;
 const MAX_LISTED_FILES: usize = 5_000;
 const CONTEXT_LINES: usize = 3;
 const LCS_CELL_BUDGET: usize = 1_000_000;
-
-/// Execution-time expectations copied from a prepared change preview.
-#[derive(Debug, Clone)]
-pub(crate) struct TargetBinding {
-    pub target_fingerprint: String,
-    /// Git only: the lock ref to restore after a commit-pinned install.
-    pub restore_reference: Option<Option<String>>,
-}
-
-/// Prepared preview identity and local-state snapshot. Staged target resources
-/// live in the pinned preview plan; this record keeps only the binding.
-pub(crate) struct ChangesRecord {
-    pub scope: ScopeId,
-    pub root: PathBuf,
-    pub check_revision: Option<String>,
-    pub skill: String,
-    pub command_preview_id: String,
-    pub local_fingerprint: String,
-    pub identity: ItemIdentity,
-}
 
 /// Item fields a later start must still match, compared as one value.
 #[derive(Debug, Clone, PartialEq)]

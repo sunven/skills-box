@@ -55,7 +55,6 @@ export function UpdateDialog({
   const [attemptNames, setAttemptNames] = useState<string[] | null>(null);
   const [showChanges, setShowChanges] = useState(false);
   const [changePreview, setChangePreview] = useState<UpdateChangePreview | null>(null);
-  const [changeBaseId, setChangeBaseId] = useState<string | null>(null);
   const [changesLoading, setChangesLoading] = useState(false);
   const [changesError, setChangesError] = useState<AppError | null>(null);
   const [changesStale, setChangesStale] = useState(false);
@@ -104,11 +103,10 @@ export function UpdateDialog({
   const executionNames = attemptNames ?? initialNames;
   const commandPreview = useCliCommandPreview(scope, open && !running && !result && executionNames.length > 0 ? { action: "update", skills: executionNames } : null);
   const basePreviewId = commandPreview.data?.id;
-  const changesMatchBase = changePreview !== null && changeBaseId === basePreviewId;
-  const activeChanges = changesMatchBase && !changesStale ? changePreview : null;
+  const activeChanges = changePreview !== null && !changesStale ? changePreview : null;
   const pinnedPreview = activeChanges?.commandPreview ?? null;
   const effectivePreviewId = pinnedPreview?.id ?? basePreviewId;
-  const mustRepreview = changesStale || (changePreview !== null && !changesMatchBase);
+  const mustRepreview = changesStale;
   const canStart =
     !running &&
     executionNames.length > 0 &&
@@ -120,14 +118,14 @@ export function UpdateDialog({
     !mustRepreview;
 
   const launch = useCallback(
-    (names: string[], previewId = basePreviewId, changeId?: string) => {
+    (names: string[], previewId = basePreviewId) => {
       if (names.length === 0 || !previewId || mutation.stateRef.current.running) return;
       setAttemptNames(names);
       void mutation.start(
         taskEventDriver({
           total: names.length,
           message: t("dialog.preparingMessage"),
-          launch: (onEvent) => startUpdate(names, onEvent, scope, previewId, changeId),
+          launch: (onEvent) => startUpdate(names, onEvent, scope, previewId),
         }),
       );
     },
@@ -141,7 +139,6 @@ export function UpdateDialog({
     const request = ++changesRequest.current;
     setChangesLoading(true);
     setChangesError(null);
-    setChangeBaseId(baseId);
     try {
       const preview = await previewUpdateChanges(scope, name, baseId);
       if (changesRequest.current !== request) return;
@@ -150,13 +147,13 @@ export function UpdateDialog({
     } catch (raw) {
       if (changesRequest.current !== request) return;
       setChangePreview(null);
-      setChangesError(
-        asAppError(raw) ?? { message: t("dialog.changesError"), retryable: true },
-      );
+      const appError = asAppError(raw);
+      setChangesError(appError ?? { message: t("dialog.changesError"), retryable: true });
+      if (appError?.code === "cli.command_changed") void commandPreview.refetch();
     } finally {
       if (changesRequest.current === request) setChangesLoading(false);
     }
-  }, [commandPreview.data?.id, scope, singleSkill?.name]);
+  }, [commandPreview.data?.id, commandPreview.refetch, scope, singleSkill?.name]);
 
   const openChanges = useCallback(() => {
     setShowChanges(true);
@@ -177,7 +174,6 @@ export function UpdateDialog({
     setAttemptNames(null);
     setShowChanges(false);
     setChangePreview(null);
-    setChangeBaseId(null);
     setChangesLoading(false);
     setChangesError(null);
     setChangesStale(false);
@@ -629,7 +625,7 @@ export function UpdateDialog({
                 <Button
                   size="sm"
                   onClick={() =>
-                    void launch(executionNames, effectivePreviewId, activeChanges?.id)
+                    void launch(executionNames, effectivePreviewId)
                   }
                   disabled={!canStart}
                   title={

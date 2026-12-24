@@ -402,9 +402,21 @@ _UI_: en "Update candidate" · zh「更新候选」
 _Avoid_: outdated skill, dirty skill
 
 **Update target**:
-The resolved source identity and applicable Git reference or Marketplace version used to check or perform an update. Execution uses the target prepared and verified for that run.
+The **Source** identity and applicable Git reference or **Marketplace version** of an **Update**, either for comparison in an **Update check** or for execution as a **Tracking update target** or **Pinned update target**.
 _UI_: en "Update target" · zh「目标」（另有「确认的 SkillHub 目标版本」「原目标」）
 _Avoid_: source spec, repo ref
+
+**Tracking update target**:
+An **Update target** that keeps the **Source**'s **Tracking ref** (or resolved release) without binding a verified content snapshot, so the written content is not promised to match a fixed target fingerprint.
+_Avoid_: pinned target, content-pinned target
+
+**Pinned update target**:
+An **Update target** fixed to reproducible content — a resolved Git commit or verified staged **Marketplace version** content — together with its target content fingerprint, so execution consumes and post-write verifies that exact content.
+_Avoid_: unpinned target, branch ref
+
+**Tracking ref**:
+The Git branch, tag or default branch recorded on a **Lock entry** that an **Update** follows from its **Source**. A **Pinned update target** stays separate from it and restores it after execution so later checks do not remain on a one-off commit.
+_Avoid_: pinned commit, fixed ref
 
 **Local modification**:
 A difference between a skill's current files and the baseline recorded at its last install or update.

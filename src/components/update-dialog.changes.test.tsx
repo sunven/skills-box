@@ -130,11 +130,12 @@ describe("update change preview", () => {
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
     await waitFor(() => expect(backend.callsOf("start_update")).toHaveLength(1));
-    expect(backend.callsOf("start_update")[0]!.payload).toMatchObject({
+    const payload = backend.callsOf("start_update")[0]!.payload;
+    expect(payload).toMatchObject({
       skillIds: ["alpha"],
-      commandPreviewId: "pinned-1",
-      changePreviewId: "changes-1",
+      previewId: "pinned-1",
     });
+    expect(payload).not.toHaveProperty("changePreviewId");
   });
 
   it("separates preparation failures from no changes and lets the user retry", async () => {
@@ -214,5 +215,38 @@ describe("update change preview", () => {
     await act(async () => resolve(changePreview()));
     expect(screen.queryByTestId("update-changes")).not.toBeInTheDocument();
     expect(screen.getByTestId("update-single-confirm")).toBeInTheDocument();
+  });
+  it("retries after task.busy with the same preview handle without re-preparing", async () => {
+    let busy = true;
+    const backend = renderDialog({
+      preview_update_changes: () => changePreview(),
+      start_update: (args, fake) => {
+        if (busy) {
+          busy = false;
+          throw {
+            code: "task.busy",
+            message: "另一个任务正在运行。",
+            retryable: true,
+          };
+        }
+        return fake.dispatch("start_update", args);
+      },
+    });
+    await openChanges();
+    await screen.findByTestId("update-changes");
+    fireEvent.click(screen.getByRole("button", { name: "返回确认" }));
+    const start = screen.getByRole("button", { name: "开始更新" });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    expect(await screen.findByTestId("update-start-error")).toHaveTextContent(
+      "另一个任务正在运行",
+    );
+    const startAgain = screen.getByRole("button", { name: "开始更新" });
+    await waitFor(() => expect(startAgain).toBeEnabled());
+    fireEvent.click(startAgain);
+    await waitFor(() => expect(backend.callsOf("start_update")).toHaveLength(2));
+    const ids = backend.callsOf("start_update").map((call) => call.payload.previewId);
+    expect(ids).toEqual(["pinned-1", "pinned-1"]);
+    expect(backend.callsOf("preview_update_changes")).toHaveLength(1);
   });
 });

@@ -38,6 +38,17 @@ impl<P> PlannedMutation<P> {
         &self.plan
     }
 
+    pub(super) fn map_plan<U>(self, f: impl FnOnce(P) -> U) -> PlannedMutation<U> {
+        PlannedMutation {
+            manager: self.manager,
+            kind: self.kind,
+            scope: self.scope,
+            plan: f(self.plan),
+            expected_commands: self.expected_commands,
+        }
+    }
+
+
     fn launch<F, Fut>(
         self,
         action_kind: TaskAction,
@@ -189,6 +200,35 @@ impl<P: crate::cli::preview::CommandPlan> PlannedMutation<P> {
                 .command_preview(&self.scope.layout, runtime.as_ref());
             self.expected_commands = Some(preview.validate(&id)?);
         }
+        Ok(self)
+    }
+}
+
+impl PlannedMutation<crate::tasks::update::ExecutionPlan> {
+    /// ADR-0026 permit-held revalidation before task registration, bound to the
+    /// confirmed preview handle's command snapshot (replaces hash-of-entries).
+    pub(super) async fn with_update_target_commands(
+        mut self,
+        expected: &[String],
+    ) -> Result<Self, AppError> {
+        use crate::cli::preview::CommandPlan as _;
+        let runtime = if self.plan.needs_cli() {
+            Some(self.manager.inner.runtime.cli_runtime().await?)
+        } else {
+            None
+        };
+        let preview = self.plan.command_preview(&self.scope.layout, runtime.as_ref());
+        let current: Vec<String> = preview
+            .entries
+            .into_iter()
+            .filter_map(|entry| entry.command)
+            .collect();
+        if current.len() != expected.len()
+            || !current.iter().all(|command| expected.contains(command))
+        {
+            return Err(AppError::cli_command_changed());
+        }
+        self.expected_commands = Some(current);
         Ok(self)
     }
 }

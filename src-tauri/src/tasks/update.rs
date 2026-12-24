@@ -13,11 +13,14 @@
 //! per skill instead of being written.
 
 mod changes;
-mod commands;
-mod preparation;
+pub(crate) mod commands;
+mod target;
 
 pub use changes::UpdateChangePreview;
-pub(crate) use preparation::Updates;
+pub(crate) use target::{
+    AutoTargetReady, AutoTargetSkip, BindFailure, StartPrepFailure, UpdateTargets,
+};
+use target::{TrackingTarget, UpdateTarget};
 
 use std::collections::HashMap;
 use crate::tr;
@@ -46,10 +49,7 @@ use super::session::{
 pub struct UpdateItem {
     pub name: String,
     pub source_skill_name: String,
-    origin: Origin,
-    /// Normalized source, with `#ref` appended only when the lock pinned
-    /// a non-default branch/tag/commit. A change-preview start replaces this
-    /// with the reserved commit for this execution.
+    /// Normalized tracking source (never rewritten with a one-off commit).
     pub source: String,
     pub canonical: PathBuf,
     pub lock_hash: String,
@@ -62,71 +62,36 @@ pub struct UpdateItem {
     pub attachments: Vec<BackupAttachment>,
     /// Display names of copy attachments that will become symlinks.
     pub copy_agents: Vec<String>,
-    /// Content expectation bound by the confirmed change preview.
-    pub(crate) binding: Option<changes::TargetBinding>,
+    pub(crate) marketplace_record: Option<crate::marketplace::records::Installation>,
+    /// Populated by the Update target module (or `plan_updates` for Git).
+    pub(crate) prepared_target: Option<UpdateTarget>,
     /// Local Git content expected at the final write check.
-    expected_local_fingerprint: Option<String>,
-}
-
-// Candidate and prepared sources cannot be combined independently. Only the
-// preparation module may bind a marketplace candidate to its confirmed target.
-#[derive(Debug, Clone)]
-enum Origin {
-    Git,
-    Marketplace(Box<crate::marketplace::records::Installation>),
-    SkillHub(Box<super::marketplace::Plan>),
-    ClawHub(Box<super::marketplace::clawhub::Plan>),
+    pub(crate) expected_local_fingerprint: Option<String>,
 }
 
 impl UpdateItem {
     fn is_git(&self) -> bool {
-        matches!(self.origin, Origin::Git)
+        self.marketplace_record.is_none()
     }
 
     pub(crate) fn marketplace_record(&self) -> Option<&crate::marketplace::records::Installation> {
-        match &self.origin {
-            Origin::Git => None,
-            Origin::Marketplace(record) => Some(record),
-            Origin::SkillHub(plan) => plan.publication.previous.as_ref(),
-            Origin::ClawHub(plan) => plan.publication.previous.as_ref(),
-        }
-    }
-
-    fn skillhub(&self) -> Option<&super::marketplace::Plan> {
-        match &self.origin {
-            Origin::SkillHub(plan) => Some(plan),
-            _ => None,
-        }
-    }
-
-    fn clawhub(&self) -> Option<&super::marketplace::clawhub::Plan> {
-        match &self.origin {
-            Origin::ClawHub(plan) => Some(plan),
-            _ => None,
-        }
-    }
-
-    fn check_source(
-        &self,
-        paths: &AppPaths,
-        layout: &crate::scope_layout::ScopeLayout,
-    ) -> Result<(), AppError> {
-        match &self.origin {
-            Origin::Git => Ok(()),
-            Origin::Marketplace(_) => Err(AppError::cli_command_changed()),
-            Origin::SkillHub(plan) => plan.check(paths, layout),
-            Origin::ClawHub(plan) => plan.check(paths, layout),
-        }
+        self.marketplace_record.as_ref()
     }
 
     #[cfg(test)]
     pub(crate) fn with_skillhub(mut self, plan: super::marketplace::Plan) -> Self {
-        assert_eq!(
-            self.marketplace_record(),
-            plan.publication.previous.as_ref()
-        );
-        self.origin = Origin::SkillHub(Box::new(plan));
+        assert_eq!(self.marketplace_record(), plan.publication.previous.as_ref());
+        self.prepared_target = Some(UpdateTarget::Tracking(TrackingTarget::SkillHub(
+            Box::new(plan),
+        )));
         self
+    }
+
+    pub(crate) fn execution_source(&self) -> String {
+        self.prepared_target
+            .as_ref()
+            .map(|target| target.execution_source(&self.source))
+            .unwrap_or_else(|| self.source.clone())
     }
 
     pub(crate) fn command(
@@ -136,7 +101,7 @@ impl UpdateItem {
         timeout: Duration,
     ) -> CommandSpec {
         let mut command = ScopedCli::new(runtime, layout).install(
-            &self.source,
+            &self.execution_source(),
             std::slice::from_ref(&self.source_skill_name),
             &self.agent_ids,
             timeout,
@@ -149,12 +114,42 @@ impl UpdateItem {
 
     pub fn install_plan(&self) -> InstallPlan {
         InstallPlan {
-            source: self.source.clone(),
+            source: self.execution_source(),
             skills: vec![self.name.clone()],
             agent_ids: self.agent_ids.clone(),
             targets: self.targets.clone(),
             retry: false,
         }
+    }
+}
+
+/// A bound Update item entering `MutationSession`: its target guarantee is a
+/// concrete `UpdateTarget`, never an unbound candidate.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedUpdateItem {
+    pub item: UpdateItem,
+    pub target: UpdateTarget,
+}
+
+impl std::ops::Deref for PreparedUpdateItem {
+    type Target = UpdateItem;
+
+    fn deref(&self) -> &UpdateItem {
+        &self.item
+    }
+}
+
+impl PreparedUpdateItem {
+    fn is_git(&self) -> bool {
+        self.target.is_git()
+    }
+
+    fn check_source(
+        &self,
+        paths: &AppPaths,
+        layout: &crate::scope_layout::ScopeLayout,
+    ) -> Result<(), AppError> {
+        self.target.check_source(paths, layout)
     }
 }
 
@@ -176,32 +171,47 @@ pub struct UpdatePlan {
 
 impl UpdatePlan {
     /// Only a bound source may enter Mutation session. Batch uses this same
-    /// conversion for its Git-only plans without the marketplace preview cache.
+    /// conversion for its Git-only plans without preview handles.
     pub(crate) fn into_execution(self) -> Result<ExecutionPlan, AppError> {
-        for item in &self.items {
-            match &item.origin {
-                Origin::Marketplace(_) => return Err(AppError::cli_command_changed()),
-                Origin::ClawHub(plan) if plan.staged.is_none() => {
-                    return Err(AppError::cli_command_changed());
-                }
-                _ => {}
+        let mut items = Vec::with_capacity(self.items.len());
+        for item in self.items {
+            let target = item
+                .prepared_target
+                .clone()
+                .ok_or_else(AppError::cli_command_changed)?;
+            if matches!(
+                &target,
+                UpdateTarget::Tracking(TrackingTarget::ClawHub { staged: None, .. })
+            ) {
+                return Err(AppError::cli_command_changed());
             }
+            items.push(PreparedUpdateItem { item, target });
         }
-        Ok(ExecutionPlan(self))
+        Ok(ExecutionPlan {
+            items,
+            skipped: self.skipped,
+        })
     }
 
     pub fn total(&self) -> u32 {
         (self.items.len() + self.skipped.len()) as u32
     }
+
+    pub(crate) fn needs_cli(&self) -> bool {
+        self.items.iter().any(UpdateItem::is_git)
+    }
 }
 
-/// A source-bound plan; construction verifies that native packages are staged.
+/// A target-bound plan verified by `into_execution`.
 #[derive(Debug, Clone)]
-pub(crate) struct ExecutionPlan(UpdatePlan);
+pub(crate) struct ExecutionPlan {
+    pub(crate) items: Vec<PreparedUpdateItem>,
+    pub(crate) skipped: Vec<UpdateSkip>,
+}
 
 impl ExecutionPlan {
     pub(crate) fn skill_names(&self) -> Vec<String> {
-        self.0.items.iter().map(|item| item.name.clone()).collect()
+        self.items.iter().map(|item| item.name.clone()).collect()
     }
 }
 
@@ -340,12 +350,17 @@ pub fn plan_updates(
             Some(&canonical),
             Some(entry.skill_folder_hash.as_str()),
         );
+        let is_git_item = marketplace_record.is_none();
+        let prepared_target = if is_git_item {
+            Some(UpdateTarget::Tracking(TrackingTarget::Git {
+                cli_source: source.clone(),
+            }))
+        } else {
+            None
+        };
         plan.items.push(UpdateItem {
             name: name.clone(),
             source_skill_name,
-            origin: marketplace_record
-                .map(|record| Origin::Marketplace(Box::new(record)))
-                .unwrap_or(Origin::Git),
             source,
             canonical,
             lock_hash: entry.skill_folder_hash.clone(),
@@ -358,7 +373,8 @@ pub fn plan_updates(
                 .into_iter()
                 .map(|(_, display_name)| display_name)
                 .collect(),
-            binding: None,
+            marketplace_record,
+            prepared_target,
             expected_local_fingerprint: None,
         });
     }
@@ -529,18 +545,18 @@ impl UpdateAction {
 
 impl MutationAction for UpdateAction {
     type Plan = ExecutionPlan;
-    type Unit = UpdateItem;
+    type Unit = PreparedUpdateItem;
 
     fn uses_cli(&self, plan: &Self::Plan) -> bool {
-        plan.0.items.iter().any(UpdateItem::is_git)
+        plan.items.iter().any(PreparedUpdateItem::is_git)
     }
 
     fn independent_command(&self, item: &Self::Unit, _: &Reporter) -> Option<CommandSpec> {
-        item.skillhub().map(|p| p.command())
+        item.target.independent_command()
     }
 
     fn uses_native(&self, item: &Self::Unit) -> bool {
-        item.clawhub().is_some() || item.skillhub().is_some_and(|plan| plan.prestaged)
+        item.target.uses_native()
     }
 
     fn execute_native(
@@ -549,7 +565,7 @@ impl MutationAction for UpdateAction {
         preflight: &Preflight,
         reporter: &Reporter,
     ) -> Result<UnitOutcome, AppError> {
-        if let Some(plan) = item.clawhub() {
+        if let Some(plan) = item.target.clawhub_plan() {
             return crate::tasks::marketplace::clawhub::publish_plan(
                 &self.paths,
                 &self.layout.scope,
@@ -558,15 +574,19 @@ impl MutationAction for UpdateAction {
                 reporter,
                 "update",
                 TaskSkillStatus::Updated,
-                item.binding
-                    .as_ref()
-                    .map(|binding| binding.target_fingerprint.as_str()),
+                item.target.target_fingerprint(),
             );
         }
-        let plan = item
-            .skillhub()
-            .filter(|plan| plan.prestaged)
-            .ok_or_else(|| AppError::task_internal(&tr!("task.update.context"), tr!("task.update.missing_staged_content")))?;
+        let Some(plan) = item
+            .target
+            .skillhub_plan()
+            .filter(|_| item.target.uses_native())
+        else {
+            return Err(AppError::task_internal(
+                &tr!("task.update.context"),
+                tr!("task.update.missing_staged_content"),
+            ));
+        };
         reporter.progress(
             TaskPhase::Verifying,
             tr!("task.update.publishing_staged"),
@@ -597,7 +617,7 @@ impl MutationAction for UpdateAction {
             action: TaskAction::Update,
             initial_message: tr!("task.update.preparing"),
             success_status: TaskSkillStatus::Updated,
-            total: plan.0.total(),
+            total: (plan.items.len() + plan.skipped.len()) as u32,
             cancellation: CancellationPolicy::BetweenUnits,
         }
     }
@@ -605,7 +625,7 @@ impl MutationAction for UpdateAction {
     fn begin(&self, plan: &Self::Plan) -> Result<StartOutcome<Self::Unit>, AppError> {
         let log = OperationLog::for_scope(&self.paths, &self.layout.scope);
         let mut initial_rows = Vec::new();
-        for skip in &plan.0.skipped {
+        for skip in &plan.skipped {
             let _ = log.append(&OperationEntry::new(
                 "update",
                 &skip.name,
@@ -622,7 +642,7 @@ impl MutationAction for UpdateAction {
             });
         }
         Ok(StartOutcome {
-            units: plan.0.items.clone(),
+            units: plan.items.clone(),
             initial_rows,
             log_path: Some(self.paths.display(log.path())),
         })
@@ -712,7 +732,7 @@ impl MutationAction for UpdateAction {
             tr!("task.update.verifying", name = &item.name),
             Some(item.name.as_str()),
         );
-        let verification = if let Some(plan) = item.skillhub() {
+        let verification = if let Some(plan) = item.target.skillhub_plan() {
             let outcome = super::marketplace::publish(&self.paths, plan, &output);
             UpdateVerification {
                 result: outcome.result,
@@ -722,6 +742,7 @@ impl MutationAction for UpdateAction {
             verify_update(&self.layout, item, &output)
         };
         let mut warnings = verification.warnings;
+        let verification_ok = verification.result.is_ok();
         let (mut status, mut error) = match verification.result {
             Ok(()) => (TaskSkillStatus::Updated, None),
             Err(error) if error.code == ErrorCode::SkillNotInSource => {
@@ -729,14 +750,17 @@ impl MutationAction for UpdateAction {
             }
             Err(error) => (TaskSkillStatus::Failed, Some(error)),
         };
+        let cli_written = verification_ok;
         Self::verify_binding(item, &mut status, &mut error);
-        if status == TaskSkillStatus::Updated
-            && let Some(binding) = &item.binding
-            && let Some(reference) = &binding.restore_reference
+        // Tracking ref belongs to source tracking, not to whether this target's
+        // content matched: restore it after any CLI write so later Update checks
+        // never stay stranded on a one-off commit (ADR-0047, Q3).
+        if cli_written
+            && let Some(reference) = item.target.restore_reference()
             && let Err(restore) = crate::lock::restore_reference(
                 &self.layout.lock_path,
                 &item.name,
-                reference.as_deref(),
+                reference,
             )
         {
             status = TaskSkillStatus::Failed;
@@ -806,20 +830,20 @@ impl MutationAction for UpdateAction {
 
 impl UpdateAction {
     /// Flip a reported success to failed when the written folder no longer
-    /// matches the confirmed preview target.
+    /// matches the confirmed target fingerprint.
     fn verify_binding(
-        item: &UpdateItem,
+        item: &PreparedUpdateItem,
         status: &mut TaskSkillStatus,
         error: &mut Option<AppError>,
     ) {
         if *status != TaskSkillStatus::Updated {
             return;
         }
-        let Some(binding) = &item.binding else {
+        let Some(expected) = item.target.target_fingerprint() else {
             return;
         };
         if let Err(mismatch) =
-            changes::verify_target_fingerprint(&item.canonical, &binding.target_fingerprint)
+            changes::verify_target_fingerprint(&item.canonical, expected)
         {
             *status = TaskSkillStatus::Failed;
             *error = Some(mismatch);
@@ -829,7 +853,7 @@ impl UpdateAction {
     /// Shared result tail: operation log plus the per-unit outcome.
     fn unit_outcome(
         &self,
-        item: &UpdateItem,
+        item: &PreparedUpdateItem,
         status: TaskSkillStatus,
         error: Option<AppError>,
         warnings: Vec<AppError>,
@@ -864,7 +888,7 @@ impl UpdateAction {
 
     fn finish_marketplace(
         &self,
-        item: &UpdateItem,
+        item: &PreparedUpdateItem,
         outcome: crate::tasks::publication::Outcome,
         preflight: &Preflight,
     ) -> UnitOutcome {
